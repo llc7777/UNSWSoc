@@ -1,93 +1,205 @@
-# project
+# UNSWSoc
 
+UNSWSoc uses Spring Boot 4.1.1, Java 21, the Gradle 9.7.1 wrapper, Spring Data JPA, Spring Security, and PostgreSQL 18. The frontend directory is currently empty. The development environment starts the database and backend now, and includes an optional frontend service for future implementation.
 
+## Project structure (should be updated later)
 
-## Getting started
-
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
+```text
+project/
+├── backend/
+│   ├── src/
+│   ├── config/checkstyle/checkstyle.xml
+│   ├── application-local.yaml  # Personal file; ignored by Git
+│   ├── .dockerignore
+│   ├── Dockerfile
+│   ├── build.gradle
+│   └── gradlew / gradlew.bat
+├── frontend/                  # Application not implemented yet
+├── scripts/dev.ps1
+├── scripts/dev.sh
+├── compose.yaml
+├── .env                       # Local file; ignored by Git
+├── .env.example
+├── .gitignore
+├── .gitattributes
+├── .gitlab-ci.yml
+└── README.md
 ```
-cd existing_repo
-git remote add origin https://gitlab.cse.unsw.edu.au/coursework/comp3900/26t3/capstone-projects/3900-h18c-banana/project.git
-git branch -M main
-git push -uf origin main
+
+## Prerequisites
+
+- Git.
+- Docker Desktop with Docker Compose, running Linux containers. On Windows, enable its WSL 2 backend. Linux users can use Docker Engine with the Compose plugin.
+- Internet access on the first run to download container images, Gradle, and dependencies.
+- Java 21 JDK only for running Gradle or the backend directly on your PC. Set `JAVA_HOME` and configure the IDE's project SDK and Gradle JVM to Java 21.
+- Node.js 24 only for running a future frontend directly on your PC. The optional Docker service provides Node.js itself.
+
+A separate PostgreSQL installation and a global Gradle installation are not required for the Docker environment.
+
+## Clone and start
+
+```sh
+git clone https://gitlab.cse.unsw.edu.au/coursework/comp3900/26t3/capstone-projects/3900-h18c-banana/project.git
+cd project
 ```
 
-## Integrate with your tools
+Run one command from the project root:
 
-* [Set up project integrations](https://gitlab.cse.unsw.edu.au/coursework/comp3900/26t3/capstone-projects/3900-h18c-banana/project/-/settings/integrations)
+**Windows PowerShell**
 
-## Collaborate with your team
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev.ps1
+```
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+**macOS / Linux / Git Bash**
 
-## Test and Deploy
+```sh
+sh scripts/dev.sh
+```
 
-Use the built-in continuous integration in GitLab.
+The script creates `.env` from `.env.example` if it is missing, then builds and starts the services. An existing `.env` is preserved. PostgreSQL must pass its healthcheck before the backend starts. The Docker image builds the backend JAR with Java 21 and then runs it with Java. The first start takes longer while Gradle downloads dependencies; Docker caches build dependencies for later builds.
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+When `frontend/package.json` exists, the same script enables the frontend profile automatically. Until then, it starts only PostgreSQL and the backend and prints a notice. There is currently no portal UI to visit; implementing the frontend remains a separate task. The existing Spring Security defaults are preserved, so the backend may return a login page or an authorization response.
 
-***
+After `.env` has been created, you can also start just the database and backend directly:
 
-# Editing this README
+```sh
+docker compose up --build
+```
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+Run detached with `docker compose up --build -d`. Inspect status with `docker compose ps`, and logs with `docker compose logs -f backend db`. After backend source or Gradle changes, rerun the start command to rebuild the image.
 
-## Suggestions for a good README
+## Addresses and ports
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+| Service | Address on your PC | Address inside Compose |
+| --- | --- | --- |
+| Backend | http://localhost:8080 | `http://backend:8080` |
+| PostgreSQL | `localhost:5433` | `db:5432` |
+| Future frontend | http://localhost:5173 | `http://frontend:5173` |
 
-## Name
-Choose a self-explaining name for your project.
+Published ports bind to localhost. Docker PostgreSQL uses port 5433 on your PC to avoid a conflict with a separately installed PostgreSQL server on port 5432. Each clone uses its own Compose network and named volumes; no fixed container names or shared remote database are required. If you run multiple clones on the same PC, change their published ports and use distinct Compose project names with `docker compose -p <name>`.
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+## Environment configuration
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+To configure values before the first start, create `.env` manually:
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+```powershell
+Copy-Item .env.example .env
+```
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+```sh
+cp .env.example .env
+```
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+Edit `.env` with your local settings. Its example password is for disposable local development only.
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+| Key | Example | Purpose |
+| --- | --- | --- |
+| `POSTGRES_DB` | `unswsoc` | Database name |
+| `POSTGRES_USER` | `postgres` | Database user |
+| `POSTGRES_PASSWORD` | `unswsoc_local_dev` | Local Docker database password |
+| `POSTGRES_PORT` | `5433` | PostgreSQL port published on your PC |
+| `BACKEND_PORT` | `8080` | Backend port published on your PC |
+| `FRONTEND_PORT` | `5173` | Future frontend port published on your PC |
+| `DB_HOST` | `localhost` | Database host for host-side Gradle commands |
+| `DB_PORT` | `5433` | Database port for host-side Gradle commands |
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+Compose reads the root `.env` and passes database settings to its services. It overrides `DB_HOST` and `DB_PORT` with `db` and `5432` for the backend container. Changing `POSTGRES_PORT` does not change the database's internal port. If using host-side Gradle against Docker, set `DB_PORT` to the same value as `POSTGRES_PORT`.
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+Spring also imports `.env` when launched from the project root or `backend/`, without an extra dotenv library. Use plain `KEY=value` entries without quotes, inline comments, backslashes, or dollar-sign interpolation so Java properties and Compose read the same values. For other password formats, supply Spring environment variables directly.
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+`.env`, `.env.*` secrets, and personal `application-local.yaml` / `.yml` files are ignored by Git; `.env.example` is intentionally tracked. Backend Docker builds also exclude personal settings. Never force-add secret files. Changing database credentials in `.env` does not update an existing PostgreSQL volume; recreate the disposable database or change its user credentials explicitly.
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+## Personal backend with an installed PostgreSQL server
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+For the workstation-specific setup, `backend/application-local.yaml` contains the requested connection to the installed PostgreSQL 18 server at `localhost:5432/unswsoc`. It is a private, untracked file, outside `src/` so Gradle does not package it into the application JAR. Spring imports it automatically when running from the project root or `backend/`, and its datasource settings override `.env` for direct backend runs. It is not included in a fresh clone or the Docker build.
 
-## License
-For open source projects, say how it is licensed.
+Keep the installed PostgreSQL 18 service running and ensure the `unswsoc` database already exists. Spring connects when it starts; a datasource YAML file does not start an operating-system database service or create the database itself.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+On Windows, start the backend directly with:
+
+```powershell
+.\backend\gradlew.bat -p backend bootRun
+```
+
+Or run `BackendApplication` in the IDE with Java 21 and the working directory set to the project root or `backend/`. No profile flag is required. If you want direct Gradle commands to use Docker PostgreSQL instead, temporarily move the private YAML outside the project and use `.env`.
+
+## Stop services and reset the database
+
+Press `Ctrl+C` to stop an attached development session. Remove containers and the network while keeping database data:
+
+```sh
+docker compose --profile frontend down
+```
+
+PostgreSQL 18 stores data in the named `postgres_data` volume mounted at `/var/lib/postgresql`. This is the correct mount location for PostgreSQL 18's version-specific data directory. See the [official PostgreSQL Docker guide](https://docs.docker.com/guides/postgresql/immediate-setup-and-data-persistence/).
+
+To reset all disposable development data, including the database and dependency caches:
+
+```sh
+docker compose --profile frontend down --volumes
+```
+
+This deletes the Docker database permanently. Run the start command again to create a clean database. It does not affect your separately installed PostgreSQL server.
+
+## Lint, tests, and build
+
+Using Docker, from the project root after `.env` exists:
+
+```sh
+docker compose run --rm backend ./gradlew --no-daemon check build
+```
+
+This starts the PostgreSQL dependency, runs Checkstyle on main and test Java sources, executes tests, and builds the backend JAR. The integration test starts the Spring application context, verifies PostgreSQL major version 18, and executes `SELECT 1` through the configured datasource. The command returns a nonzero status if any check fails.
+
+Using a local Java 21 JDK and a running database:
+
+```powershell
+.\backend\gradlew.bat -p backend --no-daemon check build
+```
+
+```sh
+sh backend/gradlew -p backend --no-daemon check build
+```
+
+The private YAML takes precedence if present; otherwise these commands use `.env`. Run only lint with `checkstyleMain checkstyleTest`, or only tests with `test`. Reports are in `backend/build/reports/`, test XML in `backend/build/test-results/test/`, and JARs in `backend/build/libs/`.
+
+## Future frontend connection
+
+No frontend application is generated by this configuration. To connect one later, add an npm application under `frontend/` with a committed `package.json` and `package-lock.json`.
+
+- Provide `dev`, `lint`, `test`, and `build` scripts.
+- The `dev` script must accept `--host 0.0.0.0 --port 5173`, as the optional Compose service passes those arguments.
+- The `test` script must run once and exit with a failure status when a test fails under `CI=true`; configure the test runner's watch settings accordingly.
+- Configure the development server to proxy API requests to `API_PROXY_TARGET` (`http://backend:8080` inside Compose). Browser code should use relative API URLs; it cannot resolve Docker service names. Adjust proxy routes to match the future API.
+- The development server must allow requests to the backend through that proxy. Authentication and application routes still need implementation.
+
+The root start scripts then launch all three services with the same command. The frontend dependencies stay in a Docker volume, and source files are mounted from `frontend/`.
+
+Future frontend checks can run locally with:
+
+```sh
+cd frontend
+npm ci
+npm run lint
+npm test
+npm run build
+```
+
+## GitLab CI and merge protection
+
+`.gitlab-ci.yml` creates pipelines for merge request creation and source-branch updates, and for pushes to the default branch. The backend job uses Java 21 and a fresh PostgreSQL 18 service named `db`, then runs `check build`. Its database credentials are disposable CI-only values; your `.env` and personal database settings are not uploaded.
+
+The frontend job runs only when `frontend/package.json` exists. It runs `npm ci`, lint, tests with `CI=true`, and build. Missing lockfiles or required npm scripts fail the job. Neither job allows failures. Backend test results and reports are uploaded even when checks fail.
+
+A Maintainer or Owner must configure the GitLab project:
+
+1. Enable a compatible Linux Docker or Kubernetes runner under **Settings > CI/CD > Runners**. It must support service containers and image/dependency downloads. A shell runner does not provide the configured container environment.
+2. Open **Settings > Merge requests > Merge checks** and enable **Pipelines must succeed**.
+3. Leave **Skipped pipelines are considered successful** disabled, if this option is available.
+4. Protect the default branch under **Settings > Repository > Branch rules / Protected branches**, and disable direct pushes for ordinary contributors so changes go through merge requests.
+5. Create a merge request and confirm its pipeline runs. A failing lint or test job must leave merging blocked.
+
+Project settings are required for merge blocking; a YAML file alone cannot enable that policy. Menu labels can vary by the GitLab version installed at UNSW. See [merge request pipelines](https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/) and [requiring a successful pipeline](https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge).
+
+The pipeline validates changes only. Deployment is not configured because no deployment target has been provided.
