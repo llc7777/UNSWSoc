@@ -44,7 +44,6 @@ backend-check:
       junit: backend/build/test-results/test/TEST-*.xml
     paths:
       - backend/build/reports/
-      - backend/build/libs/
 
 frontend-check:
   stage: verify
