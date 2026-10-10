@@ -26,6 +26,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       SERVER_PORT: "8080"
       APP_SEED_ENABLED: ${APP_SEED_ENABLED:-false}
+      VC_MODE: ${VC_MODE:-simulated}
+      VC_MANAGEMENT_URL: ${VC_MANAGEMENT_URL:-}
+      VC_MANAGEMENT_TOKEN: ${VC_MANAGEMENT_TOKEN:-}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
     volumes:
