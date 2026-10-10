@@ -42,7 +42,7 @@ class SimulatedVcPlatformClientTest {
 
 		assertThat(result.isValid()).isTrue();
 		assertThat(result.simulated()).isTrue();
-		assertThat(result.claims()).isEqualTo(new VerifiedClaims(true, "unsw", "z1234567"));
+		assertThat(result.claims()).isEqualTo(new VerifiedClaims("unsw", "z1234567"));
 	}
 
 	@Test
@@ -58,6 +58,7 @@ class SimulatedVcPlatformClientTest {
 		"EXPIRED, EXPIRED",
 		"REVOKED, REVOKED",
 		"TAMPERED, INVALID",
+		"NOT_ENROLLED, INVALID",
 		"UNTRUSTED_ISSUER, UNTRUSTED_ISSUER",
 		"TIMED_OUT, TIMED_OUT",
 		"SERVICE_OUTAGE, FAILED"

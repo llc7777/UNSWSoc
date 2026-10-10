@@ -3,6 +3,7 @@ package com.unswsoc.backend.vc;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
@@ -24,6 +25,9 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 	private static final String CAPABILITY_HEADER = "X-Session-Capability";
 	private static final String RESULT_PENDING = "RESULT_PENDING";
 
+	/** How long past expiry an unfinished session is kept before it is dropped. */
+	private static final Duration RETENTION = Duration.ofMinutes(10);
+
 	private final RestClient http;
 	private final Map<String, Session> sessions = new ConcurrentHashMap<>();
 
@@ -33,6 +37,9 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 
 	@Override
 	public PresentationRequest startPresentation(PresentationProfile profile, String purpose) {
+		Instant now = Instant.now();
+		sessions.values().removeIf(session -> now.isAfter(session.expiresAt().plus(RETENTION)));
+
 		String requestId = UUID.randomUUID().toString();
 		CreatedSession created;
 		try {
@@ -48,9 +55,9 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		if (created == null || !requestId.equals(created.interactionId())) {
 			throw new VcPlatformException("EDU_VC returned a session for a different request");
 		}
-		sessions.put(requestId, new Session(created.sessionId(), created.capability(), profile));
-		return new PresentationRequest(
-				requestId, profile, created.activationUri(), Instant.ofEpochSecond(created.expiresAt()), false);
+		Instant expiresAt = Instant.ofEpochSecond(created.expiresAt());
+		sessions.put(requestId, new Session(created.sessionId(), created.capability(), profile, expiresAt));
+		return new PresentationRequest(requestId, profile, created.activationUri(), expiresAt, false);
 	}
 
 	@Override
@@ -99,11 +106,14 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 			return PresentationResult.refused(PresentationStatus.FAILED, "UNEXPECTED_RESPONSE", false);
 		}
 		ClaimsBody claims = body.claims();
+		if (!Boolean.TRUE.equals(claims.enrolled())) {
+			return PresentationResult.refused(PresentationStatus.INVALID, "ENROLMENT_REQUIRED", false);
+		}
 		if (profile.disclosesStudentId() && claims.studentId() == null) {
 			return PresentationResult.refused(PresentationStatus.INVALID, "MISSING_DISCLOSURE", false);
 		}
 		String studentId = profile.disclosesStudentId() ? claims.studentId() : null;
-		return PresentationResult.valid(new VerifiedClaims(claims.enrolled(), claims.institutionId(), studentId), false);
+		return PresentationResult.valid(new VerifiedClaims(claims.institutionId(), studentId), false);
 	}
 
 	/** The stable code from a CredWorks error body, or RUNTIME_UNAVAILABLE when there is none. */
@@ -121,7 +131,7 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		return "RUNTIME_UNAVAILABLE";
 	}
 
-	private record Session(String sessionId, String capability, PresentationProfile profile) {}
+	private record Session(String sessionId, String capability, PresentationProfile profile, Instant expiresAt) {}
 
 	private record CreateSessionBody(
 			String profile,
@@ -145,7 +155,7 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 			Code error) {}
 
 	private record ClaimsBody(
-			boolean enrolled,
+			Boolean enrolled,
 			@JsonProperty("institution_id") String institutionId,
 			@JsonProperty("student_id") String studentId) {}
 
