@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -32,7 +33,7 @@ class VcPlatformConfig {
 	@Bean
 	@ConditionalOnProperty(name = "unswsoc.vc.mode", havingValue = "credworks")
 	CredWorksVcPlatformClient credWorksVcPlatformClient(CredWorksProperties properties) {
-		if (isBlank(properties.managementUrl()) || isBlank(properties.managementToken())) {
+		if (!StringUtils.hasText(properties.managementUrl()) || !StringUtils.hasText(properties.managementToken())) {
 			throw new IllegalStateException(
 					"unswsoc.vc.mode=credworks needs VC_MANAGEMENT_URL and VC_MANAGEMENT_TOKEN to be set");
 		}
@@ -45,9 +46,5 @@ class VcPlatformConfig {
 				.requestFactory(requestFactory)
 				.build();
 		return new CredWorksVcPlatformClient(http);
-	}
-
-	private static boolean isBlank(String value) {
-		return value == null || value.isBlank();
 	}
 }

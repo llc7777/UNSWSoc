@@ -9,7 +9,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 class PresentationResultTest {
 
-	private static final VerifiedClaims CLAIMS = new VerifiedClaims(true, "unsw", "z1234567");
+	private static final VerifiedClaims CLAIMS = new VerifiedClaims("unsw", "z1234567");
 
 	@Test
 	void validResultCarriesClaims() {

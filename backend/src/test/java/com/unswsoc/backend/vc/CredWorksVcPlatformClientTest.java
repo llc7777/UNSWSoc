@@ -76,7 +76,7 @@ class CredWorksVcPlatformClientTest {
 
 		assertThat(result.isValid()).isTrue();
 		assertThat(result.simulated()).isFalse();
-		assertThat(result.claims()).isEqualTo(new VerifiedClaims(true, "unsw", "z1234567"));
+		assertThat(result.claims()).isEqualTo(new VerifiedClaims("unsw", "z1234567"));
 	}
 
 	@Test
@@ -161,6 +161,20 @@ class CredWorksVcPlatformClientTest {
 
 		assertThat(result.status()).isEqualTo(PresentationStatus.INVALID);
 		assertThat(result.reasonCode()).isEqualTo("MISSING_DISCLOSURE");
+	}
+
+	@Test
+	void unenrolledStudentIsRefused() {
+		String requestId = startSignIn();
+		server.expect(requestTo(RESULT_URL)).andRespond(withSuccess("""
+				{"status":"verified","interaction_id":"%s",
+				 "claims":{"enrolled":false,"institution_id":"unsw","student_id":"z1234567"}}
+				""".formatted(requestId), MediaType.APPLICATION_JSON));
+
+		PresentationResult result = client.fetchResult(requestId);
+
+		assertThat(result.status()).isEqualTo(PresentationStatus.INVALID);
+		assertThat(result.reasonCode()).isEqualTo("ENROLMENT_REQUIRED");
 	}
 
 	@Test

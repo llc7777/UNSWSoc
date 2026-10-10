@@ -94,7 +94,7 @@ public class SimulatedVcPlatformClient implements VcPlatformClient {
 		PresentationResult toResult(PresentationProfile profile) {
 			if (outcome == SimulatedOutcome.VALID) {
 				String disclosedId = profile.disclosesStudentId() ? studentId : null;
-				return PresentationResult.valid(new VerifiedClaims(true, INSTITUTION_ID, disclosedId), true);
+				return PresentationResult.valid(new VerifiedClaims(INSTITUTION_ID, disclosedId), true);
 			}
 			String code = outcome.refusalCode();
 			return PresentationResult.refused(RefusalCodes.statusFor(code), code, true);
