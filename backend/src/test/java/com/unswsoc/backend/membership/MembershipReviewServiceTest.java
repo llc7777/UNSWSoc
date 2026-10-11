@@ -84,17 +84,28 @@ class MembershipReviewServiceTest {
 	}
 
 	@Test
-	void approvingAReturningMemberRenewsTheirExistingMembership() {
+	void approvingAReturningMemberReusesTheirExistingMembership() {
 		Membership lapsed = memberships.save(new Membership(
 				SOCIETY, 10L, MembershipRole.MEMBER, NOW.minus(Duration.ofDays(400)), NOW.minus(Duration.ofDays(35))));
 		MembershipApplication application = apply(SOCIETY, 10L, "Returning Member", NOW.minus(Duration.ofDays(1)));
 
-		Membership renewed = reviews.approve(EXEC, SOCIETY, application.getId());
+		Membership rejoined = reviews.approve(EXEC, SOCIETY, application.getId());
 
-		assertThat(renewed.getId()).isEqualTo(lapsed.getId());
-		assertThat(renewed.getStartedAt()).isEqualTo(NOW);
-		assertThat(renewed.getExpiresAt()).isEqualTo(NOW.plus(MembershipReviewService.MEMBERSHIP_TERM));
+		assertThat(rejoined.getId()).isEqualTo(lapsed.getId());
+		assertThat(rejoined.getStartedAt()).isEqualTo(NOW);
+		assertThat(rejoined.getExpiresAt()).isEqualTo(NOW.plus(MembershipReviewService.MEMBERSHIP_TERM));
 		assertThat(memberships.findAll()).filteredOn(m -> m.getUserId() == 10L).hasSize(1);
+	}
+
+	@Test
+	void lapsedExecutiveRejoinsAsAnOrdinaryMember() {
+		executive(SOCIETY, 20L, NOW.minus(Duration.ofDays(10)));
+		MembershipApplication application = apply(SOCIETY, 20L, "Former Executive", NOW.minus(Duration.ofDays(1)));
+
+		Membership rejoined = reviews.approve(EXEC, SOCIETY, application.getId());
+
+		assertThat(rejoined.getRole()).isEqualTo(MembershipRole.MEMBER);
+		assertThat(rejoined.getExpiresAt()).isEqualTo(NOW.plus(MembershipReviewService.MEMBERSHIP_TERM));
 	}
 
 	@Test
