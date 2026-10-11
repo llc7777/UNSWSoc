@@ -49,8 +49,12 @@ public class Membership {
 		this.expiresAt = expiresAt;
 	}
 
-	/** Starts a new term, keeping the member's role. */
-	void renew(Instant startedAt, Instant expiresAt) {
+	/**
+	 * Starts a new term as an ordinary member. An executive whose membership lapsed comes back as a
+	 * member, because an application never grants an executive role.
+	 */
+	void rejoin(Instant startedAt, Instant expiresAt) {
+		this.role = MembershipRole.MEMBER;
 		this.startedAt = startedAt;
 		this.expiresAt = expiresAt;
 	}

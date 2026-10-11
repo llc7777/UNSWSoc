@@ -42,7 +42,7 @@ public class MembershipReviewService {
 		Instant expiresAt = now.plus(MEMBERSHIP_TERM);
 		return memberships.findBySocietyIdAndUserId(societyId, application.getApplicantId())
 				.map(returning -> {
-					returning.renew(now, expiresAt);
+					returning.rejoin(now, expiresAt);
 					return returning;
 				})
 				.orElseGet(() -> memberships.save(new Membership(
