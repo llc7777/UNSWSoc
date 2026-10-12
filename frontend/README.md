@@ -1,36 +1,49 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# UNSWSoc frontend
 
-## Getting Started
+Next.js (App Router) with TypeScript, Tailwind CSS, ESLint, Prettier and Vitest.
 
-First, run the development server:
+## Run it
 
-```bash
+From the project root, `sh scripts/dev.sh` starts the frontend with the database and backend.
+The frontend is then at http://localhost:5173.
+
+To run only the frontend on your computer (Node.js 24):
+
+```sh
+cd frontend
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+It opens at http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Calling the backend
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Browser code calls relative URLs starting with `/api`, for example `fetch("/api/societies")`.
+Next.js forwards them to the backend with `/api` removed, so `/api/societies` reaches `GET /societies`.
 
-## Learn More
+The backend address comes from `API_PROXY_TARGET`. Docker Compose sets it to `http://backend:8080`.
+When it isn't set, `http://localhost:8080` is used. If your backend runs on a different port,
+start the frontend with `API_PROXY_TARGET=http://localhost:<port> npm run dev`.
 
-To learn more about Next.js, take a look at the following resources:
+## Scripts
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Command                  | What it does                                                             |
+| ------------------------ | ------------------------------------------------------------------------ |
+| `npm run dev`            | Starts the dev server and reloads on save                                |
+| `npm run build`          | Production build                                                         |
+| `npm run start`          | Runs the production build                                                |
+| `npm run lint`           | Checks the code with ESLint                                              |
+| `npm test`               | Runs the tests with Vitest. Watches for changes locally; runs once in CI |
+| `npx prettier --write .` | Formats all files                                                        |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+CI runs `npm ci`, `npm run lint`, `npm test` and `npm run build`, and all must pass before merging.
 
-## Deploy on Vercel
+## Where things go
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+ome of these folders don't exist yet; create them when you add the first file.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `src/app/`: pages and layouts, one folder per route
+- `src/components/`: shared and feature components
+- `src/lib/`: helpers and the API client
+- `__tests__/`: tests, named `*.test.ts` or `*.test.tsx`
