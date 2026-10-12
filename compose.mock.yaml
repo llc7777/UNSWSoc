@@ -1,0 +1,14 @@
+services:
+  backend:
+    command:
+      - java
+      - -jar
+      - backend.jar
+      - --spring.profiles.active=dev
+      - --app.seed.enabled=true
+      - --spring.jpa.hibernate.ddl-auto=update
+
+volumes:
+  postgres_data:
+    labels:
+      org.unswsoc.workspace: ${UNSWSOC_WORKSPACE_ID:?Use backend.ps1 mock-docker}
