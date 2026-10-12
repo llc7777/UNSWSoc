@@ -1,0 +1,124 @@
+package com.unswsoc.backend.auth;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import com.unswsoc.backend.common.RequestIdFilter;
+import com.unswsoc.backend.user.UserRepository;
+import com.unswsoc.backend.vc.SimulatedOutcome;
+import com.unswsoc.backend.vc.SimulatedVcPlatformClient;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+/** End to end through HTTP, with EDU_VC in test mode playing the wallet. */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
+class SignInRefusalTest {
+
+	// Distinctive value so a leak into the logs is unmistakable.
+	private static final String SENTINEL_ZID = "z9999123";
+
+	@Autowired MockMvc mvc;
+	@Autowired UserRepository users;
+	@Autowired SimulatedVcPlatformClient wallet;
+
+	@ParameterizedTest(name = "{0} -> {1}")
+	@CsvSource({
+		"EXPIRED,          CREDENTIAL_EXPIRED,      FRESHNESS_CHECK_FAILED",
+		"REVOKED,          CREDENTIAL_REVOKED,      STATUS_CHECK_FAILED",
+		"TAMPERED,         CREDENTIAL_INVALID,      INVALID_SIGNATURE",
+		"NOT_ENROLLED,     CREDENTIAL_INVALID,      ENROLMENT_REQUIRED",
+		"UNTRUSTED_ISSUER, ISSUER_UNTRUSTED,        ISSUER_NOT_AUTHORIZED",
+		"TIMED_OUT,        REQUEST_TIMED_OUT,       SESSION_EXPIRED",
+		"SERVICE_OUTAGE,   CREDENTIAL_UNVERIFIABLE, RUNTIME_UNAVAILABLE",
+	})
+	void refusalCreatesNoSessionOrAccount(SimulatedOutcome outcome, String code, String vcCode, CapturedOutput output)
+			throws Exception {
+		long usersBefore = users.count();
+		var session = new MockHttpSession();
+		String requestId = start(session);
+		wallet.present(requestId, outcome, SENTINEL_ZID);
+
+		var result = result(session, requestId)
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value(code))
+				.andExpect(jsonPath("$.message").isNotEmpty())
+				.andExpect(header().exists(RequestIdFilter.HEADER))
+				.andReturn();
+
+		// No session, no account
+		assertThat(session.isInvalid()).isTrue();
+		assertThat(users.count()).isEqualTo(usersBefore);
+		assertThat(users.findByStudentId(SENTINEL_ZID)).isEmpty();
+
+		// Logged with the reason and request ID, and no claim values
+		assertThat(output.getOut())
+				.contains("event=signin_refused reason=" + code + " vcCode=" + vcCode)
+				.contains("requestId=" + result.getResponse().getHeader(RequestIdFilter.HEADER))
+				.doesNotContain(SENTINEL_ZID);
+	}
+
+	@Test
+	void validCredentialSignsInAndCannotBeReplayed() throws Exception {
+		var session = new MockHttpSession();
+		String requestId = start(session);
+
+		result(session, requestId).andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("PENDING"));
+
+		wallet.present(requestId, SimulatedOutcome.VALID, "z1234567");
+		result(session, requestId).andExpect(status().isOk()).andExpect(jsonPath("$.globalRole").value("STUDENT"));
+		mvc.perform(get("/auth/me").session(session)).andExpect(status().isOk());
+		assertThat(users.findByStudentId("z1234567")).isPresent();
+
+		// The same requestId again, even from the signed-in browser, is refused.
+		result(session, requestId).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void requestStartedInAnotherBrowserIsRefused(CapturedOutput output) throws Exception {
+		var victim = new MockHttpSession();
+		String requestId = start(victim);
+		wallet.present(requestId, SimulatedOutcome.VALID, SENTINEL_ZID);
+
+		result(new MockHttpSession(), requestId)
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("CREDENTIAL_INVALID"));
+
+		assertThat(users.findByStudentId(SENTINEL_ZID)).isEmpty();
+		assertThat(output.getOut()).contains("vcCode=REQUEST_NOT_BOUND");
+	}
+
+	private String start(MockHttpSession session) throws Exception {
+		String body = mvc.perform(post("/auth/signin/start").session(session).with(csrf()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.walletUri").isNotEmpty())
+				.andExpect(jsonPath("$.requestedClaims").isArray())
+				.andExpect(jsonPath("$.simulated").value(true))
+				.andReturn().getResponse().getContentAsString();
+		return JsonPath.read(body, "$.requestId");
+	}
+
+	private ResultActions result(MockHttpSession session, String requestId) throws Exception {
+		return mvc.perform(post("/auth/signin/result").session(session).with(csrf())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"requestId\":\"" + requestId + "\"}"));
+	}
+}
