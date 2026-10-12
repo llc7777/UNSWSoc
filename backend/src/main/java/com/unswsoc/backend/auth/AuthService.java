@@ -1,0 +1,124 @@
+package com.unswsoc.backend.auth;
+
+import com.unswsoc.backend.common.RequestIdFilter;
+import com.unswsoc.backend.user.User;
+import com.unswsoc.backend.user.UserService;
+import com.unswsoc.backend.vc.PresentationProfile;
+import com.unswsoc.backend.vc.PresentationRequest;
+import com.unswsoc.backend.vc.PresentationResult;
+import com.unswsoc.backend.vc.PresentationStatus;
+import com.unswsoc.backend.vc.VcPlatformClient;
+import com.unswsoc.backend.vc.VcPlatformException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import java.util.List;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.context.SecurityContextHolderStrategy;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.stereotype.Service;
+
+/**
+ * User authentication and session management (AuthService in the backend architecture). Sign-in
+ * is two steps: start an EDU_VC presentation request, then poll its result until it is final.
+ */
+@Service
+public class AuthService {
+
+	private static final Logger log = LoggerFactory.getLogger(AuthService.class);
+
+	/** Session attribute binding a pending request to the browser that started it. */
+	static final String PENDING_REQUEST = AuthService.class.getName() + ".pendingRequest";
+	static final String SIGN_IN_PURPOSE = "Sign in to UNSWSoc as a current UNSW student";
+
+	private final VcPlatformClient vc;
+	private final UserService users;
+	private final SecurityContextRepository contextRepository;
+	private final SecurityContextHolderStrategy holder = SecurityContextHolder.getContextHolderStrategy();
+
+	public AuthService(VcPlatformClient vc, UserService users, SecurityContextRepository contextRepository) {
+		this.vc = vc;
+		this.users = users;
+		this.contextRepository = contextRepository;
+	}
+
+	public PresentationRequest startSignIn(HttpServletRequest req) {
+		PresentationRequest request;
+		try {
+			request = vc.startPresentation(PresentationProfile.STUDENT_SIGN_IN, SIGN_IN_PURPOSE);
+		} catch (VcPlatformException e) {
+			// EDU_VC is down: show "cannot verify right now" (Storyboard 2), not a 500.
+			throw refuse(RefusalReason.UNVERIFIABLE, "START_FAILED", null);
+		}
+		req.getSession().setAttribute(PENDING_REQUEST, request.requestId());
+		return request;
+	}
+
+	/**
+	 * Empty while the wallet has not answered. Any final result other than VALID throws
+	 * SignInRefusedException before a user or authenticated session is touched.
+	 */
+	public Optional<SessionUser> completeSignIn(String requestId, HttpServletRequest req, HttpServletResponse res) {
+		HttpSession session = req.getSession(false);
+		if (session == null || !requestId.equals(session.getAttribute(PENDING_REQUEST))) {
+			// Only the browser that started a request can complete it, so a requestId seen in
+			// someone else's QR code cannot be used to take over their sign-in.
+			throw refuse(RefusalReason.INVALID, "REQUEST_NOT_BOUND", null);
+		}
+
+		PresentationResult result = fetch(requestId);
+		if (result.status() == PresentationStatus.PENDING) {
+			return Optional.empty();
+		}
+		if (!result.isValid()) {
+			throw refuse(RefusalReason.from(result.status()), result.reasonCode(), session);
+		}
+
+		User user = users.findOrCreate(result.claims().studentId());
+		SessionUser principal = new SessionUser(user.getId(), user.getGlobalRole());
+		session.removeAttribute(PENDING_REQUEST);
+		establishSession(principal, req, res);
+		return Optional.of(principal);
+	}
+
+	/** Fails closed: a client error or missing result is a refusal, never a 500 or a success. */
+	private PresentationResult fetch(String requestId) {
+		try {
+			PresentationResult result = vc.fetchResult(requestId);
+			if (result != null) {
+				return result;
+			}
+		} catch (RuntimeException e) {
+			// Exception messages may carry request details, so only the type is logged.
+			log.warn("event=vc_fetch_failed type={}", e.getClass().getSimpleName());
+		}
+		return PresentationResult.refused(PresentationStatus.FAILED, "CLIENT_ERROR", false);
+	}
+
+	/** Ends the pre-auth session so a refusal leaves no session behind. */
+	private SignInRefusedException refuse(RefusalReason reason, String vcCode, HttpSession session) {
+		if (session != null) {
+			session.invalidate();
+		}
+		// Reason codes and the request ID only (Storyboard 2). Never claims or student IDs.
+		log.warn("event=signin_refused reason={} vcCode={} requestId={}",
+				reason.code(), vcCode, RequestIdFilter.current());
+		return new SignInRefusedException(reason);
+	}
+
+	private void establishSession(SessionUser principal, HttpServletRequest req, HttpServletResponse res) {
+		// Rotate the pre-auth session ID to block fixation.
+		req.changeSessionId();
+		var auth = UsernamePasswordAuthenticationToken.authenticated(
+				principal, null, List.of(new SimpleGrantedAuthority("ROLE_" + principal.globalRole().name())));
+		var context = holder.createEmptyContext();
+		context.setAuthentication(auth);
+		holder.setContext(context);
+		contextRepository.saveContext(context, req, res);
+	}
+}
