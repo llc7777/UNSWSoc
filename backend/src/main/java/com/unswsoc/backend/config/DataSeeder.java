@@ -47,11 +47,12 @@ public class DataSeeder implements ApplicationRunner {
 	private final RoleAssignmentRepository roleAssignments;
 	private final MembershipApplicationRepository applications;
 	private final CredentialVerificationResultRepository verifications;
+	private final ActivityDataSeeder activityDataSeeder;
 
 	public DataSeeder(UserRepository users, SocietyRepository societies,
 			MembershipRepository memberships, RoleRepository roles,
 			RoleAssignmentRepository roleAssignments, MembershipApplicationRepository applications,
-			CredentialVerificationResultRepository verifications) {
+			CredentialVerificationResultRepository verifications, ActivityDataSeeder activityDataSeeder) {
 		this.users = users;
 		this.societies = societies;
 		this.memberships = memberships;
@@ -59,6 +60,7 @@ public class DataSeeder implements ApplicationRunner {
 		this.roleAssignments = roleAssignments;
 		this.applications = applications;
 		this.verifications = verifications;
+		this.activityDataSeeder = activityDataSeeder;
 	}
 
 	@Override
@@ -84,6 +86,7 @@ public class DataSeeder implements ApplicationRunner {
 				ApplicationStatus.REJECTED, emma);
 		aliceApplication.ifPresent(this::seedVerification);
 		bobApplication.ifPresent(this::seedVerification);
+		activityDataSeeder.seed();
 	}
 
 	private User seedUser(String displayName, String email) {

@@ -287,7 +287,13 @@ SELECT ((SELECT count(*) FROM users) = 4
     AND (SELECT count(*) FROM roles) = 3
     AND (SELECT count(*) FROM role_assignments) = 5
     AND (SELECT count(*) FROM membership_applications) = 2
-    AND (SELECT count(*) FROM credential_verification_results) = 2)::int;
+    AND (SELECT count(*) FROM credential_verification_results) = 7
+    AND (SELECT count(*) FROM events) = 2
+    AND (SELECT count(*) FROM event_registrations) = 3
+    AND (SELECT count(*) FROM attendance_records) = 2
+    AND (SELECT count(*) FROM votes) = 2
+    AND (SELECT count(*) FROM vote_options) = 4
+    AND (SELECT count(*) FROM vote_ballots) = 3)::int;
 '@
     while ([DateTime]::UtcNow -lt $deadline) {
         $Process.Refresh()

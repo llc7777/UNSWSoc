@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import com.unswsoc.backend.config.ActivityDataSeeder;
 import com.unswsoc.backend.config.DataSeeder;
 import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.CredentialVerificationResult;
@@ -70,6 +71,8 @@ class CoreDataSeedingTests {
 	private MembershipApplicationRepository applications;
 	@Autowired
 	private CredentialVerificationResultRepository verifications;
+	@Autowired
+	private ActivityDataSeeder activityDataSeeder;
 	@Autowired
 	private EntityManager entityManager;
 	@Autowired
@@ -183,7 +186,8 @@ class CoreDataSeedingTests {
 		seed();
 
 		assertTrue(applications.findByApplicantIdAndSocietyId(alice.getId(), coding.getId()).isEmpty());
-		assertTrue(verifications.findAllByUserId(alice.getId()).isEmpty());
+		assertTrue(verifications.findAllByUserId(alice.getId()).stream()
+				.noneMatch(result -> result.getVerificationPurpose() == VerificationPurpose.STUDENT_ELIGIBILITY));
 		assertEquals(MembershipStatus.ACTIVE,
 				memberships.findByUserIdAndSocietyId(alice.getId(), coding.getId()).orElseThrow().getStatus());
 	}
@@ -204,6 +208,10 @@ class CoreDataSeedingTests {
 		assertTrue(assignments.findByUserIdAndRoleNameAndSocietyId(
 				emma.getId(), RoleName.EXECUTIVE, chess.getId()).isEmpty());
 		assertGlobalRole(user(EMMA_EMAIL), RoleName.STUDENT);
+		for (String table : List.of("event_registrations", "attendance_records", "vote_ballots")) {
+			assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id = ?",
+					Long.class, emma.getId()));
+		}
 	}
 
 	@Test
@@ -286,7 +294,8 @@ class CoreDataSeedingTests {
 
 	private void seed() throws Exception {
 		// Manual execution stays inside the test transaction, so fixture writes always roll back.
-		new DataSeeder(users, societies, memberships, roles, assignments, applications, verifications)
+		new DataSeeder(users, societies, memberships, roles, assignments, applications, verifications,
+				activityDataSeeder)
 				.run(new DefaultApplicationArguments(new String[0]));
 		entityManager.flush();
 		entityManager.clear();
@@ -329,7 +338,8 @@ class CoreDataSeedingTests {
 	private Map<String, List<String>> persistedIdentities() {
 		Map<String, List<String>> result = new LinkedHashMap<>();
 		for (String table : List.of("users", "societies", "memberships", "role_assignments",
-				"membership_applications", "credential_verification_results")) {
+				"membership_applications", "credential_verification_results", "events", "event_registrations",
+				"attendance_records", "votes", "vote_options", "vote_ballots")) {
 			result.put(table, jdbc.queryForList("SELECT id::text FROM " + table + " ORDER BY id", String.class));
 		}
 		result.put("roles", jdbc.queryForList("SELECT name FROM roles ORDER BY name", String.class));

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 
+import com.unswsoc.backend.config.ActivityDataSeeder;
 import com.unswsoc.backend.config.DataSeeder;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
@@ -19,6 +20,7 @@ class DataSeederActivationTests {
 
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
 			.withUserConfiguration(DataSeeder.class)
+			.withBean(ActivityDataSeeder.class, () -> mock(ActivityDataSeeder.class))
 			.withBean(UserRepository.class, () -> mock(UserRepository.class))
 			.withBean(SocietyRepository.class, () -> mock(SocietyRepository.class))
 			.withBean(MembershipRepository.class, () -> mock(MembershipRepository.class))

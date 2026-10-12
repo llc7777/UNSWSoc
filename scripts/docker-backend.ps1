@@ -107,7 +107,10 @@ function Wait-DockerMockReady {
     $sql = 'SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM societies), ' +
         '(SELECT count(*) FROM memberships), (SELECT count(*) FROM roles), ' +
         '(SELECT count(*) FROM role_assignments), (SELECT count(*) FROM membership_applications), ' +
-        '(SELECT count(*) FROM credential_verification_results);'
+        '(SELECT count(*) FROM credential_verification_results), (SELECT count(*) FROM events), ' +
+        '(SELECT count(*) FROM event_registrations), (SELECT count(*) FROM attendance_records), ' +
+        '(SELECT count(*) FROM votes), (SELECT count(*) FROM vote_options), ' +
+        '(SELECT count(*) FROM vote_ballots);'
     $deadline = (Get-Date).AddMinutes(3)
     while ((Get-Date) -lt $deadline) {
         $backendId = Get-DockerOutput -Arguments ($ComposeArguments + @('ps', '--all', '--quiet', 'backend'))
@@ -120,7 +123,7 @@ function Wait-DockerMockReady {
         }
         $counts = Get-DockerOutput -Arguments ($ComposeArguments + @('exec', '--no-TTY', 'db',
             'psql', '-U', $Username, '-d', $Database, '-tAc', $sql)) -AllowFailure
-        if ($counts -and $counts.Trim() -eq '4|3|3|3|5|2|2') {
+        if ($counts -and $counts.Trim() -eq '4|3|3|3|5|2|7|2|3|2|2|4|3') {
             try {
                 $response = Invoke-WebRequest -Uri "http://localhost:$Port/" -UseBasicParsing -TimeoutSec 3
                 if ([int]$response.StatusCode -eq 200) { return }
