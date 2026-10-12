@@ -1,0 +1,68 @@
+package com.unswsoc.backend.entity;
+
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+@Entity
+@Table(name = "users", uniqueConstraints = @UniqueConstraint(name = "uk_user_email", columnNames = "email"))
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class User {
+
+	@Id
+	@GeneratedValue(strategy = GenerationType.UUID)
+	private UUID id;
+
+	@Column(name = "display_name", nullable = false, length = 100)
+	private String displayName;
+
+	@Column(nullable = false, length = 254)
+	private String email;
+
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false, length = 20)
+	private UserStatus status;
+
+	@Column(name = "created_at", nullable = false, updatable = false)
+	private Instant createdAt;
+
+	@Column(name = "updated_at", nullable = false)
+	private Instant updatedAt;
+
+	public User(String displayName, String email, UserStatus status) {
+		this.displayName = Objects.requireNonNull(displayName, "displayName is required");
+		this.email = Objects.requireNonNull(email, "email is required");
+		this.status = Objects.requireNonNull(status, "status is required");
+		if (displayName.isBlank() || email.isBlank()) {
+			throw new IllegalArgumentException("displayName and email must not be blank");
+		}
+	}
+
+	@PrePersist
+	private void onCreate() {
+		Instant now = Instant.now();
+		createdAt = now;
+		updatedAt = now;
+	}
+
+	@PreUpdate
+	private void onUpdate() {
+		updatedAt = Instant.now();
+	}
+}
