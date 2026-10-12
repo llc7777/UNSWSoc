@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
+
 const apiProxyTarget = (process.env.API_PROXY_TARGET ?? "http://localhost:8080").replace(/\/$/, "");
+
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
@@ -11,6 +13,14 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async rewrites() {
+    return [
+      {
+        source: "/api/:path*",
+        destination: `${apiProxyTarget}/:path*`,
+      },
+    ];
   },
 };
 
