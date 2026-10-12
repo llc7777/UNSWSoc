@@ -8,4 +8,6 @@ public interface SocietyRepository extends JpaRepository<Society, Long> {
 	boolean existsByNameIgnoreCase(String name);
 
 	List<Society> findByRequestedByOrderByRequestedAtDesc(Long requestedBy);
+
+	List<Society> findByStatusOrderByRequestedAtAsc(SocietyStatus status);
 }

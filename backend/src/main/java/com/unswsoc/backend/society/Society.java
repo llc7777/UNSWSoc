@@ -60,6 +60,19 @@ public class Society {
 		this.requestedAt = requestedAt;
 	}
 
+	void approve(Long adminId, Instant at) {
+		this.status = SocietyStatus.ACTIVE;
+		this.decidedBy = adminId;
+		this.decidedAt = at;
+	}
+
+	void reject(Long adminId, Instant at, String reason) {
+		this.status = SocietyStatus.REJECTED;
+		this.decidedBy = adminId;
+		this.decidedAt = at;
+		this.rejectionReason = reason;
+	}
+
 	public Long getId() {
 		return id;
 	}

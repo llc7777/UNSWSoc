@@ -30,4 +30,32 @@ public class SocietyService {
 	public List<Society> requestsBy(Long studentId) {
 		return societies.findByRequestedByOrderByRequestedAtDesc(studentId);
 	}
+
+	@Transactional(readOnly = true)
+	public List<Society> pending() {
+		return societies.findByStatusOrderByRequestedAtAsc(SocietyStatus.PENDING);
+	}
+
+	@Transactional
+	public Society approve(Long adminId, Long societyId) {
+		Society society = pendingSociety(societyId);
+		society.approve(adminId, clock.instant());
+		return society;
+	}
+
+	@Transactional
+	public Society reject(Long adminId, Long societyId, String reason) {
+		Society society = pendingSociety(societyId);
+		society.reject(adminId, clock.instant(), reason.trim());
+		return society;
+	}
+
+	private Society pendingSociety(Long societyId) {
+		Society society = societies.findById(societyId)
+				.orElseThrow(() -> new SocietyNotFoundException(societyId));
+		if (society.getStatus() != SocietyStatus.PENDING) {
+			throw new SocietyAlreadyDecidedException(societyId, society.getStatus());
+		}
+		return society;
+	}
 }
