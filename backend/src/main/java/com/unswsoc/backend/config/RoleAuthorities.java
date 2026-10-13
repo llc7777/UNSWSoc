@@ -1,4 +1,4 @@
-package com.unswsoc.backend.security;
+package com.unswsoc.backend.config;
 
 import com.unswsoc.backend.entity.RoleName;
 import java.util.Collection;

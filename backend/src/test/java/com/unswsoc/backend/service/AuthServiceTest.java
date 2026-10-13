@@ -1,4 +1,4 @@
-package com.unswsoc.backend.auth;
+package com.unswsoc.backend.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -9,7 +9,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.unswsoc.backend.entity.RoleName;
-import com.unswsoc.backend.user.UserService;
+import com.unswsoc.backend.exception.RefusalReason;
+import com.unswsoc.backend.exception.SignInRefusedException;
 import com.unswsoc.backend.vc.PresentationProfile;
 import com.unswsoc.backend.vc.PresentationResult;
 import com.unswsoc.backend.vc.PresentationStatus;

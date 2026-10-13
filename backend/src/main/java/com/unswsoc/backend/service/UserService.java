@@ -1,4 +1,4 @@
-package com.unswsoc.backend.user;
+package com.unswsoc.backend.service;
 
 import com.unswsoc.backend.entity.Role;
 import com.unswsoc.backend.entity.RoleAssignment;

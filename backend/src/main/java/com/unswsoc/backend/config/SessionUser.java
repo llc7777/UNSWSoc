@@ -1,4 +1,4 @@
-package com.unswsoc.backend.auth;
+package com.unswsoc.backend.config;
 
 import java.io.Serializable;
 import java.util.UUID;

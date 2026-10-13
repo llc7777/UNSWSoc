@@ -1,4 +1,4 @@
-package com.unswsoc.backend.auth;
+package com.unswsoc.backend.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -9,7 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import com.unswsoc.backend.common.RequestIdFilter;
+import com.unswsoc.backend.config.RequestIdFilter;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.vc.SimulatedOutcome;
 import com.unswsoc.backend.vc.SimulatedVcPlatformClient;

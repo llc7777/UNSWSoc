@@ -1,6 +1,7 @@
-package com.unswsoc.backend.auth;
+package com.unswsoc.backend.dto;
 
-import com.unswsoc.backend.security.RoleAuthorities;
+import com.unswsoc.backend.config.RoleAuthorities;
+import com.unswsoc.backend.config.SessionUser;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.security.core.Authentication;

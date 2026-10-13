@@ -1,9 +1,11 @@
-package com.unswsoc.backend.auth;
+package com.unswsoc.backend.service;
 
-import com.unswsoc.backend.common.RequestIdFilter;
+import com.unswsoc.backend.config.RequestIdFilter;
+import com.unswsoc.backend.config.RoleAuthorities;
+import com.unswsoc.backend.config.SessionUser;
 import com.unswsoc.backend.entity.RoleName;
-import com.unswsoc.backend.security.RoleAuthorities;
-import com.unswsoc.backend.user.UserService;
+import com.unswsoc.backend.exception.RefusalReason;
+import com.unswsoc.backend.exception.SignInRefusedException;
 import com.unswsoc.backend.vc.PresentationProfile;
 import com.unswsoc.backend.vc.PresentationRequest;
 import com.unswsoc.backend.vc.PresentationResult;
@@ -24,8 +26,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextHolderStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.SecurityContextRepository;
-
 import org.springframework.stereotype.Service;
+
 
 /**
  * User authentication and session management (AuthService in the backend architecture). Sign-in

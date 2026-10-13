@@ -1,4 +1,4 @@
-package com.unswsoc.backend.common;
+package com.unswsoc.backend.config;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;

@@ -1,5 +1,9 @@
-package com.unswsoc.backend.auth;
+package com.unswsoc.backend.controller;
 
+import com.unswsoc.backend.dto.MeResponse;
+import com.unswsoc.backend.dto.SignInRequest;
+import com.unswsoc.backend.dto.SignInStartResponse;
+import com.unswsoc.backend.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;

@@ -1,4 +1,4 @@
-package com.unswsoc.backend.auth;
+package com.unswsoc.backend.dto;
 
 import com.unswsoc.backend.vc.PresentationRequest;
 import java.net.URI;
@@ -9,7 +9,7 @@ import java.util.List;
 public record SignInStartResponse(
 		String requestId, URI walletUri, Instant expiresAt, List<String> requestedClaims, boolean simulated) {
 
-	static SignInStartResponse from(PresentationRequest request) {
+	public static SignInStartResponse from(PresentationRequest request) {
 		return new SignInStartResponse(request.requestId(), request.walletUri(), request.expiresAt(),
 				request.profile().requestedClaims(), request.simulated());
 	}

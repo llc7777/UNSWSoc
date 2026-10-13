@@ -1,4 +1,4 @@
-package com.unswsoc.backend.auth;
+package com.unswsoc.backend.exception;
 
 public class SignInRefusedException extends RuntimeException {
 

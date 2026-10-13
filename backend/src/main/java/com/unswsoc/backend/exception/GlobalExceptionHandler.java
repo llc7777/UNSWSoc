@@ -1,6 +1,6 @@
-package com.unswsoc.backend.common;
+package com.unswsoc.backend.exception;
 
-import com.unswsoc.backend.auth.SignInRefusedException;
+import com.unswsoc.backend.dto.ApiError;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;

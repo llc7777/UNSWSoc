@@ -1,4 +1,4 @@
-package com.unswsoc.backend.auth;
+package com.unswsoc.backend.dto;
 
 import jakarta.validation.constraints.NotBlank;
 

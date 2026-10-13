@@ -1,6 +1,6 @@
-package com.unswsoc.backend.security;
+package com.unswsoc.backend.config;
 
-import com.unswsoc.backend.common.ApiError;
+import com.unswsoc.backend.dto.ApiError;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;

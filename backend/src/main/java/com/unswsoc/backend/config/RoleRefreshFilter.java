@@ -1,8 +1,7 @@
-package com.unswsoc.backend.security;
+package com.unswsoc.backend.config;
 
-import com.unswsoc.backend.auth.SessionUser;
 import com.unswsoc.backend.entity.RoleName;
-import com.unswsoc.backend.user.UserService;
+import com.unswsoc.backend.service.UserService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
