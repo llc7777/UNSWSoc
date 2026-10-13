@@ -23,6 +23,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
@@ -129,6 +131,17 @@ class AuthServiceTest {
 		verify(contexts).saveContext(any(), any(), any());
 		assertThat(req.getSession().getId()).isNotEqualTo(preAuthId);
 		assertThat(req.getSession().getAttribute(AuthService.PENDING_REQUEST)).isNull();
+	}
+
+	@ParameterizedTest
+	@NullAndEmptySource
+	@ValueSource(strings = " ")
+	void validResultWithoutStudentIdIsRefusedAndCreatesNothing(String studentId) {
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(
+				PresentationResult.valid(new VerifiedClaims("unsw", studentId), true));
+
+		assertRefused(RefusalReason.UNVERIFIABLE);
+		assertThat(session.isInvalid()).isTrue();
 	}
 
 	private void assertRefused(RefusalReason expected) {

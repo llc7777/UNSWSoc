@@ -79,7 +79,13 @@ public class AuthService {
 			throw refuse(RefusalReason.from(result.status()), result.reasonCode(), session);
 		}
 
-		UserAccount user = users.findOrCreate(result.claims().studentId());
+		String studentId = result.claims().studentId();
+		if (studentId == null || studentId.isBlank()) {
+			// VALID but the student ID was not disclosed: nothing to build an account on.
+			throw refuse(RefusalReason.UNVERIFIABLE, "STUDENT_ID_MISSING", session);
+		}
+
+		UserAccount user = users.findOrCreate(studentId);
 		SessionUser principal = new SessionUser(user.id(), user.globalRole());
 		session.removeAttribute(PENDING_REQUEST);
 		establishSession(principal, req, res);
