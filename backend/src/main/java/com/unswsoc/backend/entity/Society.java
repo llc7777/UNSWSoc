@@ -49,6 +49,13 @@ public class Society {
 	@JoinColumn(name = "requested_by_id")
 	private User requestedBy;
 
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "reviewed_by_id")
+	private User reviewedBy;
+
+	@Column(name = "rejection_reason", length = 500)
+	private String rejectionReason;
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
 
@@ -68,6 +75,17 @@ public class Society {
 	public Society(String slug, String name, String description, User requestedBy) {
 		this(slug, name, description, SocietyStatus.PENDING);
 		this.requestedBy = Objects.requireNonNull(requestedBy, "requestedBy is required");
+	}
+
+	public void approve(User admin) {
+		this.status = SocietyStatus.APPROVED;
+		this.reviewedBy = Objects.requireNonNull(admin, "admin is required");
+	}
+
+	public void reject(User admin, String reason) {
+		this.status = SocietyStatus.REJECTED;
+		this.reviewedBy = Objects.requireNonNull(admin, "admin is required");
+		this.rejectionReason = Objects.requireNonNull(reason, "reason is required");
 	}
 
 	@PrePersist
