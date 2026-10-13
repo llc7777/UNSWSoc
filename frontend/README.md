@@ -1,6 +1,11 @@
+
+
 # UNSWSoc frontend
 
 Next.js (App Router) with TypeScript, Tailwind CSS, ESLint, Prettier and Vitest.
+
+> **Important:** before building UI, read [Shared Components](#shared-components) and
+> [Pending Components](#pending-components). Some components are left for specific stories to build.
 
 ## Run it
 
@@ -41,9 +46,61 @@ CI runs `npm ci`, `npm run lint`, `npm test` and `npm run build`, and all must p
 
 ## Where things go
 
-ome of these folders don't exist yet; create them when you add the first file.
-
 - `src/app/`: pages and layouts, one folder per route
-- `src/components/`: shared and feature components
+- `src/components/`: react components
+  - `shared/`: shared UI components from the Figma Components page (see below)
+  -  create one folder per feature for components only that feature uses, e.g. `societies/`. Currently there are no feature folders but add them as you go.
 - `src/lib/`: helpers and the API client
+- `src/styles/`: `theme.css`, with the colours, text styles, radius and shadows from Figma
+- `public/`: images served from the site root, currently has the UNSW logo used in header icons `/unsw-logo.png`
 - `__tests__/`: tests, named `*.test.ts` or `*.test.tsx`
+
+## Shared Components
+
+Use these instead of styling your own, so every page matches the Figma design.
+Open http://localhost:3000/ui to see how every component and variant looks.
+
+Below is a table of shared components that are ready to use. To be updated once the pending components are made.
+
+| Component | Use for |
+| --- | --- |
+| `Header` | top bar; `role` sets the nav tabs, the current tab comes from the URL, `menu` replaces the avatar |
+| `Footer` | bottom bar |
+| `PageHeading` | page title, subtitle and optional back link |
+| `Button` | actions and links; primary, secondary, outline, destructive; default or large |
+| `StatusBadge` | status pills (pending, approved, rejected, …) |
+| `StatusIcon` | success, error, warning, info and loading icons |
+| `AlertBanner` | inline success, error, warning, info and test-mode messages |
+| `TextTile` | generic content card with optional title and subtitle |
+| `SocietyCard` | a society in a list, with the viewer's membership badge |
+| `Table` | lists of records with column headers |
+| `DetailRow` | one label/value pair (claims, details, roles) |
+| `FilterChip` | category filters |
+| `PageTab` | tabs inside a page, with optional count |
+| `RadioOption` | single-choice options |
+
+## Not shared components
+
+Build these from the pieces above. For spacing values, a doc will be shared with the team that translates figma spacing to tailwind spacing.
+
+- Status panel: `StatusIcon` + title + message + `Button size="large"` in a grey box
+- Empty state: smaller `StatusIcon` + title + message + `Button`
+
+## Pending Components
+
+These components shall be built by whoever is responsible for the stories that use them.
+- Profile menu component only required for H18CBANANA-6. pass it to `Header`'s `menu` once built. [Nathan]
+- Credential request panel required for H18CBANANA-3, 4, 5, 6. [Nathan, Alfonso, Dylan]
+- Toast required by 6, 8, 10, 11. Currently marking this as optional because we already have alert banners and this only appears for a couple seconds on the screen
+
+### To Be Merged by @z5468514 in MR-2 for jira issue #37
+- Tests (Button, StatusBadge, Header, Table, Dialog, Input Field)
+- Dialog and Input Field components
+
+## Styling rules
+
+- Use the theme classes from `theme.css` (`bg-unsw-yellow`, `text-headline`, `rounded-md`), not hex codes or pixel sizes.
+- Combine classes with `cn()` from `@/lib/cn` so a `className` prop can override defaults.
+- A value several components share (colour, shadow, border width) goes in `theme.css` first.
+  If its class starts like a Tailwind one (`shadow-`, `border-`, `text-`), also add it to `cn.ts`.
+- Nav routes per role are in `navByRole` in `Header.tsx`.
