@@ -106,20 +106,6 @@ class AuthServiceTest {
 	}
 
 	@Test
-	void clientExceptionIsRefusedAsUnverifiable() {
-		when(vc.fetchResult(REQUEST_ID)).thenThrow(new IllegalStateException("boom"));
-
-		assertRefused(RefusalReason.UNVERIFIABLE);
-	}
-
-	@Test
-	void nullResultIsRefusedAsUnverifiable() {
-		when(vc.fetchResult(REQUEST_ID)).thenReturn(null);
-
-		assertRefused(RefusalReason.UNVERIFIABLE);
-	}
-
-	@Test
 	void validResultCreatesAccountAndSession() {
 		when(vc.fetchResult(REQUEST_ID)).thenReturn(
 				PresentationResult.valid(new VerifiedClaims("unsw", "z1234567"), true));

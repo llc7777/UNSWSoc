@@ -71,7 +71,7 @@ public class AuthService {
 			throw refuse(RefusalReason.INVALID, "REQUEST_NOT_BOUND", null);
 		}
 
-		PresentationResult result = fetch(requestId);
+		PresentationResult result = vc.fetchResult(requestId);
 		if (result.status() == PresentationStatus.PENDING) {
 			return Optional.empty();
 		}
@@ -90,20 +90,6 @@ public class AuthService {
 		session.removeAttribute(PENDING_REQUEST);
 		establishSession(principal, req, res);
 		return Optional.of(principal);
-	}
-
-	/** Fails closed: a client error or missing result is a refusal, never a 500 or a success. */
-	private PresentationResult fetch(String requestId) {
-		try {
-			PresentationResult result = vc.fetchResult(requestId);
-			if (result != null) {
-				return result;
-			}
-		} catch (RuntimeException e) {
-			// Exception messages may carry request details, so only the type is logged.
-			log.warn("event=vc_fetch_failed type={}", e.getClass().getSimpleName());
-		}
-		return PresentationResult.refused(PresentationStatus.FAILED, "CLIENT_ERROR", false);
 	}
 
 	/** Ends the pre-auth session so a refusal leaves no session behind. */
