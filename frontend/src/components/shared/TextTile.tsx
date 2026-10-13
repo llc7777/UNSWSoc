@@ -30,9 +30,19 @@ export function TextTile({
 }: TextTileProps) {
   return (
     <section className={cn(baseClasses, className)} {...rest}>
-      {title !== undefined && <h3 className="text-headline">{title}</h3>}
+      {/* Large has a bigger title with a line under it; Medium has a plain title */}
+      {title !== undefined &&
+        (subtitle !== undefined ? (
+          <h3 className="border-b border-charcoal pb-1.5 text-[22px] leading-[28px] font-semibold">
+            {title}
+          </h3>
+        ) : (
+          <h3 className="text-body font-semibold">{title}</h3>
+        ))}
       {subtitle !== undefined && (
-        <p className="text-subheadline text-secondary-text">{subtitle}</p>
+        <p className="text-caption font-normal text-secondary-text">
+          {subtitle}
+        </p>
       )}
       {children !== undefined && <div className="text-body">{children}</div>}
     </section>
