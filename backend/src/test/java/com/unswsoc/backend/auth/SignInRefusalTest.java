@@ -78,15 +78,20 @@ class SignInRefusalTest {
 
 	@Test
 	void validCredentialSignsInAndCannotBeReplayed() throws Exception {
+		// Unique per run: the database outlives a single test run.
+		String zid = "z" + java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000, 9_999_999);
 		var session = new MockHttpSession();
 		String requestId = start(session);
 
 		result(session, requestId).andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("PENDING"));
 
-		wallet.present(requestId, SimulatedOutcome.VALID, "z1234567");
+		wallet.present(requestId, SimulatedOutcome.VALID, zid);
 		result(session, requestId).andExpect(status().isOk()).andExpect(jsonPath("$.globalRole").value("STUDENT"));
 		mvc.perform(get("/auth/me").session(session)).andExpect(status().isOk());
-		assertThat(users.findByStudentId("z1234567")).isPresent();
+		var created = users.findByStudentId(zid).orElseThrow();
+		// Names are shown to other users, so nothing about the account may be derived from the zID.
+		assertThat(created.getDisplayName()).doesNotContainIgnoringCase(zid);
+		assertThat(created.getEmail()).doesNotContainIgnoringCase(zid);
 
 		// The same requestId again, even from the signed-in browser, is refused.
 		result(session, requestId).andExpect(status().isUnauthorized());

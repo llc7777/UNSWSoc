@@ -59,14 +59,17 @@ public class User {
 	}
 
 	/**
-	 * Account created on first sign-in. The sign-in profile discloses only the student ID, so the
-	 * display name and email are placeholders (".invalid" can never be delivered to).
+	 * Account created on first sign-in. The sign-in profile discloses only the student ID, which is
+	 * private, so neither the display name nor the email may be derived from it: any screen that lists
+	 * names would otherwise expose zIDs. Both columns are NOT NULL (and ddl-auto=update cannot relax
+	 * that), so they hold non-identifying placeholders until the user sets real values. The email is
+	 * unique per user, and ".invalid" can never be delivered to.
 	 */
 	public static User forStudentId(String studentId) {
 		if (studentId == null || studentId.isBlank()) {
 			throw new IllegalArgumentException("studentId must not be blank");
 		}
-		User user = new User(studentId, studentId.toLowerCase() + "@unsw.invalid", UserStatus.ACTIVE);
+		User user = new User("UNSW student", UUID.randomUUID() + "@unsw.invalid", UserStatus.ACTIVE);
 		user.studentId = studentId;
 		return user;
 	}
