@@ -11,7 +11,9 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import java.io.IOException;
 import java.net.URI;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +23,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequest;
 import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.ResponseCreator;
@@ -41,7 +44,7 @@ class CredWorksVcPlatformClientTest {
 	void setUp() {
 		RestClient.Builder builder = RestClient.builder().baseUrl(BASE);
 		server = MockRestServiceServer.bindTo(builder).build();
-		client = new CredWorksVcPlatformClient(builder.build());
+		client = new CredWorksVcPlatformClient(builder.build(), Clock.fixed(Instant.parse("2026-10-10T00:00:00Z"), ZoneOffset.UTC));
 	}
 
 	@Test
@@ -84,6 +87,16 @@ class CredWorksVcPlatformClientTest {
 		String requestId = startSignIn();
 		server.expect(requestTo(RESULT_URL))
 				.andRespond(error(HttpStatus.CONFLICT, "RESULT_PENDING"));
+
+		assertThat(client.fetchResult(requestId).status()).isEqualTo(PresentationStatus.PENDING);
+	}
+
+	@Test
+	void errorBodyWithExtraFieldsIsStillRead() {
+		String requestId = startSignIn();
+		server.expect(requestTo(RESULT_URL)).andRespond(withStatus(HttpStatus.CONFLICT)
+				.contentType(MediaType.APPLICATION_JSON)
+				.body("{\"error\":{\"code\":\"RESULT_PENDING\",\"message\":\"Waiting for the wallet\"},\"request_id\":\"r1\"}"));
 
 		assertThat(client.fetchResult(requestId).status()).isEqualTo(PresentationStatus.PENDING);
 	}
@@ -221,6 +234,16 @@ class CredWorksVcPlatformClientTest {
 				.isInstanceOf(VcPlatformException.class);
 	}
 
+	@Test
+	void startRejectsAnIncompleteSession() {
+		server.expect(requestTo(BASE + "/management/sessions")).andRespond(request -> withSuccess(
+				"{\"interaction_id\":\"%s\"}".formatted(interactionId(request)), MediaType.APPLICATION_JSON)
+				.createResponse(request));
+
+		assertThatThrownBy(() -> client.startPresentation(PresentationProfile.STUDENT_SIGN_IN, "Student sign-in"))
+				.isInstanceOf(VcPlatformException.class);
+	}
+
 	static ResponseCreator error(HttpStatus status, String code) {
 		return withStatus(status).contentType(MediaType.APPLICATION_JSON).body("{\"error\":{\"code\":\"" + code + "\"}}");
 	}
@@ -235,16 +258,21 @@ class CredWorksVcPlatformClientTest {
 
 	/** Echoes the interaction_id our client generated, as CredWorks does. */
 	static ResponseCreator sessionCreated() {
-		return request -> {
-			String body = ((MockClientHttpRequest) request).getBodyAsString();
-			Matcher id = Pattern.compile("\"interaction_id\":\"([^\"]+)\"").matcher(body);
-			id.find();
-			return withSuccess("""
-					{"session_id":"%s","interaction_id":"%s","correlation_capability":"%s",
-					 "request_uri":"https://partner.test/oid4vp/request/r",
-					 "activation_uri":"openid4vp://authorize?request_uri=x","expires_at":1791600120}
-					""".formatted(SESSION_ID, id.group(1), CAPABILITY), MediaType.APPLICATION_JSON)
-					.createResponse(request);
-		};
+		return request -> withSuccess("""
+				{"session_id":"%s","interaction_id":"%s","correlation_capability":"%s",
+				 "request_uri":"https://partner.test/oid4vp/request/r",
+				 "activation_uri":"openid4vp://authorize?request_uri=x","expires_at":1791600120}
+				""".formatted(SESSION_ID, interactionId(request), CAPABILITY), MediaType.APPLICATION_JSON)
+				.createResponse(request);
+	}
+
+	/** The interaction_id our client generated and sent in the create-session body. */
+	static String interactionId(ClientHttpRequest request) throws IOException {
+		String body = ((MockClientHttpRequest) request).getBodyAsString();
+		Matcher id = Pattern.compile("\"interaction_id\":\"([^\"]+)\"").matcher(body);
+		if (!id.find()) {
+			throw new IOException("create-session body had no interaction_id");
+		}
+		return id.group(1);
 	}
 }

@@ -3,6 +3,7 @@ package com.unswsoc.backend.vc;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -29,15 +30,17 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 	private static final Duration RETENTION = Duration.ofMinutes(10);
 
 	private final RestClient http;
+	private final Clock clock;
 	private final Map<String, Session> sessions = new ConcurrentHashMap<>();
 
-	public CredWorksVcPlatformClient(RestClient http) {
+	public CredWorksVcPlatformClient(RestClient http, Clock clock) {
 		this.http = http;
+		this.clock = clock;
 	}
 
 	@Override
 	public PresentationRequest startPresentation(PresentationProfile profile, String purpose) {
-		Instant now = Instant.now();
+		Instant now = clock.instant();
 		sessions.values().removeIf(session -> now.isAfter(session.expiresAt().plus(RETENTION)));
 
 		String requestId = UUID.randomUUID().toString();
@@ -54,6 +57,9 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		}
 		if (created == null || !requestId.equals(created.interactionId())) {
 			throw new VcPlatformException("EDU_VC returned a session for a different request");
+		}
+		if (!created.isComplete()) {
+			throw new VcPlatformException("EDU_VC returned an incomplete session");
 		}
 		Instant expiresAt = Instant.ofEpochSecond(created.expiresAt());
 		sessions.put(requestId, new Session(created.sessionId(), created.capability(), profile, expiresAt));
@@ -144,7 +150,12 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 			@JsonProperty("interaction_id") String interactionId,
 			@JsonProperty("correlation_capability") String capability,
 			@JsonProperty("activation_uri") URI activationUri,
-			@JsonProperty("expires_at") long expiresAt) {}
+			@JsonProperty("expires_at") long expiresAt) {
+
+		boolean isComplete() {
+			return sessionId != null && capability != null && activationUri != null && expiresAt > 0;
+		}
+	}
 
 	/** evidence is ignored: the portal keeps no credential payloads (H18CBANANA-2). */
 	@JsonIgnoreProperties(ignoreUnknown = true)
@@ -154,12 +165,15 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 			ClaimsBody claims,
 			Code error) {}
 
+	@JsonIgnoreProperties(ignoreUnknown = true)
 	private record ClaimsBody(
 			Boolean enrolled,
 			@JsonProperty("institution_id") String institutionId,
 			@JsonProperty("student_id") String studentId) {}
 
+	@JsonIgnoreProperties(ignoreUnknown = true)
 	private record ErrorBody(Code error) {}
 
+	@JsonIgnoreProperties(ignoreUnknown = true)
 	private record Code(String code) {}
 }

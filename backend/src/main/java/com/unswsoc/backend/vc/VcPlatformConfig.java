@@ -45,6 +45,6 @@ class VcPlatformConfig {
 				.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + properties.managementToken())
 				.requestFactory(requestFactory)
 				.build();
-		return new CredWorksVcPlatformClient(http);
+		return new CredWorksVcPlatformClient(http, Clock.systemUTC());
 	}
 }
