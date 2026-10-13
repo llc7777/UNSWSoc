@@ -8,8 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.unswsoc.backend.user.GlobalRole;
-import com.unswsoc.backend.user.UserAccount;
+import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.user.UserService;
 import com.unswsoc.backend.vc.PresentationProfile;
 import com.unswsoc.backend.vc.PresentationResult;
@@ -17,6 +16,8 @@ import com.unswsoc.backend.vc.PresentationStatus;
 import com.unswsoc.backend.vc.VcPlatformClient;
 import com.unswsoc.backend.vc.VcPlatformException;
 import com.unswsoc.backend.vc.VerifiedClaims;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -112,7 +113,9 @@ class AuthServiceTest {
 	void validResultCreatesAccountAndSession() {
 		when(vc.fetchResult(REQUEST_ID)).thenReturn(
 				PresentationResult.valid(new VerifiedClaims("unsw", "z1234567"), true));
-		when(users.findOrCreate("z1234567")).thenReturn(new UserAccount(UUID.randomUUID(), GlobalRole.STUDENT));
+		UUID userId = UUID.randomUUID();
+		when(users.findOrCreate("z1234567")).thenReturn(userId);
+		when(users.rolesOf(userId)).thenReturn(Optional.of(Set.of(RoleName.STUDENT)));
 		String preAuthId = session.getId();
 
 		assertThat(service.completeSignIn(REQUEST_ID, req, res)).isPresent();

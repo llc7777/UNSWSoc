@@ -1,8 +1,10 @@
 package com.unswsoc.backend.auth;
 
-import com.unswsoc.backend.user.GlobalRole;
 import java.io.Serializable;
 import java.util.UUID;
 
-/** Principal kept in the HTTP session. IDs only, no claims. */
-public record SessionUser(UUID userId, GlobalRole globalRole) implements Serializable {}
+/**
+ * Principal kept in the HTTP session. Only the user id: roles are read from the role assignments on every
+ * request (RoleRefreshFilter), so a role change applies to sessions that are already signed in.
+ */
+public record SessionUser(UUID userId) implements Serializable {}

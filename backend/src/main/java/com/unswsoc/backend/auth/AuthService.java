@@ -1,7 +1,8 @@
 package com.unswsoc.backend.auth;
 
 import com.unswsoc.backend.common.RequestIdFilter;
-import com.unswsoc.backend.user.UserAccount;
+import com.unswsoc.backend.entity.RoleName;
+import com.unswsoc.backend.security.RoleAuthorities;
 import com.unswsoc.backend.user.UserService;
 import com.unswsoc.backend.vc.PresentationProfile;
 import com.unswsoc.backend.vc.PresentationRequest;
@@ -12,12 +13,13 @@ import com.unswsoc.backend.vc.VcPlatformException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
-import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextHolderStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
@@ -68,7 +70,7 @@ public class AuthService {
 	 * Empty while the wallet has not answered. Any final result other than VALID throws
 	 * SignInRefusedException before a user or authenticated session is touched.
 	 */
-	public Optional<SessionUser> completeSignIn(String requestId, HttpServletRequest req, HttpServletResponse res) {
+	public Optional<Authentication> completeSignIn(String requestId, HttpServletRequest req, HttpServletResponse res) {
 		HttpSession session = req.getSession(false);
 		if (session == null || !requestId.equals(session.getAttribute(PENDING_REQUEST))) {
 			// Only the browser that started a request can complete it, so a requestId seen in
@@ -90,11 +92,10 @@ public class AuthService {
 			throw refuse(RefusalReason.UNVERIFIABLE, "STUDENT_ID_MISSING", session);
 		}
 
-		UserAccount user = users.findOrCreate(studentId);
-		SessionUser principal = new SessionUser(user.id(), user.globalRole());
+		UUID userId = users.findOrCreate(studentId);
+		Set<RoleName> roles = users.rolesOf(userId).orElseThrow();
 		session.removeAttribute(PENDING_REQUEST);
-		establishSession(principal, req, res);
-		return Optional.of(principal);
+		return Optional.of(establishSession(new SessionUser(userId), roles, req, res));
 	}
 
 	/** Ends the pre-auth session so a refusal leaves no session behind. */
@@ -108,16 +109,17 @@ public class AuthService {
 		return new SignInRefusedException(reason);
 	}
 
-	private void establishSession(SessionUser principal, HttpServletRequest req, HttpServletResponse res) {
+	private Authentication establishSession(
+			SessionUser principal, Set<RoleName> roles, HttpServletRequest req, HttpServletResponse res) {
 		// Rotate the pre-auth session ID to block fixation.
 		req.changeSessionId();
-		var auth = UsernamePasswordAuthenticationToken.authenticated(
-				principal, null, List.of(new SimpleGrantedAuthority("ROLE_" + principal.globalRole().name())));
+		var auth = UsernamePasswordAuthenticationToken.authenticated(principal, null, RoleAuthorities.of(roles));
 		var context = holder.createEmptyContext();
 		context.setAuthentication(auth);
 		holder.setContext(context);
 		contextRepository.saveContext(context, req, res);
 		// New session, new CSRF token: the token issued before sign-in is retired.
 		sessionStrategy.onAuthentication(auth, req, res);
+		return auth;
 	}
 }

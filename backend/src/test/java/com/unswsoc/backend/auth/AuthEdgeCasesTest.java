@@ -3,9 +3,13 @@ package com.unswsoc.backend.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jayway.jsonpath.JsonPath;
+import com.unswsoc.backend.entity.Role;
+import com.unswsoc.backend.entity.RoleAssignment;
+import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
+import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.user.UserService;
 import com.unswsoc.backend.vc.SimulatedOutcome;
@@ -48,6 +52,7 @@ class AuthEdgeCasesTest {
 	@Autowired SimulatedVcPlatformClient wallet;
 	@Autowired UserRepository users;
 	@Autowired RoleAssignmentRepository assignments;
+	@Autowired RoleRepository roles;
 	@Autowired UserService userService;
 
 	private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -64,6 +69,21 @@ class AuthEdgeCasesTest {
 		assertThat(malformed.statusCode()).isEqualTo(400);
 		assertThat((String) JsonPath.read(blank.body(), "$.code")).isEqualTo("BAD_REQUEST");
 		assertThat((Integer) JsonPath.read(blank.body(), "$.status")).isEqualTo(400);
+	}
+
+	@Test
+	void roleChangesApplyToTheAlreadySignedInSession() throws Exception {
+		String zid = randomZid();
+		signIn(zid);
+		assertThat(send("GET", "/auth/me", null).body()).contains("STUDENT").doesNotContain("ADMIN");
+		User user = users.findByStudentId(zid).orElseThrow();
+		Role admin = roles.findById(RoleName.ADMIN).orElseGet(() -> roles.save(new Role(RoleName.ADMIN)));
+
+		RoleAssignment promotion = assignments.save(new RoleAssignment(user, admin, null));
+		assertThat(send("GET", "/auth/me", null).body()).contains("ADMIN");
+
+		assignments.delete(promotion);
+		assertThat(send("GET", "/auth/me", null).body()).doesNotContain("ADMIN");
 	}
 
 	@Test

@@ -8,7 +8,9 @@ import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,15 +34,21 @@ public class UserService {
 	 * insert fails on a unique key, which would leave a shared transaction unusable. Each repository
 	 * call is its own transaction, so the loser can roll back and read the winner's row.
 	 */
-	public UserAccount findOrCreate(String studentId) {
+	public UUID findOrCreate(String studentId) {
 		User user = users.findByStudentId(studentId).orElseGet(() -> createOrFetch(studentId));
 		ensureStudentRole(user);
-		return account(user);
+		return user.getId();
 	}
 
+	/** The roles the user holds right now, or empty if the account no longer exists. */
 	@Transactional(readOnly = true)
-	public Optional<UserAccount> find(UUID id) {
-		return users.findById(id).map(this::account);
+	public Optional<Set<RoleName>> rolesOf(UUID userId) {
+		if (!users.existsById(userId)) {
+			return Optional.empty();
+		}
+		return Optional.of(roleAssignments.findAllByUserId(userId).stream()
+				.map(a -> a.getRole().getName())
+				.collect(Collectors.toUnmodifiableSet()));
 	}
 
 	private User createOrFetch(String studentId) {
@@ -70,10 +78,5 @@ public class UserService {
 
 	private boolean hasStudentRole(User user) {
 		return roleAssignments.existsByUserIdAndRoleNameAndSocietyIsNull(user.getId(), RoleName.STUDENT);
-	}
-
-	private UserAccount account(User user) {
-		boolean admin = roleAssignments.existsByUserIdAndRoleNameAndSocietyIsNull(user.getId(), RoleName.ADMIN);
-		return new UserAccount(user.getId(), admin ? GlobalRole.ADMIN : GlobalRole.STUDENT);
 	}
 }

@@ -1,5 +1,6 @@
 package com.unswsoc.backend.security;
 
+import com.unswsoc.backend.user.UserService;
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -12,6 +13,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
@@ -55,13 +57,15 @@ public class SecurityConfig {
 
 	@Bean
 	SecurityFilterChain api(HttpSecurity http, JsonAuthHandlers json, SecurityContextRepository contexts,
-			CookieCsrfTokenRepository csrfTokens) throws Exception {
+			CookieCsrfTokenRepository csrfTokens, UserService users) throws Exception {
 		http
 			// Plain (non-XOR) handler because the SPA echoes the raw cookie value.
 			.csrf(csrf -> csrf
 				.csrfTokenRepository(csrfTokens)
 				.csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
 			.addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
+			// Once the session's context is loaded and before any authorization decision.
+			.addFilterAfter(new RoleRefreshFilter(users), SecurityContextHolderFilter.class)
 
 			.authorizeHttpRequests(auth -> auth
 				// Spring's /error re-dispatch (used for 400s and 404s) is not a client request. Without

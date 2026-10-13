@@ -86,7 +86,7 @@ class SignInRefusalTest {
 		result(session, requestId).andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("PENDING"));
 
 		wallet.present(requestId, SimulatedOutcome.VALID, zid);
-		result(session, requestId).andExpect(status().isOk()).andExpect(jsonPath("$.globalRole").value("STUDENT"));
+		result(session, requestId).andExpect(status().isOk()).andExpect(jsonPath("$.roles[0]").value("STUDENT"));
 		mvc.perform(get("/auth/me").session(session)).andExpect(status().isOk());
 		var created = users.findByStudentId(zid).orElseThrow();
 		// Names are shown to other users, so nothing about the account may be derived from the zID.
