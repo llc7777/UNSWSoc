@@ -1,0 +1,163 @@
+package com.unswsoc.backend.config;
+
+import java.time.Instant;
+import java.util.Optional;
+
+import com.unswsoc.backend.entity.ApplicationStatus;
+import com.unswsoc.backend.entity.CredentialVerificationResult;
+import com.unswsoc.backend.entity.Membership;
+import com.unswsoc.backend.entity.MembershipApplication;
+import com.unswsoc.backend.entity.MembershipStatus;
+import com.unswsoc.backend.entity.Role;
+import com.unswsoc.backend.entity.RoleAssignment;
+import com.unswsoc.backend.entity.RoleName;
+import com.unswsoc.backend.entity.Society;
+import com.unswsoc.backend.entity.SocietyStatus;
+import com.unswsoc.backend.entity.User;
+import com.unswsoc.backend.entity.UserStatus;
+import com.unswsoc.backend.entity.VerificationPurpose;
+import com.unswsoc.backend.entity.VerificationStatus;
+import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
+import com.unswsoc.backend.repository.MembershipApplicationRepository;
+import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.RoleAssignmentRepository;
+import com.unswsoc.backend.repository.RoleRepository;
+import com.unswsoc.backend.repository.SocietyRepository;
+import com.unswsoc.backend.repository.UserRepository;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+@Component
+@Profile("dev & !prod & !production")
+@ConditionalOnProperty(prefix = "app.seed", name = "enabled", havingValue = "true")
+public class DataSeeder implements ApplicationRunner {
+
+	private static final Instant SEED_TIME = Instant.parse("2026-01-01T00:00:00Z");
+	private static final Instant REVIEW_TIME = Instant.parse("2026-01-02T00:00:00Z");
+	private static final Instant EXPIRY_TIME = Instant.parse("2030-12-31T23:59:59Z");
+
+	private final UserRepository users;
+	private final SocietyRepository societies;
+	private final MembershipRepository memberships;
+	private final RoleRepository roles;
+	private final RoleAssignmentRepository roleAssignments;
+	private final MembershipApplicationRepository applications;
+	private final CredentialVerificationResultRepository verifications;
+	private final ActivityDataSeeder activityDataSeeder;
+
+	public DataSeeder(UserRepository users, SocietyRepository societies,
+			MembershipRepository memberships, RoleRepository roles,
+			RoleAssignmentRepository roleAssignments, MembershipApplicationRepository applications,
+			CredentialVerificationResultRepository verifications, ActivityDataSeeder activityDataSeeder) {
+		this.users = users;
+		this.societies = societies;
+		this.memberships = memberships;
+		this.roles = roles;
+		this.roleAssignments = roleAssignments;
+		this.applications = applications;
+		this.verifications = verifications;
+		this.activityDataSeeder = activityDataSeeder;
+	}
+
+	@Override
+	@Transactional
+	public void run(ApplicationArguments arguments) {
+		User alice = seedUser("Alice", "alice.student@example.test");
+		User bob = seedUser("Bob", "bob.student@example.test");
+		User emma = seedUser("Emma", "emma.executive@example.test");
+		User alex = seedUser("Alex", "alex.admin@example.test");
+
+		Society chess = seedSociety("chess", "Chess Society", SocietyStatus.APPROVED);
+		Society coding = seedSociety("coding", "Coding Society", SocietyStatus.APPROVED);
+		seedSociety("robotics", "Robotics Society", SocietyStatus.PENDING);
+
+		seedMembership(alice, chess);
+		Membership emmaMembership = seedMembership(emma, chess);
+		seedMembership(bob, coding);
+		seedPersonaRoles(alice, bob, emma, alex, chess, emmaMembership);
+
+		Optional<MembershipApplication> aliceApplication = seedApplication(alice, coding,
+				ApplicationStatus.PENDING, null);
+		Optional<MembershipApplication> bobApplication = seedApplication(bob, chess,
+				ApplicationStatus.REJECTED, emma);
+		aliceApplication.ifPresent(this::seedVerification);
+		bobApplication.ifPresent(this::seedVerification);
+		activityDataSeeder.seed();
+	}
+
+	private User seedUser(String displayName, String email) {
+		return users.findByEmail(email)
+				.orElseGet(() -> users.save(new User(displayName, email, UserStatus.ACTIVE)));
+	}
+
+	private Society seedSociety(String slug, String name, SocietyStatus status) {
+		return societies.findBySlug(slug).orElseGet(() -> societies.save(new Society(slug, name,
+				"Mock society for local development and demos.", status)));
+	}
+
+	private Membership seedMembership(User user, Society society) {
+		// Existing lifecycle states remain authoritative across repeated seed runs.
+		return memberships.findByUserIdAndSocietyId(user.getId(), society.getId())
+				.orElseGet(() -> memberships.save(new Membership(user, society,
+						MembershipStatus.ACTIVE, SEED_TIME, EXPIRY_TIME)));
+	}
+
+	private void seedPersonaRoles(User alice, User bob, User emma, User alex, Society chess,
+			Membership emmaMembership) {
+		Role student = seedRole(RoleName.STUDENT);
+		Role executive = seedRole(RoleName.EXECUTIVE);
+		Role admin = seedRole(RoleName.ADMIN);
+		seedRoleAssignment(alice, student, null);
+		seedRoleAssignment(bob, student, null);
+		seedRoleAssignment(emma, student, null);
+		seedRoleAssignment(alex, admin, null);
+		// A revoked or expired membership must not regain executive privileges through seeding.
+		if (emmaMembership.getStatus() == MembershipStatus.ACTIVE) {
+			seedRoleAssignment(emma, executive, chess);
+		}
+	}
+
+	private Role seedRole(RoleName name) {
+		return roles.findById(name).orElseGet(() -> roles.save(new Role(name)));
+	}
+
+	private void seedRoleAssignment(User user, Role role, Society society) {
+		Optional<RoleAssignment> existing = society == null
+				? roleAssignments.findByUserIdAndRoleNameAndSocietyIsNull(user.getId(), role.getName())
+				: roleAssignments.findByUserIdAndRoleNameAndSocietyId(user.getId(), role.getName(),
+						society.getId());
+		if (existing.isEmpty()) {
+			roleAssignments.save(new RoleAssignment(user, role, society));
+		}
+	}
+
+	private Optional<MembershipApplication> seedApplication(User applicant, Society society,
+			ApplicationStatus status, User reviewedBy) {
+		Optional<MembershipApplication> existing = applications.findByApplicantIdAndSocietyId(
+				applicant.getId(), society.getId());
+		if (existing.isPresent()) {
+			return existing;
+		}
+		if (memberships.findByUserIdAndSocietyId(applicant.getId(), society.getId())
+				.filter(membership -> membership.getStatus() == MembershipStatus.ACTIVE).isPresent()) {
+			return Optional.empty();
+		}
+		Instant reviewedAt = status == ApplicationStatus.PENDING ? null : REVIEW_TIME;
+		return Optional.of(applications.save(new MembershipApplication(applicant, society, status,
+				SEED_TIME, reviewedAt, reviewedBy)));
+	}
+
+	private void seedVerification(MembershipApplication application) {
+		VerificationPurpose purpose = VerificationPurpose.STUDENT_ELIGIBILITY;
+		if (verifications.findFirstByApplicationIdAndVerificationPurpose(application.getId(), purpose)
+				.isEmpty()) {
+			// Store a mock outcome only; no credential, presentation or token is generated.
+			verifications.save(new CredentialVerificationResult(application.getApplicant(), application,
+					purpose, VerificationStatus.VALID, SEED_TIME));
+		}
+	}
+}
