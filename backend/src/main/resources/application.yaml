@@ -15,6 +15,7 @@ spring:
     password: ${POSTGRES_PASSWORD}
 
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: update
     show-sql: true
@@ -25,6 +26,10 @@ server:
 app:
   seed:
     enabled: ${APP_SEED_ENABLED:false}
+
+logging:
+  pattern:
+    level: "%5p [%X{requestId:-}]"
 
 unswsoc:
   vc:
