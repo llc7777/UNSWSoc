@@ -1,6 +1,6 @@
 # UNSWSoc
 
-Spring Boot 4.1.1, Java 21, Gradle 9.7.1, PostgreSQL 18, Spring Data JPA, Spring Security, and springdoc-openapi 3.1.1. This proof of concept uses fictional users and verification outcomes. The frontend and application controllers are not implemented yet.
+Spring Boot 4.1.1, Java 21, Gradle 9.7.1, PostgreSQL 18, Spring Data JPA, Spring Security, and springdoc-openapi 3.1.1. This proof of concept uses fictional users and verification outcomes. The frontend is a Next.js app with TypeScript, Tailwind CSS and Vitest; see frontend/README.md. Application controllers are not implemented yet.
 
 ## Prerequisites
 
@@ -9,6 +9,8 @@ Clone the repository and open a terminal in the project root. On Windows, use Wi
 For Docker commands, start Docker Desktop with Linux containers and Docker Compose. Internet access is required for the first image/dependency download. Java and PostgreSQL run inside Docker.
 
 For local commands, install a Java 21 JDK and start an installed PostgreSQL 18 server. Set `JAVA_HOME` if Java 21 is not the default JDK. On macOS, the script also checks `/usr/libexec/java_home` and the standard Homebrew PostgreSQL 18 locations. The [Homebrew PostgreSQL 18 package](https://formulae.brew.sh/formula/postgresql@18) provides both the server and `psql`.
+
+To run the frontend directly, install Node.js 24; see frontend/README.md. `sh scripts/dev.sh` (or `scripts/dev.ps1` on Windows) also starts it in Docker at http://localhost:5173.
 
 The commands below automatically create `.env` from `.env.example` if needed. An existing `.env` is preserved. Use plain, unquoted `KEY=value` entries. Edit its database credentials and published ports before running if you want different development values. Secret files remain excluded from Git.
 
@@ -52,6 +54,7 @@ This command replaces development database data with the same mock personas and 
 | Swagger UI | http://localhost:8080/swagger-ui/index.html | http://localhost:8081/swagger-ui/index.html |
 | OpenAPI JSON | http://localhost:8080/v3/api-docs | http://localhost:8081/v3/api-docs |
 | PostgreSQL | `localhost:5433` | `localhost:5432` |
+| Frontend | http://localhost:5173 | http://localhost:3000 |
 
 The backend connects to `db:5432` inside Compose. Published ports bind to localhost and can be changed in `.env`. Use Docker Desktop to view container logs or stop the development services.
 
@@ -358,8 +361,27 @@ erDiagram
 | `vote_ballots` | `uk_vote_ballot_vote_user` | UNIQUE (`vote_id`, `user_id`) |
 | `vote_ballots` | `fk_vote_ballot_option` | FOREIGN KEY (`option_id`, `vote_id`) REFERENCES `vote_options(id, vote_id)` |
 
+## Frontend
+
+The frontend lives in frontend/ and meets the requirements below. See frontend/README.md for how to run it and how API calls reach the backend.
+
+- Provide `dev`, `lint`, `test`, and `build` scripts.
+- The `dev` script must accept `--hostname 0.0.0.0 --port 5173`, as the optional Compose service passes those arguments.
+- The `test` script must run once and exit with a failure status when a test fails under `CI=true`; configure the test runner's watch settings accordingly.
+- Configure the development server to proxy API requests to `API_PROXY_TARGET` (`http://backend:8080` inside Compose). Browser code should use relative API URLs; it cannot resolve Docker service names.
+
+Frontend checks can run locally with:
+
+```sh
+cd frontend
+npm ci
+npm run lint
+npm test
+npm run build
+```
+
 ## GitLab CI
 
 Existing merge request, default-branch, and dev-branch pipelines run backend checks against a fresh CI database. To block failed pipelines from merging, a Maintainer must enable **Settings > Merge requests > Merge checks > Pipelines must succeed** and leave skipped pipelines excluded from success. A compatible Linux container runner is required.
 
-The frontend remains a separate implementation task. This workflow builds and validates the backend only.
+The frontend job runs only when `frontend/package.json` exists. It runs `npm ci`, lint, tests with `CI=true`, and build.
