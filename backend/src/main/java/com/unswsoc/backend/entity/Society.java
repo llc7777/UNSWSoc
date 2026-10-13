@@ -8,9 +8,12 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
@@ -42,6 +45,10 @@ public class Society {
 	@Column(nullable = false, length = 20)
 	private SocietyStatus status;
 
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "requested_by_id")
+	private User requestedBy;
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
 
@@ -56,6 +63,11 @@ public class Society {
 		if (slug.isBlank() || name.isBlank()) {
 			throw new IllegalArgumentException("slug and name must not be blank");
 		}
+	}
+
+	public Society(String slug, String name, String description, User requestedBy) {
+		this(slug, name, description, SocietyStatus.PENDING);
+		this.requestedBy = Objects.requireNonNull(requestedBy, "requestedBy is required");
 	}
 
 	@PrePersist
