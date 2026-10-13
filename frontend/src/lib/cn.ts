@@ -20,6 +20,9 @@ const twMerge = extendTailwindMerge({
         "caption",
       ],
     },
+    classGroups: {
+      "border-w": ["border-strong"],
+    },
   },
 });
 
