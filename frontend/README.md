@@ -4,8 +4,16 @@
 
 Next.js (App Router) with TypeScript, Tailwind CSS, ESLint, Prettier and Vitest.
 
-> **Important:** before building UI, read [Shared Components](#shared-components) and
-> [Pending Components](#pending-components). Some components are left for specific stories to build.
+> **Important: please read before building UI**
+>
+> - Read [Shared components](#shared-components) and [Pending components](#pending-components) first.
+>   Some components are left for specific stories to build.
+> - Footer links and social links are placeholders (`#`). Those pages aren't part of any story yet,
+>   so we need to discuss whether to build them for Sprint 1.
+> - Header and Footer are desktop-only for now. Mobile layouts can be added later if we need them.
+> - Header nav routes (`/dashboard`, `/societies`, `/my-society`, `/admin`) are placeholders in
+>   `navByRole` in `src/components/shared/Header.tsx`. If your page uses a different route,
+>   update it there; story 4 decides the final routes.
 
 ## Run it
 
@@ -104,3 +112,4 @@ These components shall be built by whoever is responsible for the stories that u
 - A value several components share (colour, shadow, border width) goes in `theme.css` first.
   If its class starts like a Tailwind one (`shadow-`, `border-`, `text-`), also add it to `cn.ts`.
 - Nav routes per role are in `navByRole` in `Header.tsx`.
+
