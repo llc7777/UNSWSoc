@@ -13,7 +13,7 @@ Next.js (App Router) with TypeScript, Tailwind CSS, ESLint, Prettier and Vitest.
 > - Header and Footer are desktop-only for now. Mobile layouts can be added later if we need them.
 > - Header nav routes (`/dashboard`, `/societies`, `/my-society`, `/admin`) are placeholders in
 >   `navByRole` in `src/components/shared/Header.tsx`. If your page uses a different route,
->   update it there; story 4 decides the final routes.
+>   update it there. story 4 decides the final routes.
 
 ## Run it
 
@@ -86,6 +86,8 @@ Below is a table of shared components that are ready to use. To be updated once 
 | `FilterChip` | category filters |
 | `PageTab` | tabs inside a page, with optional count |
 | `RadioOption` | single-choice options |
+| `Dialog` | confirm and reject-with-reason modals; pass a `trigger`, wrap Cancel in `DialogClose` |
+| `TextField`, `TextAreaField`, `SelectField`, `SearchField` | form inputs with label, helper text and `error` (from `InputField.tsx`) |
 
 ## Not shared components
 
@@ -103,7 +105,6 @@ These components shall be built by whoever is responsible for the stories that u
 
 ### To Be Merged by @z5468514 in MR-2 for jira issue #37
 - Tests (Button, StatusBadge, Header, Table, Dialog, Input Field)
-- Dialog and Input Field components
 
 ## Styling rules
 
