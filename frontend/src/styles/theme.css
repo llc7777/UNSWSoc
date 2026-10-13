@@ -1,0 +1,81 @@
+/* Design tokens (colours, radius, text styles) from the UNSWSoc Figma components page. */
+
+@theme inline {
+  --font-sans: var(--font-jost), ui-sans-serif, system-ui, sans-serif;
+}
+
+@theme {
+  --color-unsw-yellow: #ffe600;
+  --color-charcoal: #231f20;
+  --color-red-fail: #d32f2f;
+  --color-green-success: #198754;
+  --color-grey-background: #f5f5f5;
+  --color-light-yellow: #fff4a8;
+  --color-secondary-text: #6b6b6b;
+  --color-orange-pending: #f59e0b;
+  --color-blue-status: #2563eb;
+  --color-border-grey: #dedede;
+  --color-charcoal-hover: #3d3839;
+  --color-unsw-yellow-hover: #f5dc00;
+  --color-red-fail-hover: #b71c1c;
+  --shadow-tile: 0 2px 30px rgb(0 0 0 / 0.08);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+
+  --text-display: 52px;
+  --text-display--line-height: 1.2;
+  --text-display--font-weight: 600;
+  --text-title-1: 40px;
+  --text-title-1--line-height: 1.2;
+  --text-title-1--font-weight: 600;
+  --text-title-2: 32px;
+  --text-title-2--line-height: 1.25;
+  --text-title-2--font-weight: 600;
+  --text-title-3: 24px;
+  --text-title-3--line-height: 1.3;
+  --text-title-3--font-weight: 600;
+  --text-headline: 20px;
+  --text-headline--line-height: 1.3;
+  --text-headline--font-weight: 600;
+  --text-body: 17px;
+  --text-body--line-height: 1.4;
+  --text-body--font-weight: 400;
+  --text-body-emphasised: 17px;
+  --text-body-emphasised--line-height: 1.4;
+  --text-body-emphasised--font-weight: 500;
+  --text-callout: 16px;
+  --text-callout--line-height: 1.4;
+  --text-callout--font-weight: 400;
+  --text-subheadline: 15px;
+  --text-subheadline--line-height: 1.4;
+  --text-subheadline--font-weight: 400;
+  --text-footnote: 13px;
+  --text-footnote--line-height: 1.4;
+  --text-footnote--font-weight: 400;
+  --text-caption: 12px;
+  --text-caption--line-height: 1.3;
+  --text-caption--font-weight: 600;
+}
+
+@utility border-strong {
+  border-width: 1.5px;
+}
+
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--color-blue-status);
+    outline-offset: 2px;
+  }
+}
+
+@layer base {
+  body {
+    background-color: var(--color-white);
+    color: var(--color-charcoal);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+  }
+}
