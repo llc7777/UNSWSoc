@@ -26,6 +26,14 @@ app:
   seed:
     enabled: ${APP_SEED_ENABLED:false}
 
+unswsoc:
+  vc:
+    # EDU_VC client: "simulated" (test mode, default) or "credworks" (real CredWorks runtime)
+    mode: ${VC_MODE:simulated}
+    credworks:
+      management-url: ${VC_MANAGEMENT_URL:}
+      management-token: ${VC_MANAGEMENT_TOKEN:}
+
 ---
 spring:
   config:
