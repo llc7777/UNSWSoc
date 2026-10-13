@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jayway.jsonpath.JsonPath;
 import com.unswsoc.backend.entity.User;
+import com.unswsoc.backend.exception.SocietyNotFoundException;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.user.UserService;
@@ -22,6 +23,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,8 +31,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Edge cases that need the real servlet container (MockMvc never performs the /error dispatch
@@ -58,6 +62,24 @@ class AuthEdgeCasesTest {
 
 		assertThat(blank.statusCode()).isEqualTo(400);
 		assertThat(malformed.statusCode()).isEqualTo(400);
+		assertThat((String) JsonPath.read(blank.body(), "$.code")).isEqualTo("BAD_REQUEST");
+		assertThat((Integer) JsonPath.read(blank.body(), "$.status")).isEqualTo(400);
+	}
+
+	@Test
+	void everyKindOfErrorIsAnApiErrorAndLeaksNothing() throws Exception {
+		signIn(randomZid());
+
+		HttpResponse<String> annotated = send("GET", "/probe/annotated-exception", null);
+		HttpResponse<String> statusException = send("GET", "/probe/status-exception", null);
+		HttpResponse<String> unknown = send("GET", "/probe/no-such-route", null);
+
+		assertApiError(annotated, 404, "NOT_FOUND");
+		assertApiError(statusException, 409, "CONFLICT");
+		assertApiError(unknown, 404, "NOT_FOUND");
+		// Exception messages and ids stay on the server.
+		assertThat(annotated.body()).doesNotContain("No society");
+		assertThat(statusException.body()).doesNotContain("secret detail");
 	}
 
 	@Test
@@ -98,6 +120,15 @@ class AuthEdgeCasesTest {
 		}
 
 		assertThat(users.findAll().stream().filter(u -> zid.equals(u.getStudentId()))).hasSize(1);
+	}
+
+	private static void assertApiError(HttpResponse<String> response, int status, String code) {
+		assertThat(response.statusCode()).isEqualTo(status);
+		assertThat(response.headers().firstValue("Content-Type").orElse("")).contains("application/json");
+		assertThat((Integer) JsonPath.read(response.body(), "$.status")).isEqualTo(status);
+		assertThat((String) JsonPath.read(response.body(), "$.code")).isEqualTo(code);
+		assertThat((String) JsonPath.read(response.body(), "$.message")).isNotBlank();
+		assertThat((String) JsonPath.read(response.body(), "$.requestId")).isNotBlank();
 	}
 
 	private void signIn(String zid) throws Exception {
@@ -143,6 +174,17 @@ class AuthEdgeCasesTest {
 		@GetMapping("/probe/any-signed-in-user")
 		String anySignedInUser() {
 			return "ok";
+		}
+
+		/** An exception annotated with @ResponseStatus, as the society services throw. */
+		@GetMapping("/probe/annotated-exception")
+		String annotatedException() {
+			throw new SocietyNotFoundException(UUID.randomUUID());
+		}
+
+		@GetMapping("/probe/status-exception")
+		String statusException() {
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "secret detail");
 		}
 	}
 }
