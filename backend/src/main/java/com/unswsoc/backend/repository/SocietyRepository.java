@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.unswsoc.backend.entity.Society;
+import com.unswsoc.backend.entity.SocietyStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface SocietyRepository extends JpaRepository<Society, UUID> {
@@ -16,4 +17,6 @@ public interface SocietyRepository extends JpaRepository<Society, UUID> {
 	boolean existsByNameIgnoreCase(String name);
 
 	List<Society> findAllByRequestedByIdOrderByCreatedAtDesc(UUID requestedById);
+
+	List<Society> findAllByStatusOrderByCreatedAtAsc(SocietyStatus status);
 }
