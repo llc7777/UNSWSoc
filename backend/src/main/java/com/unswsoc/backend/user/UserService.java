@@ -9,6 +9,7 @@ import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,10 +27,13 @@ public class UserService {
 		this.roleAssignments = roleAssignments;
 	}
 
-	@Transactional
+	/**
+	 * Deliberately not one transaction: when two first sign-ins for the same student race, the loser's
+	 * insert fails on a unique key, which would leave a shared transaction unusable. Each repository
+	 * call is its own transaction, so the loser can roll back and read the winner's row.
+	 */
 	public UserAccount findOrCreate(String studentId) {
-		User user = users.findByStudentId(studentId)
-				.orElseGet(() -> users.save(User.forStudentId(studentId)));
+		User user = users.findByStudentId(studentId).orElseGet(() -> createOrFetch(studentId));
 		ensureStudentRole(user);
 		return account(user);
 	}
@@ -39,13 +43,33 @@ public class UserService {
 		return users.findById(id).map(this::account);
 	}
 
+	private User createOrFetch(String studentId) {
+		try {
+			return users.saveAndFlush(User.forStudentId(studentId));
+		} catch (DataIntegrityViolationException e) {
+			return users.findByStudentId(studentId).orElseThrow(() -> e);
+		}
+	}
+
 	/** Every signed-in user is a STUDENT. The role row may not exist yet when seeding is off. */
 	private void ensureStudentRole(User user) {
-		if (!roleAssignments.existsByUserIdAndRoleNameAndSocietyIsNull(user.getId(), RoleName.STUDENT)) {
-			Role student = roles.findById(RoleName.STUDENT)
-					.orElseGet(() -> roles.save(new Role(RoleName.STUDENT)));
-			roleAssignments.save(new RoleAssignment(user, student, null));
+		for (int attempt = 1; !hasStudentRole(user); attempt++) {
+			try {
+				Role student = roles.findById(RoleName.STUDENT)
+						.orElseGet(() -> roles.save(new Role(RoleName.STUDENT)));
+				roleAssignments.save(new RoleAssignment(user, student, null));
+			} catch (DataIntegrityViolationException e) {
+				// A simultaneous sign-in created the role or the assignment first. Look again, and
+				// give up only if it is still missing, so a different integrity error is not hidden.
+				if (attempt >= 2 && !hasStudentRole(user)) {
+					throw e;
+				}
+			}
 		}
+	}
+
+	private boolean hasStudentRole(User user) {
+		return roleAssignments.existsByUserIdAndRoleNameAndSocietyIsNull(user.getId(), RoleName.STUDENT);
 	}
 
 	private UserAccount account(User user) {

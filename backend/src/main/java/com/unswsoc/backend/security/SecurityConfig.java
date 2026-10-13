@@ -1,5 +1,6 @@
 package com.unswsoc.backend.security;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -36,6 +37,9 @@ public class SecurityConfig {
 			.addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
 
 			.authorizeHttpRequests(auth -> auth
+				// Spring's /error re-dispatch (used for 400s and 404s) is not a client request. Without
+				// this a signed-out caller's bad request is reported as 401 instead of 400.
+				.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 				.requestMatchers(HttpMethod.POST, "/auth/signin/start", "/auth/signin/result").permitAll()
 				.requestMatchers(HttpMethod.GET, "/auth/csrf").permitAll()
 				.requestMatchers("/admin/**").hasRole("ADMIN")
