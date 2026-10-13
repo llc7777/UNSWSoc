@@ -101,7 +101,7 @@ export function Header({
       >
         <Image
           src="/unsw-logo.png"
-          alt="UNSW"
+          alt="UNSW logo"
           width={44}
           height={44}
           className="size-11 rounded-sm"
