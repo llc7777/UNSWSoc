@@ -14,6 +14,9 @@ import org.springframework.security.web.authentication.www.BasicAuthenticationFi
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
+import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 
 @Configuration
@@ -26,13 +29,37 @@ public class SecurityConfig {
 	}
 
 	@Bean
-	SecurityFilterChain api(HttpSecurity http, JsonAuthHandlers json, SecurityContextRepository contexts)
-			throws Exception {
+	CookieCsrfTokenRepository csrfTokenRepository() {
+		// Cookie token: XSRF-TOKEN readable by JS, sent back as X-XSRF-TOKEN.
+		return CookieCsrfTokenRepository.withHttpOnlyFalse();
+	}
+
+	/**
+	 * Sign-in builds the session by hand, which skips Spring's session authentication strategy. This
+	 * issues a fresh XSRF-TOKEN when the session becomes authenticated (the session ID is rotated too).
+	 * The handler must match the one in the filter chain below. Clients must re-read the cookie after
+	 * sign-in instead of caching the token from before it.
+	 */
+	@Bean
+	SessionAuthenticationStrategy signInSessionStrategy(CookieCsrfTokenRepository tokens) {
+		var csrf = new CsrfAuthenticationStrategy(tokens);
+		csrf.setRequestHandler(new CsrfTokenRequestAttributeHandler());
+		return (authentication, request, response) -> {
+			csrf.onAuthentication(authentication, request, response);
+			// The strategy only registers the new token lazily. Read it so the cookie is written now.
+			if (request.getAttribute(CsrfToken.class.getName()) instanceof CsrfToken token) {
+				token.getToken();
+			}
+		};
+	}
+
+	@Bean
+	SecurityFilterChain api(HttpSecurity http, JsonAuthHandlers json, SecurityContextRepository contexts,
+			CookieCsrfTokenRepository csrfTokens) throws Exception {
 		http
-			// Cookie token: XSRF-TOKEN readable by JS, sent back as X-XSRF-TOKEN.
 			// Plain (non-XOR) handler because the SPA echoes the raw cookie value.
 			.csrf(csrf -> csrf
-				.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+				.csrfTokenRepository(csrfTokens)
 				.csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
 			.addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
 

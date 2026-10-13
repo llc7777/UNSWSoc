@@ -29,7 +29,9 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.SecurityContextRepository;
+
 
 /** Database-free checks of the sign-in decision. SignInRefusalTest covers the same through HTTP. */
 class AuthServiceTest {
@@ -39,7 +41,8 @@ class AuthServiceTest {
 	private final VcPlatformClient vc = mock(VcPlatformClient.class);
 	private final UserService users = mock(UserService.class);
 	private final SecurityContextRepository contexts = mock(SecurityContextRepository.class);
-	private final AuthService service = new AuthService(vc, users, contexts);
+	private final SessionAuthenticationStrategy csrf = mock(SessionAuthenticationStrategy.class);
+	private final AuthService service = new AuthService(vc, users, contexts, csrf);
 
 	private final MockHttpServletRequest req = new MockHttpServletRequest();
 	private final MockHttpServletResponse res = new MockHttpServletResponse();
@@ -72,7 +75,7 @@ class AuthServiceTest {
 
 		assertThat(service.completeSignIn(REQUEST_ID, req, res)).isEmpty();
 
-		verifyNoInteractions(users, contexts);
+		verifyNoInteractions(users, contexts, csrf);
 		assertThat(session.getAttribute(AuthService.PENDING_REQUEST)).isEqualTo(REQUEST_ID);
 	}
 
@@ -90,7 +93,7 @@ class AuthServiceTest {
 
 		assertThatThrownBy(() -> service.completeSignIn(REQUEST_ID, fresh, res))
 				.isInstanceOf(SignInRefusedException.class);
-		verifyNoInteractions(vc, users, contexts);
+		verifyNoInteractions(vc, users, contexts, csrf);
 	}
 
 	@Test
@@ -115,6 +118,7 @@ class AuthServiceTest {
 		assertThat(service.completeSignIn(REQUEST_ID, req, res)).isPresent();
 
 		verify(contexts).saveContext(any(), any(), any());
+		verify(csrf).onAuthentication(any(), any(), any());
 		assertThat(req.getSession().getId()).isNotEqualTo(preAuthId);
 		assertThat(req.getSession().getAttribute(AuthService.PENDING_REQUEST)).isNull();
 	}

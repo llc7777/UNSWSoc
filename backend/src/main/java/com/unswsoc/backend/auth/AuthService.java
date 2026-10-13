@@ -20,7 +20,9 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextHolderStrategy;
+import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.SecurityContextRepository;
+
 import org.springframework.stereotype.Service;
 
 /**
@@ -39,12 +41,15 @@ public class AuthService {
 	private final VcPlatformClient vc;
 	private final UserService users;
 	private final SecurityContextRepository contextRepository;
+	private final SessionAuthenticationStrategy sessionStrategy;
 	private final SecurityContextHolderStrategy holder = SecurityContextHolder.getContextHolderStrategy();
 
-	public AuthService(VcPlatformClient vc, UserService users, SecurityContextRepository contextRepository) {
+	public AuthService(VcPlatformClient vc, UserService users, SecurityContextRepository contextRepository,
+			SessionAuthenticationStrategy sessionStrategy) {
 		this.vc = vc;
 		this.users = users;
 		this.contextRepository = contextRepository;
+		this.sessionStrategy = sessionStrategy;
 	}
 
 	public PresentationRequest startSignIn(HttpServletRequest req) {
@@ -112,5 +117,7 @@ public class AuthService {
 		context.setAuthentication(auth);
 		holder.setContext(context);
 		contextRepository.saveContext(context, req, res);
+		// New session, new CSRF token: the token issued before sign-in is retired.
+		sessionStrategy.onAuthentication(auth, req, res);
 	}
 }

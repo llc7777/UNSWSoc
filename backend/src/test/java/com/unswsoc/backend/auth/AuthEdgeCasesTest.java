@@ -67,6 +67,19 @@ class AuthEdgeCasesTest {
 	}
 
 	@Test
+	void csrfTokenIsRefreshedWhenSigningIn() throws Exception {
+		send("GET", "/auth/csrf", null);
+		String before = cookies.get("XSRF-TOKEN");
+		assertThat(before).isNotBlank();
+
+		signIn(randomZid());
+
+		assertThat(cookies.get("XSRF-TOKEN")).isNotBlank().isNotEqualTo(before);
+		// The new token works with the new session.
+		assertThat(send("POST", "/auth/logout", null).statusCode()).isEqualTo(204);
+	}
+
+	@Test
 	void everyKindOfErrorIsAnApiErrorAndLeaksNothing() throws Exception {
 		signIn(randomZid());
 
