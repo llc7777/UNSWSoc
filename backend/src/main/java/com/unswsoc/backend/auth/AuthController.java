@@ -1,6 +1,6 @@
 package com.unswsoc.backend.auth;
 
-import com.unswsoc.backend.user.UserRepository;
+import com.unswsoc.backend.user.UserService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -21,9 +21,9 @@ import org.springframework.web.server.ResponseStatusException;
 public class AuthController {
 
 	private final AuthService auth;
-	private final UserRepository users;
+	private final UserService users;
 
-	public AuthController(AuthService auth, UserRepository users) {
+	public AuthController(AuthService auth, UserService users) {
 		this.auth = auth;
 		this.users = users;
 	}
@@ -52,8 +52,8 @@ public class AuthController {
 	@GetMapping("/me")
 	public MeResponse me(@AuthenticationPrincipal SessionUser principal) {
 		// A session can outlive its account (e.g. a reset demo database): treat it as signed out.
-		var user = users.findById(principal.userId())
+		var user = users.find(principal.userId())
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-		return new MeResponse(user.getId(), user.getGlobalRole());
+		return new MeResponse(user.id(), user.globalRole());
 	}
 }

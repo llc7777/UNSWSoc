@@ -35,6 +35,10 @@ public class User {
 	@Column(nullable = false, length = 254)
 	private String email;
 
+	/** The zID disclosed by EDU_VC at sign-in. Null for users who have not signed in that way. */
+	@Column(name = "student_id", unique = true, length = 20)
+	private String studentId;
+
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 20)
 	private UserStatus status;
@@ -52,6 +56,19 @@ public class User {
 		if (displayName.isBlank() || email.isBlank()) {
 			throw new IllegalArgumentException("displayName and email must not be blank");
 		}
+	}
+
+	/**
+	 * Account created on first sign-in. The sign-in profile discloses only the student ID, so the
+	 * display name and email are placeholders (".invalid" can never be delivered to).
+	 */
+	public static User forStudentId(String studentId) {
+		if (studentId == null || studentId.isBlank()) {
+			throw new IllegalArgumentException("studentId must not be blank");
+		}
+		User user = new User(studentId, studentId.toLowerCase() + "@unsw.invalid", UserStatus.ACTIVE);
+		user.studentId = studentId;
+		return user;
 	}
 
 	@PrePersist

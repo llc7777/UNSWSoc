@@ -10,7 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.unswsoc.backend.common.RequestIdFilter;
-import com.unswsoc.backend.user.UserRepository;
+import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.vc.SimulatedOutcome;
 import com.unswsoc.backend.vc.SimulatedVcPlatformClient;
 import org.junit.jupiter.api.Test;

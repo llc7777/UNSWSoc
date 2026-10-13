@@ -1,7 +1,7 @@
 package com.unswsoc.backend.auth;
 
 import com.unswsoc.backend.common.RequestIdFilter;
-import com.unswsoc.backend.user.User;
+import com.unswsoc.backend.user.UserAccount;
 import com.unswsoc.backend.user.UserService;
 import com.unswsoc.backend.vc.PresentationProfile;
 import com.unswsoc.backend.vc.PresentationRequest;
@@ -79,8 +79,8 @@ public class AuthService {
 			throw refuse(RefusalReason.from(result.status()), result.reasonCode(), session);
 		}
 
-		User user = users.findOrCreate(result.claims().studentId());
-		SessionUser principal = new SessionUser(user.getId(), user.getGlobalRole());
+		UserAccount user = users.findOrCreate(result.claims().studentId());
+		SessionUser principal = new SessionUser(user.id(), user.globalRole());
 		session.removeAttribute(PENDING_REQUEST);
 		establishSession(principal, req, res);
 		return Optional.of(principal);
