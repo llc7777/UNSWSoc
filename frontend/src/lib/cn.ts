@@ -19,7 +19,7 @@ const twMerge = extendTailwindMerge({
         "footnote",
         "caption",
       ],
-      shadow: ["tile"],
+      shadow: ["tile", "dialog"],
     },
     classGroups: {
       "border-w": ["border-strong"],

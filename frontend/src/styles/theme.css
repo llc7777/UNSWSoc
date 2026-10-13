@@ -19,6 +19,7 @@
   --color-unsw-yellow-hover: #f5dc00;
   --color-red-fail-hover: #b71c1c;
   --shadow-tile: 0 2px 30px rgb(0 0 0 / 0.08);
+  --shadow-dialog: 0 16px 48px rgb(0 0 0 / 0.2);
 
   --radius-sm: 8px;
   --radius-md: 12px;
