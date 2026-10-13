@@ -18,6 +18,7 @@
   --color-charcoal-hover: #3d3839;
   --color-unsw-yellow-hover: #f5dc00;
   --color-red-fail-hover: #b71c1c;
+  --shadow-tile: 0 2px 30px rgb(0 0 0 / 0.08);
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -43,7 +44,7 @@
   --text-body--font-weight: 400;
   --text-body-emphasised: 17px;
   --text-body-emphasised--line-height: 1.4;
-  --text-body-emphasised--font-weight: 600;
+  --text-body-emphasised--font-weight: 500;
   --text-callout: 16px;
   --text-callout--line-height: 1.4;
   --text-callout--font-weight: 400;
