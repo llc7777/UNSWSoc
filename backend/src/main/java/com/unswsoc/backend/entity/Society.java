@@ -1,0 +1,72 @@
+package com.unswsoc.backend.entity;
+
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+@Entity
+@Table(name = "societies", uniqueConstraints = @UniqueConstraint(name = "uk_society_slug", columnNames = "slug"))
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Society {
+
+	@Id
+	@GeneratedValue(strategy = GenerationType.UUID)
+	private UUID id;
+
+	@Column(nullable = false, length = 100)
+	private String slug;
+
+	@Column(nullable = false, length = 150)
+	private String name;
+
+	@Column(nullable = false, length = 2000)
+	private String description;
+
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false, length = 20)
+	private SocietyStatus status;
+
+	@Column(name = "created_at", nullable = false, updatable = false)
+	private Instant createdAt;
+
+	@Column(name = "updated_at", nullable = false)
+	private Instant updatedAt;
+
+	public Society(String slug, String name, String description, SocietyStatus status) {
+		this.slug = Objects.requireNonNull(slug, "slug is required");
+		this.name = Objects.requireNonNull(name, "name is required");
+		this.description = Objects.requireNonNull(description, "description is required");
+		this.status = Objects.requireNonNull(status, "status is required");
+		if (slug.isBlank() || name.isBlank()) {
+			throw new IllegalArgumentException("slug and name must not be blank");
+		}
+	}
+
+	@PrePersist
+	private void onCreate() {
+		Instant now = Instant.now();
+		createdAt = now;
+		updatedAt = now;
+	}
+
+	@PreUpdate
+	private void onUpdate() {
+		updatedAt = Instant.now();
+	}
+}
