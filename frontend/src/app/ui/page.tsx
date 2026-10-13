@@ -2,9 +2,16 @@ import type { ReactNode } from "react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { DetailRow } from "@/components/shared/DetailRow";
+import { Dialog, DialogClose } from "@/components/shared/Dialog";
 import { FilterChip } from "@/components/shared/FilterChip";
 import { Footer } from "@/components/shared/Footer";
 import { Header } from "@/components/shared/Header";
+import {
+  SearchField,
+  SelectField,
+  TextAreaField,
+  TextField,
+} from "@/components/shared/InputField";
 import { PageHeading } from "@/components/shared/PageHeading";
 import { PageTab } from "@/components/shared/PageTab";
 import { RadioOption } from "@/components/shared/RadioOption";
@@ -228,6 +235,84 @@ export default function UiPage() {
             value="z5123456"
           />
           <DetailRow variant="role" label="President" value="Elected · 2026" />
+        </div>
+      </Section>
+
+      <Section title="InputField">
+        <div className="grid max-w-4xl grid-cols-2 gap-6">
+          <TextField
+            label="Society name"
+            placeholder="UNSW Hiking Club"
+            helper="Must be unique across the portal."
+          />
+          <TextField
+            label="Society name"
+            defaultValue="UNSW Hiking Club"
+            error="A society named “UNSW Hiking Club” already exists."
+          />
+          <TextAreaField
+            label="Description"
+            placeholder="What does your society do?"
+            helper="Up to 500 characters."
+          />
+          <SelectField
+            label="Category"
+            placeholder="Choose a category"
+            defaultValue=""
+            helper="Used for directory filters."
+            options={[
+              { value: "engineering", label: "Engineering" },
+              { value: "sport", label: "Sport & Outdoors" },
+              { value: "arts", label: "Arts" },
+            ]}
+          />
+          <SearchField
+            label="Search societies"
+            placeholder="Search by name"
+            helper="Only Active societies are shown."
+          />
+          <TextField label="Disabled" defaultValue="Can't edit this" disabled />
+        </div>
+      </Section>
+
+      <Section title="Dialog">
+        <div className="flex flex-wrap gap-3">
+          <Dialog
+            trigger={<Button>Open confirm dialog</Button>}
+            title="Approve UNSW Hiking Club?"
+            description="The society becomes Active and publicly listed, and the requester becomes its President."
+            actions={
+              <>
+                <DialogClose asChild>
+                  <Button variant="outline">Cancel</Button>
+                </DialogClose>
+                <DialogClose asChild>
+                  <Button>Approve</Button>
+                </DialogClose>
+              </>
+            }
+          />
+          <Dialog
+            trigger={<Button variant="destructive">Open reject dialog</Button>}
+            title="Reject this request?"
+            description="The requester will see this reason on their dashboard."
+            actions={
+              <>
+                <DialogClose asChild>
+                  <Button variant="outline">Cancel</Button>
+                </DialogClose>
+                <DialogClose asChild>
+                  <Button variant="destructive">Reject request</Button>
+                </DialogClose>
+              </>
+            }
+          >
+            <TextAreaField
+              label="Reason (required)"
+              helper="Shown to the requester."
+              required
+            />
+          </Dialog>
         </div>
       </Section>
 
