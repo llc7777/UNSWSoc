@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.NoSuchElementException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -125,7 +126,7 @@ class SimulatedVcPlatformClientTest {
 	void unknownRequestIsInvalid() {
 		assertThat(client.fetchResult("not-a-request").status()).isEqualTo(PresentationStatus.INVALID);
 		assertThatThrownBy(() -> client.present("not-a-request", SimulatedOutcome.VALID, "z1234567"))
-				.isInstanceOf(IllegalArgumentException.class);
+				.isInstanceOf(NoSuchElementException.class);
 	}
 
 	private String start(PresentationProfile profile) {

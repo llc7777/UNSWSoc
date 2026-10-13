@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
 
 class VcPlatformConfigTest {
 
@@ -14,6 +15,16 @@ class VcPlatformConfigTest {
 	void testModeIsTheDefault() {
 		runner.run(context -> assertThat(context.getBean(VcPlatformClient.class))
 				.isInstanceOf(SimulatedVcPlatformClient.class));
+	}
+
+	@Test
+	void simulatedWalletIsOpenOnlyInTestMode() {
+		runner.run(context -> assertThat(context).hasSingleBean(WebSecurityCustomizer.class));
+		runner.withPropertyValues(
+						"unswsoc.vc.mode=credworks",
+						"unswsoc.vc.credworks.management-url=http://127.0.0.1:3081",
+						"unswsoc.vc.credworks.management-token=test-token")
+				.run(context -> assertThat(context).doesNotHaveBean(WebSecurityCustomizer.class));
 	}
 
 	@Test

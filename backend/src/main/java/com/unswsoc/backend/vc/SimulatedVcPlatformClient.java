@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -45,13 +46,17 @@ public class SimulatedVcPlatformClient implements VcPlatformClient {
 	/**
 	 * Answers a pending request as the wallet would. studentId is required for a VALID answer to a
 	 * profile that discloses it.
+	 *
+	 * @throws NoSuchElementException if there is no such request (or it was already fetched)
+	 * @throws IllegalStateException if the request was already answered or has expired
+	 * @throws IllegalArgumentException if a VALID sign-in answer has no student ID
 	 */
 	public void present(String requestId, SimulatedOutcome outcome, String studentId) {
 		Objects.requireNonNull(outcome, "outcome");
 		Instant now = clock.instant();
 		SimulatedRequest answered = requests.computeIfPresent(requestId, (id, request) -> request.answer(outcome, studentId, now));
 		if (answered == null) {
-			throw new IllegalArgumentException("No pending simulated request with that ID");
+			throw new NoSuchElementException("No pending simulated request with that ID");
 		}
 	}
 
