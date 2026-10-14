@@ -9,9 +9,7 @@ export default function SimulatedWalletLayout({
   return (
     <div className="flex min-h-screen flex-col">
       {/* The header reads the URL to highlight its tab, so it waits for it; the fallback keeps its height */}
-      <Suspense
-        fallback={<div className="h-18 border-b border-border-grey bg-white" />}
-      >
+      <Suspense fallback={<div className="h-18 bg-unsw-yellow" />}>
         <Header role="signed-out" />
       </Suspense>
       <div className="flex flex-1 flex-col">{children}</div>

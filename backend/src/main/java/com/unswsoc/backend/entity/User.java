@@ -74,6 +74,17 @@ public class User {
 		return user;
 	}
 
+	/** Links an account that was created another way (the demo seed data) to the zID it signs in with. */
+	public void linkStudentId(String studentId) {
+		if (studentId == null || studentId.isBlank()) {
+			throw new IllegalArgumentException("studentId must not be blank");
+		}
+		if (this.studentId != null) {
+			throw new IllegalStateException("This account already has a student ID");
+		}
+		this.studentId = studentId;
+	}
+
 	@PrePersist
 	private void onCreate() {
 		Instant now = Instant.now();

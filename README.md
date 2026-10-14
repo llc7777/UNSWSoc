@@ -70,25 +70,27 @@ The tests cover PostgreSQL connectivity, mock data and relationships, idempotenc
 
 ## Mock data
 
-| Persona | Fictional email | Roles | Active membership | Application |
-| --- | --- | --- | --- | --- |
-| Alice | `alice.student@example.test` | Global STUDENT | Chess | Coding: PENDING |
-| Bob | `bob.student@example.test` | Global STUDENT | Coding | Chess: REJECTED |
-| Emma | `emma.executive@example.test` | STUDENT; Chess EXECUTIVE | Chess | None |
-| Alex | `alex.admin@example.test` | Global ADMIN | None | None |
+| Persona | Fictional email | zID (test-mode sign-in) | Roles | Active membership | Application |
+| --- | --- | --- | --- | --- | --- |
+| Alice | `alice.student@example.test` | `z0000001` | Global STUDENT | Chess | Coding: PENDING |
+| Bob | `bob.student@example.test` | `z0000002` | Global STUDENT | Coding | Chess: REJECTED |
+| Emma | `emma.executive@example.test` | `z0000003` | STUDENT; Chess EXECUTIVE | Chess | None |
+| Alex | `alex.admin@example.test` | `z0000004` | Global ADMIN | None | None |
+| Sam | `sam.student@example.test` | `z0000005` | Global STUDENT | None | Chess: PENDING |
+| Priya | `priya.student@example.test` | `z0000006` | Global STUDENT | None | Chess: PENDING |
 
 Chess and Coding are APPROVED; Robotics is PENDING. Emma has no Coding executive assignment. Alice and Bob each have a separate mock STUDENT_ELIGIBILITY / VALID application verification result.
 
-A fresh environment contains the following records. Business dates and relationships are fixed; UUIDs and creation timestamps are generated after each reset. These personas are data fixtures, not implemented login accounts.
+A fresh environment contains the following records. Business dates and relationships are fixed; UUIDs and creation timestamps are generated after each reset. In test mode (`VC_MODE=simulated`, the default) you can sign in as a persona by entering its zID in the simulated wallet, e.g. `z0000003` to review Chess applications as Emma.
 
 | Table | Seeded rows |
 | --- | --- |
-| `users` | 4 |
+| `users` | 6 |
 | `societies` | 3 |
 | `memberships` | 3 |
 | `roles` | 3 |
-| `role_assignments` | 5 |
-| `membership_applications` | 2 |
+| `role_assignments` | 7 |
+| `membership_applications` | 4 |
 | `credential_verification_results` | 7 |
 | `events` | 2 |
 | `event_registrations` | 3 |

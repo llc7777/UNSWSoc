@@ -281,12 +281,12 @@ function Wait-LocalMockReady {
 
     $deadline = [DateTime]::UtcNow.AddSeconds(120)
     $seedSql = @'
-SELECT ((SELECT count(*) FROM users) = 4
+SELECT ((SELECT count(*) FROM users) = 6
     AND (SELECT count(*) FROM societies) = 3
     AND (SELECT count(*) FROM memberships) = 3
     AND (SELECT count(*) FROM roles) = 3
-    AND (SELECT count(*) FROM role_assignments) = 5
-    AND (SELECT count(*) FROM membership_applications) = 2
+    AND (SELECT count(*) FROM role_assignments) = 7
+    AND (SELECT count(*) FROM membership_applications) = 4
     AND (SELECT count(*) FROM credential_verification_results) = 7
     AND (SELECT count(*) FROM events) = 2
     AND (SELECT count(*) FROM event_registrations) = 3

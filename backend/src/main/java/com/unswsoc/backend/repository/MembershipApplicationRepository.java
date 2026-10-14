@@ -22,6 +22,8 @@ public interface MembershipApplicationRepository extends JpaRepository<Membershi
 
 	List<MembershipApplication> findAllBySocietyId(UUID societyId);
 
+	long countBySocietyIdAndStatus(UUID societyId, ApplicationStatus status);
+
 	@EntityGraph(attributePaths = "applicant")
 	List<MembershipApplication> findAllBySocietyIdAndStatusOrderByAppliedAtAsc(UUID societyId, ApplicationStatus status);
 

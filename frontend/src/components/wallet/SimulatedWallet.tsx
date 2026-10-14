@@ -71,7 +71,7 @@ export function SimulatedWallet({ requestId }: { requestId: string }) {
 
   if (sent) {
     return (
-      <div className="mx-auto flex w-full max-w-lg flex-col items-center gap-4 rounded-lg bg-grey-background px-8 py-12 text-center">
+      <div className="mx-auto flex w-full max-w-lg flex-col items-center gap-4 rounded-lg bg-grey-background px-6 py-10 text-center sm:px-8 sm:py-12">
         <StatusIcon variant="success" className="size-16" />
         <h1 className="text-title-3">Result sent</h1>
         <p className="text-subheadline text-secondary-text">
