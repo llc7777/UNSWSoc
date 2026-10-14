@@ -12,6 +12,7 @@ import com.unswsoc.backend.entity.Role;
 import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Society;
+import com.unswsoc.backend.entity.SocietyCategory;
 import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
@@ -71,9 +72,11 @@ public class DataSeeder implements ApplicationRunner {
 		User emma = seedUser("Emma", "emma.executive@example.test");
 		User alex = seedUser("Alex", "alex.admin@example.test");
 
-		Society chess = seedSociety("chess", "Chess Society", SocietyStatus.APPROVED);
-		Society coding = seedSociety("coding", "Coding Society", SocietyStatus.APPROVED);
-		seedSociety("robotics", "Robotics Society", SocietyStatus.PENDING);
+		Society chess = seedSociety("chess", "Chess Society", SocietyCategory.SPECIAL_INTEREST,
+				SocietyStatus.APPROVED);
+		Society coding = seedSociety("coding", "Coding Society", SocietyCategory.FACULTY,
+				SocietyStatus.APPROVED);
+		seedSociety("robotics", "Robotics Society", SocietyCategory.SPECIAL_INTEREST, SocietyStatus.PENDING);
 
 		seedMembership(alice, chess);
 		Membership emmaMembership = seedMembership(emma, chess);
@@ -94,9 +97,9 @@ public class DataSeeder implements ApplicationRunner {
 				.orElseGet(() -> users.save(new User(displayName, email, UserStatus.ACTIVE)));
 	}
 
-	private Society seedSociety(String slug, String name, SocietyStatus status) {
+	private Society seedSociety(String slug, String name, SocietyCategory category, SocietyStatus status) {
 		return societies.findBySlug(slug).orElseGet(() -> societies.save(new Society(slug, name,
-				"Mock society for local development and demos.", status)));
+				"Mock society for local development and demos.", category, status)));
 	}
 
 	private Membership seedMembership(User user, Society society) {
@@ -117,7 +120,7 @@ public class DataSeeder implements ApplicationRunner {
 		seedRoleAssignment(alex, admin, null);
 		// A revoked or expired membership must not regain executive privileges through seeding.
 		if (emmaMembership.getStatus() == MembershipStatus.ACTIVE) {
-			seedRoleAssignment(emma, executive, chess);
+			seedRoleAssignment(emma, executive, chess, "President");
 		}
 	}
 
@@ -126,12 +129,16 @@ public class DataSeeder implements ApplicationRunner {
 	}
 
 	private void seedRoleAssignment(User user, Role role, Society society) {
+		seedRoleAssignment(user, role, society, null);
+	}
+
+	private void seedRoleAssignment(User user, Role role, Society society, String title) {
 		Optional<RoleAssignment> existing = society == null
 				? roleAssignments.findByUserIdAndRoleNameAndSocietyIsNull(user.getId(), role.getName())
 				: roleAssignments.findByUserIdAndRoleNameAndSocietyId(user.getId(), role.getName(),
 						society.getId());
 		if (existing.isEmpty()) {
-			roleAssignments.save(new RoleAssignment(user, role, society));
+			roleAssignments.save(new RoleAssignment(user, role, society, title));
 		}
 	}
 
