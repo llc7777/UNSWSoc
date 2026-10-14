@@ -2,6 +2,7 @@ package com.unswsoc.backend.controller;
 
 import com.unswsoc.backend.dto.MeResponse;
 import com.unswsoc.backend.dto.SignInRequest;
+import com.unswsoc.backend.dto.SignInResultResponse;
 import com.unswsoc.backend.dto.SignInStartResponse;
 import com.unswsoc.backend.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -40,7 +41,7 @@ public class AuthController {
 	public ResponseEntity<?> signInResult(
 			@Valid @RequestBody SignInRequest body, HttpServletRequest req, HttpServletResponse res) {
 		return auth.completeSignIn(body.requestId(), req, res)
-				.<ResponseEntity<?>>map(authentication -> ResponseEntity.ok(MeResponse.from(authentication)))
+				.<ResponseEntity<?>>map(signedIn -> ResponseEntity.ok(SignInResultResponse.from(signedIn)))
 				.orElseGet(() -> ResponseEntity.accepted().body(new Pending("PENDING")));
 	}
 

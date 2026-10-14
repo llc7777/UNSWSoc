@@ -1,8 +1,8 @@
 import { StatusBadge } from "@/components/shared/StatusBadge";
 
-// Storyboard 2 (H18CBANANA-5) adds to the refusal panel in SignIn.tsx: a title per refusal, what was not
+// Storyboard 2 (H18CBANANA-5) adds to the refusal panel in SignInFlow.tsx: a title per refusal, what was not
 // created, and an icon that separates "your credential was refused" from "we could not check it".
-// The message text stays in SignIn.tsx's REFUSALS map.
+// The message text stays in SignInFlow.tsx's REFUSALS map.
 
 type RefusalDetails = {
   icon: "error" | "warning";
@@ -26,7 +26,7 @@ const couldNotVerify: RefusalDetails = {
   notes: [NO_SESSION, NO_ACCOUNT],
 };
 
-// Keyed by the backend's RefusalReason codes, like REFUSALS in SignIn.tsx
+// Keyed by the backend's RefusalReason codes, like REFUSALS in SignInFlow.tsx
 const details: Record<string, RefusalDetails> = {
   CREDENTIAL_EXPIRED: {
     icon: "error",

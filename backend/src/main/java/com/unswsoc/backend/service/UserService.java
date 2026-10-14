@@ -19,6 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class UserService {
 
+	/** The signed-in account, and whether this sign-in is the one that created it. */
+	public record Account(UUID userId, boolean created) {}
+
 	private final UserRepository users;
 	private final RoleRepository roles;
 	private final RoleAssignmentRepository roleAssignments;
@@ -29,15 +32,31 @@ public class UserService {
 		this.roleAssignments = roleAssignments;
 	}
 
+	/** The user ID only, for callers that do not care whether the account is new. */
+	public UUID findOrCreate(String studentId) {
+		return findOrCreateAccount(studentId).userId();
+	}
+
 	/**
 	 * Deliberately not one transaction: when two first sign-ins for the same student race, the loser's
 	 * insert fails on a unique key, which would leave a shared transaction unusable. Each repository
-	 * call is its own transaction, so the loser can roll back and read the winner's row.
+	 * call is its own transaction, so the loser can roll back and read the winner's row. Only the
+	 * winner reports created = true.
 	 */
-	public UUID findOrCreate(String studentId) {
-		User user = users.findByStudentId(studentId).orElseGet(() -> createOrFetch(studentId));
+	public Account findOrCreateAccount(String studentId) {
+		Optional<User> existing = users.findByStudentId(studentId);
+		User user;
+		boolean created;
+		if (existing.isPresent()) {
+			user = existing.get();
+			created = false;
+		} else {
+			Optional<User> inserted = insert(studentId);
+			created = inserted.isPresent();
+			user = inserted.orElseGet(() -> users.findByStudentId(studentId).orElseThrow());
+		}
 		ensureStudentRole(user);
-		return user.getId();
+		return new Account(user.getId(), created);
 	}
 
 	/** The roles the user holds right now, or empty if the account no longer exists. */
@@ -51,11 +70,15 @@ public class UserService {
 				.collect(Collectors.toUnmodifiableSet()));
 	}
 
-	private User createOrFetch(String studentId) {
+	/** Empty when a simultaneous sign-in inserted the same student first. */
+	private Optional<User> insert(String studentId) {
 		try {
-			return users.saveAndFlush(User.forStudentId(studentId));
+			return Optional.of(users.saveAndFlush(User.forStudentId(studentId)));
 		} catch (DataIntegrityViolationException e) {
-			return users.findByStudentId(studentId).orElseThrow(() -> e);
+			if (users.findByStudentId(studentId).isEmpty()) {
+				throw e;
+			}
+			return Optional.empty();
 		}
 	}
 

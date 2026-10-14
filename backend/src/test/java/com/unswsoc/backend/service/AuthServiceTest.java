@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.unswsoc.backend.config.SessionUser;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.exception.RefusalReason;
 import com.unswsoc.backend.exception.SignInRefusedException;
@@ -112,19 +113,34 @@ class AuthServiceTest {
 
 	@Test
 	void validResultCreatesAccountAndSession() {
-		when(vc.fetchResult(REQUEST_ID)).thenReturn(
-				PresentationResult.valid(new VerifiedClaims("unsw", "z1234567"), true));
-		UUID userId = UUID.randomUUID();
-		when(users.findOrCreate("z1234567")).thenReturn(userId);
-		when(users.rolesOf(userId)).thenReturn(Optional.of(Set.of(RoleName.STUDENT)));
+		UUID userId = validResultFor("z1234567", true);
 		String preAuthId = session.getId();
 
-		assertThat(service.completeSignIn(REQUEST_ID, req, res)).isPresent();
+		var signedIn = service.completeSignIn(REQUEST_ID, req, res).orElseThrow();
 
 		verify(contexts).saveContext(any(), any(), any());
 		verify(csrf).onAuthentication(any(), any(), any());
 		assertThat(req.getSession().getId()).isNotEqualTo(preAuthId);
 		assertThat(req.getSession().getAttribute(AuthService.PENDING_REQUEST)).isNull();
+		assertThat(((SessionUser) signedIn.authentication().getPrincipal()).userId()).isEqualTo(userId);
+	}
+
+	@Test
+	void firstSignInIsReportedWithTheStoredClaim() {
+		validResultFor("z1234567", true);
+
+		var signedIn = service.completeSignIn(REQUEST_ID, req, res).orElseThrow();
+
+		assertThat(signedIn.firstSignIn()).isTrue();
+		assertThat(signedIn.studentId()).isEqualTo("z1234567");
+		assertThat(signedIn.toString()).doesNotContain("z1234567");
+	}
+
+	@Test
+	void returningStudentIsNotAFirstSignIn() {
+		validResultFor("z1234567", false);
+
+		assertThat(service.completeSignIn(REQUEST_ID, req, res).orElseThrow().firstSignIn()).isFalse();
 	}
 
 	@ParameterizedTest
@@ -136,6 +152,15 @@ class AuthServiceTest {
 
 		assertRefused(RefusalReason.UNVERIFIABLE);
 		assertThat(session.isInvalid()).isTrue();
+	}
+
+	private UUID validResultFor(String studentId, boolean created) {
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(
+				PresentationResult.valid(new VerifiedClaims("unsw", studentId), true));
+		UUID userId = UUID.randomUUID();
+		when(users.findOrCreateAccount(studentId)).thenReturn(new UserService.Account(userId, created));
+		when(users.rolesOf(userId)).thenReturn(Optional.of(Set.of(RoleName.STUDENT)));
+		return userId;
 	}
 
 	private void assertRefused(RefusalReason expected) {

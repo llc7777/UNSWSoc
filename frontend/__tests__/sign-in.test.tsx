@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
-import { SignIn } from "../src/components/auth/SignIn";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { SignInFlow } from "../src/components/auth/SignInFlow";
 import { AuthProvider, headerRoleFor } from "../src/lib/auth";
 
 const replace = vi.fn();
@@ -35,7 +35,7 @@ function startResponse(expiresInMs = 120_000) {
     requestId: "req-1",
     walletUri: "openid4vp://authorize?request=req-1",
     expiresAt: new Date(Date.now() + expiresInMs).toISOString(),
-    requestedClaims: ["student_id", "enrolment_status"],
+    requestedClaims: ["student_id", "enrolled"],
     simulated: true,
   });
 }
@@ -53,7 +53,7 @@ function backend(routes: Routes) {
 function renderSignIn() {
   render(
     <AuthProvider>
-      <SignIn />
+      <SignInFlow />
     </AuthProvider>,
   );
 }
@@ -70,8 +70,8 @@ test("shows the QR code, requested claims and the simulated wallet link", async 
   renderSignIn();
 
   expect(await screen.findByTitle("Sign-in QR code")).toBeDefined();
-  expect(screen.getByText("Student id")).toBeDefined();
-  expect(screen.getByText("Enrolment status")).toBeDefined();
+  expect(screen.getByText("Student number (zID)")).toBeDefined();
+  expect(screen.getByText("Current enrolment status")).toBeDefined();
   const wallet = screen.getByRole("link", { name: "Open simulated wallet" });
   expect(wallet.getAttribute("href")).toBe("/simulated-wallet/req-1");
 });
@@ -85,7 +85,12 @@ test("a valid credential signs in and lands on the dashboard", async () => {
     "/api/auth/signin/start": () => startResponse(),
     "/api/auth/signin/result": () => {
       signedIn = true;
-      return json({ userId: "u-1", roles: ["STUDENT"] });
+      return json({
+        userId: "u-1",
+        roles: ["STUDENT"],
+        firstSignIn: false,
+        studentId: "z5123456",
+      });
     },
   });
   renderSignIn();
@@ -93,6 +98,42 @@ test("a valid credential signs in and lands on the dashboard", async () => {
   await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"), {
     timeout: 4000,
   });
+  expect(screen.queryByText("Welcome. Your account is ready")).toBeNull();
+});
+
+test("a first sign-in shows the new account before the dashboard", async () => {
+  let signedIn = false;
+  backend({
+    "/api/auth/me": () =>
+      signedIn ? json({ userId: "u-1", roles: ["STUDENT"] }) : signedOut(),
+    "/api/auth/csrf": () => new Response(null, { status: 204 }),
+    "/api/auth/signin/start": () => startResponse(),
+    "/api/auth/signin/result": () => {
+      signedIn = true;
+      return json({
+        userId: "u-1",
+        roles: ["STUDENT"],
+        firstSignIn: true,
+        studentId: "z5123456",
+      });
+    },
+  });
+  renderSignIn();
+
+  expect(
+    await screen.findByRole(
+      "heading",
+      { name: "Welcome. Your account is ready" },
+      { timeout: 4000 },
+    ),
+  ).toBeDefined();
+  expect(screen.getByText("z5123456")).toBeDefined();
+  expect(screen.getByText(/^Current · verified /)).toBeDefined();
+  // Stays here until the student chooses to go on
+  expect(replace).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Go to my dashboard" }));
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
 });
 
 test("a refused credential shows the reason and creates no session", async () => {
@@ -130,7 +171,11 @@ test("an expired request asks to start again", async () => {
   renderSignIn();
 
   expect(
-    await screen.findByText("Request expired", {}, { timeout: 4000 }),
+    await screen.findByText(
+      "This sign-in request has expired",
+      {},
+      { timeout: 4000 },
+    ),
   ).toBeDefined();
   expect(screen.getByRole("button", { name: "Start again" })).toBeDefined();
 });

@@ -16,14 +16,14 @@ type AppShellProps = {
   allow?: RoleName[];
 };
 
-/** Signed-in layout: role-based header, footer, and a redirect to /sign-in when signed out. */
+/** Signed-in layout: role-based header, footer, and a redirect to the landing page (/) when signed out. */
 export function AppShell({ children, allow }: AppShellProps) {
   const { me, loading, signOut } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
     if (!loading && me === null) {
-      router.replace("/sign-in");
+      router.replace("/");
     }
   }, [loading, me, router]);
 
@@ -40,7 +40,7 @@ export function AppShell({ children, allow }: AppShellProps) {
 
   async function handleSignOut() {
     await signOut();
-    router.replace("/sign-in");
+    router.replace("/");
   }
 
   return (
