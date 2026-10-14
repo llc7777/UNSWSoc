@@ -3,13 +3,16 @@ package com.unswsoc.backend.service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
+import com.unswsoc.backend.dto.ExecutiveSocietyResponse;
 import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipApplication;
 import com.unswsoc.backend.entity.MembershipStatus;
+import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
 import com.unswsoc.backend.exception.ApplicationNotFoundException;
@@ -40,6 +43,18 @@ public class MembershipReviewService {
 		this.roleAssignments = roleAssignments;
 		this.users = users;
 		this.clock = clock;
+	}
+
+	/** The societies the user is an executive of, by name, with how many applications are waiting. */
+	@Transactional(readOnly = true)
+	public List<ExecutiveSocietyResponse> executiveSocieties(UUID userId) {
+		return roleAssignments.findAllByUserId(userId).stream()
+				.filter(assignment -> assignment.getRole().getName() == RoleName.EXECUTIVE)
+				.map(RoleAssignment::getSociety)
+				.map(society -> new ExecutiveSocietyResponse(society.getId(), society.getName(),
+						applications.countBySocietyIdAndStatus(society.getId(), ApplicationStatus.PENDING)))
+				.sorted(Comparator.comparing(ExecutiveSocietyResponse::name))
+				.toList();
 	}
 
 	/** Pending applications for the society, oldest first. */

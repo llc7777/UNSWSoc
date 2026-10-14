@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
+import com.unswsoc.backend.dto.ExecutiveSocietyResponse;
 import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipApplication;
@@ -104,6 +105,27 @@ class MembershipReviewTests {
 		assertThat(reviews.pendingApplications(exec.getId(), society.getId()))
 				.extracting(MembershipApplication::getId)
 				.containsExactly(older.getId(), newer.getId());
+	}
+
+	@Test
+	void executiveSeesTheirSocietiesWithPendingCounts() {
+		apply(applicant, society, NOW.minus(Duration.ofDays(1)));
+		apply(user("Second Applicant"), society, NOW.minus(Duration.ofDays(2)));
+		MembershipApplication decided = apply(user("Decided Applicant"), society, NOW.minus(Duration.ofDays(3)));
+		reviews.reject(exec.getId(), society.getId(), decided.getId());
+		executive(exec, otherSociety);
+
+		assertThat(reviews.executiveSocieties(exec.getId()))
+				.containsExactly(
+						new ExecutiveSocietyResponse(otherSociety.getId(), "Review Chess Club", 0),
+						new ExecutiveSocietyResponse(society.getId(), "Review Hiking Club", 2));
+	}
+
+	@Test
+	void studentWhoIsNotAnExecutiveHasNoSocieties() {
+		memberships.save(new Membership(applicant, society, MembershipStatus.ACTIVE, NOW, NOW.plus(Duration.ofDays(30))));
+
+		assertThat(reviews.executiveSocieties(applicant.getId())).isEmpty();
 	}
 
 	@Test
