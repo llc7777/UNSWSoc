@@ -146,6 +146,7 @@ export function RequestSociety() {
               { header: "Society", className: "w-2/5" },
               { header: "Requested" },
               { header: "Status" },
+              { header: "Notes" },
             ]}
             rows={requests.map((society) => ({
               id: society.id,
@@ -153,6 +154,7 @@ export function RequestSociety() {
                 society.name,
                 formatDate(society.createdAt),
                 <StatusBadge key="status" variant={BADGES[society.status]} />,
+                society.rejectionReason ?? "",
               ],
             }))}
           />

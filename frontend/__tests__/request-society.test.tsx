@@ -88,7 +88,7 @@ test("a duplicate name explains why it was refused", async () => {
   ).toBeDefined();
 });
 
-test("existing requests show their status", async () => {
+test("existing requests show their status and rejection reason", async () => {
   backend(
     () => json(robotics, 201),
     [
@@ -101,5 +101,6 @@ test("existing requests show their status", async () => {
   );
   render(<RequestSociety />);
 
-  expect(await screen.findByText("Rejected")).toBeDefined();
+  expect(await screen.findByText("Duplicate of RoboSoc")).toBeDefined();
+  expect(screen.getByText("Rejected")).toBeDefined();
 });
