@@ -6,7 +6,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
-import org.springframework.security.config.Customizer;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 
@@ -23,14 +23,13 @@ public class DevOpenApiConfiguration {
 	}
 
 	@Bean
+	@Order(1)
 	@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 	public SecurityFilterChain developmentSecurityFilterChain(HttpSecurity http) throws Exception {
-		// Keep application endpoints protected while allowing developers to open the API documentation.
-		http.authorizeHttpRequests(authorize -> authorize
-				.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
-				.anyRequest().authenticated())
-				.httpBasic(Customizer.withDefaults())
-				.formLogin(Customizer.withDefaults());
+		// Only the API documentation is opened up. Every other path falls through to the
+		// application's SecurityFilterChain (SecurityConfig), which keeps endpoints protected.
+		http.securityMatcher("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
+				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll());
 		return http.build();
 	}
 }
