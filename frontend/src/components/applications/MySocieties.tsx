@@ -7,18 +7,12 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
 import { ApiError, apiFetch } from "@/lib/api";
 import { StatusPanel } from "./StatusPanel";
-
-// GET /executive/societies (H18CBANANA-11)
-export type ExecutiveSociety = {
-  societyId: string;
-  name: string;
-  pendingApplications: number;
-};
+import type { ExecutiveSocietyResponse } from "@/lib/types";
 
 type Load =
   | { state: "loading" }
   | { state: "error"; signedOut: boolean }
-  | { state: "ready"; societies: ExecutiveSociety[] };
+  | { state: "ready"; societies: ExecutiveSocietyResponse[] };
 
 function waiting(count: number) {
   if (count === 0) return "No applications waiting";
@@ -41,7 +35,9 @@ export function MySocieties() {
   useEffect(() => {
     let cancelled = false;
     apiFetch("/executive/societies")
-      .then((response) => response.json() as Promise<ExecutiveSociety[]>)
+      .then(
+        (response) => response.json() as Promise<ExecutiveSocietyResponse[]>,
+      )
       .then((societies) => {
         if (cancelled) return;
         if (societies.length === 1) {

@@ -11,24 +11,12 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
 import { Toast, type ToastVariant } from "@/components/shared/Toast";
 import { ApiError, apiFetch } from "@/lib/api";
-import type { ExecutiveSociety } from "./MySocieties";
+import type {
+  ExecutiveSocietyResponse,
+  MemberResponse,
+  PendingApplicationResponse,
+} from "@/lib/types";
 import { StatusPanel } from "./StatusPanel";
-
-// GET /societies/{societyId}/applications (H18CBANANA-11)
-export type PendingApplication = {
-  applicationId: string;
-  displayName: string;
-  appliedAt: string;
-};
-
-// GET /societies/{societyId}/members
-export type Member = {
-  membershipId: string;
-  displayName: string;
-  joinedAt: string;
-  expiresAt: string | null;
-  status: "ACTIVE" | "EXPIRED" | "REVOKED";
-};
 
 type Decision = "approve" | "reject";
 type Tab = "applications" | "members";
@@ -39,8 +27,8 @@ type Load =
   | {
       state: "ready";
       societyName: string;
-      applications: PendingApplication[];
-      members: Member[];
+      applications: PendingApplicationResponse[];
+      members: MemberResponse[];
     };
 
 type Notice = { variant: ToastVariant; message: string };
@@ -70,7 +58,7 @@ const json = <T,>(path: string) =>
 export function ApplicationsReview({ societyId }: { societyId: string }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [tab, setTab] = useState<Tab>("applications");
-  const [rejected, setRejected] = useState<PendingApplication[]>([]);
+  const [rejected, setRejected] = useState<PendingApplicationResponse[]>([]);
   const [notice, setNotice] = useState<Notice>();
   const [problem, setProblem] = useState<string>();
   const [deciding, setDeciding] = useState<string>();
@@ -81,9 +69,9 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      json<PendingApplication[]>(`${base}/applications`),
-      json<Member[]>(`${base}/members`),
-      json<ExecutiveSociety[]>("/executive/societies"),
+      json<PendingApplicationResponse[]>(`${base}/applications`),
+      json<MemberResponse[]>(`${base}/members`),
+      json<ExecutiveSocietyResponse[]>("/executive/societies"),
     ])
       .then(([applications, members, societies]) => {
         if (cancelled) return;
@@ -120,7 +108,10 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         : current,
     );
 
-  async function decide(application: PendingApplication, decision: Decision) {
+  async function decide(
+    application: PendingApplicationResponse,
+    decision: Decision,
+  ) {
     setDeciding(application.applicationId);
     setProblem(undefined);
     try {
@@ -133,7 +124,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
       remove(application.applicationId);
       if (decision === "approve") {
         const { expiresAt } = (await response.json()) as { expiresAt: string };
-        const members = await json<Member[]>(`${base}/members`);
+        const members = await json<MemberResponse[]>(`${base}/members`);
         setLoad((current) =>
           current.state === "ready" ? { ...current, members } : current,
         );
@@ -256,7 +247,9 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
                   id: application.applicationId,
                   cells: [
                     application.displayName,
-                    formatDate(application.appliedAt),
+                    <span key="applied" className="whitespace-nowrap">
+                      {formatDate(application.appliedAt)}
+                    </span>,
                     <div key="actions" className="flex gap-3">
                       <DecisionDialog
                         application={application}
@@ -313,7 +306,9 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
               id: member.membershipId,
               cells: [
                 member.displayName,
-                formatDate(member.joinedAt),
+                <span key="joined" className="whitespace-nowrap">
+                  {formatDate(member.joinedAt)}
+                </span>,
                 <MembershipBadge key="membership" member={member} />,
               ],
             }))}
@@ -324,7 +319,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
   );
 }
 
-function MembershipBadge({ member }: { member: Member }) {
+function MembershipBadge({ member }: { member: MemberResponse }) {
   if (member.status === "EXPIRED") return <StatusBadge variant="expired" />;
   if (member.status === "REVOKED") return <StatusBadge variant="revoked" />;
   return (
@@ -343,11 +338,14 @@ function DecisionDialog({
   disabled,
   onConfirm,
 }: {
-  application: PendingApplication;
+  application: PendingApplicationResponse;
   decision: Decision;
   expiry: string;
   disabled: boolean;
-  onConfirm: (application: PendingApplication, decision: Decision) => void;
+  onConfirm: (
+    application: PendingApplicationResponse,
+    decision: Decision,
+  ) => void;
 }) {
   const approve = decision === "approve";
   const label = approve ? "Approve" : "Reject";

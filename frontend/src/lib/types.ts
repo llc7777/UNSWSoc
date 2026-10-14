@@ -121,3 +121,28 @@ export type ApplicationResponse = {
   status: ApplicationStatus;
   appliedAt: string;
 };
+
+// Executive review (H18CBANANA-11)
+
+/** One item in GET /societies/{societyId}/applications: a pending application for the executive to review */
+export type PendingApplicationResponse = {
+  applicationId: string;
+  displayName: string;
+  appliedAt: string;
+};
+
+/** One item in GET /societies/{societyId}/members */
+export type MemberResponse = {
+  membershipId: string;
+  displayName: string;
+  joinedAt: string;
+  expiresAt: string | null;
+  status: MembershipStatus;
+};
+
+/** One item in GET /executive/societies: a society the signed-in user runs, with its pending count */
+export type ExecutiveSocietyResponse = {
+  societyId: string;
+  name: string;
+  pendingApplications: number;
+};
