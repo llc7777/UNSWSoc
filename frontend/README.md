@@ -70,24 +70,24 @@ Open http://localhost:3000/ui to see how every component and variant looks.
 
 Below is a table of shared components that are ready to use. To be updated once the pending components are made.
 
-| Component                                                  | Use for                                                                                           |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `Header`                                                   | top bar; `role` sets the nav tabs, the current tab comes from the URL, `menu` replaces the avatar |
-| `Footer`                                                   | bottom bar                                                                                        |
-| `PageHeading`                                              | page title, subtitle and optional back link                                                       |
-| `Button`                                                   | actions and links; primary, secondary, outline, destructive; default or large                     |
-| `StatusBadge`                                              | status pills (pending, approved, rejected, …)                                                     |
-| `StatusIcon`                                               | success, error, warning, info and loading icons                                                   |
-| `AlertBanner`                                              | inline success, error, warning, info and test-mode messages                                       |
-| `TextTile`                                                 | generic content card with optional title and subtitle                                             |
-| `SocietyCard`                                              | a society in a list, with the viewer's membership badge                                           |
-| `Table`                                                    | lists of records with column headers                                                              |
-| `DetailRow`                                                | one label/value pair (claims, details, roles)                                                     |
-| `FilterChip`                                               | category filters                                                                                  |
-| `PageTab`                                                  | tabs inside a page, with optional count                                                           |
-| `RadioOption`                                              | single-choice options                                                                             |
-| `Dialog`                                                   | confirm and reject-with-reason modals; pass a `trigger`, wrap Cancel in `DialogClose`             |
-| `TextField`, `TextAreaField`, `SelectField`, `SearchField` | form inputs with label, helper text and `error` (from `InputField.tsx`)                           |
+| Component                                                  | Use for                                                                                                  |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `Header`                                                   | yellow top bar; `role` sets the nav tabs, the current tab comes from the URL, `menu` replaces the avatar |
+| `Footer`                                                   | bottom bar                                                                                               |
+| `PageHeading`                                              | page title, subtitle and optional back link                                                              |
+| `Button`                                                   | actions and links; primary, secondary, outline, destructive; default or large                            |
+| `StatusBadge`                                              | status pills (pending, approved, rejected, …)                                                            |
+| `StatusIcon`                                               | success, error, warning, info and loading icons                                                          |
+| `AlertBanner`                                              | inline success, error, warning, info and test-mode messages                                              |
+| `TextTile`                                                 | generic content card with optional title and subtitle                                                    |
+| `SocietyCard`                                              | a society in a list, with the viewer's membership badge                                                  |
+| `Table`                                                    | lists of records with column headers                                                                     |
+| `DetailRow`                                                | one label/value pair (claims, details, roles)                                                            |
+| `FilterChip`                                               | category filters                                                                                         |
+| `PageTab`                                                  | tabs inside a page, with optional count                                                                  |
+| `RadioOption`                                              | single-choice options                                                                                    |
+| `Dialog`                                                   | confirm and reject-with-reason modals; pass a `trigger`, wrap Cancel in `DialogClose`                    |
+| `TextField`, `TextAreaField`, `SelectField`, `SearchField` | form inputs with label, helper text and `error` (from `InputField.tsx`)                                  |
 
 ## Not shared components
 
