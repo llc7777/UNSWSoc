@@ -8,7 +8,7 @@ import { TextAreaField } from "@/components/shared/InputField";
 import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import type { SocietyResponse } from "@/lib/types";
 
 type Outcome = { variant: "success" | "error"; title: string };
@@ -19,6 +19,16 @@ function formatDate(iso: string) {
     month: "short",
     year: "numeric",
   });
+}
+
+function reviewError(error: unknown) {
+  if (error instanceof ApiError && error.status === 409) {
+    return "Someone already reviewed this request.";
+  }
+  if (error instanceof ApiError && error.status === 404) {
+    return "This request no longer exists.";
+  }
+  return "Unable to save the decision. Try again.";
 }
 
 async function loadPending() {
@@ -75,11 +85,8 @@ export function SocietyReview() {
             ? `${society.name} approved`
             : `${society.name} rejected`,
       });
-    } catch {
-      setOutcome({
-        variant: "error",
-        title: "Unable to save the decision. Try again.",
-      });
+    } catch (failure) {
+      setOutcome({ variant: "error", title: reviewError(failure) });
     }
   }
 

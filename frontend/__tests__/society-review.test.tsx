@@ -101,3 +101,16 @@ test("rejecting needs a reason and sends it", async () => {
     reason: "Duplicate of RoboSoc",
   });
 });
+
+test("a request someone else already reviewed explains the conflict", async () => {
+  backend([robotics], () => json({ status: 409 }, 409));
+  render(<SocietyReview />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+
+  expect(
+    await screen.findByText("Someone already reviewed this request."),
+  ).toBeDefined();
+});
