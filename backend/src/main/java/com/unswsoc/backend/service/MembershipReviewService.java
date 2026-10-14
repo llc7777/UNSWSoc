@@ -1,8 +1,10 @@
 package com.unswsoc.backend.service;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.temporal.TemporalAdjusters;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
@@ -28,7 +30,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MembershipReviewService {
 
-	static final Duration MEMBERSHIP_TERM = Duration.ofDays(365);
+	/** Memberships run to the end of the calendar year they start in, like a society's annual term. */
+	static final ZoneId SYDNEY = ZoneId.of("Australia/Sydney");
 
 	private final MembershipApplicationRepository applications;
 	private final MembershipRepository memberships;
@@ -57,6 +60,13 @@ public class MembershipReviewService {
 				.toList();
 	}
 
+	/** The society's members, newest first. */
+	@Transactional(readOnly = true)
+	public List<Membership> members(UUID executiveId, UUID societyId) {
+		requireExecutive(executiveId, societyId);
+		return memberships.findAllBySocietyIdOrderByJoinedAtDesc(societyId);
+	}
+
 	/** Pending applications for the society, oldest first. */
 	@Transactional(readOnly = true)
 	public List<MembershipApplication> pendingApplications(UUID executiveId, UUID societyId) {
@@ -64,14 +74,14 @@ public class MembershipReviewService {
 		return applications.findAllBySocietyIdAndStatusOrderByAppliedAtAsc(societyId, ApplicationStatus.PENDING);
 	}
 
-	/** Approves the application and gives the applicant an active membership for one term. */
+	/** Approves the application and gives the applicant an active membership until the end of the year. */
 	@Transactional
 	public Membership approve(UUID executiveId, UUID societyId, UUID applicationId) {
 		MembershipApplication application = pendingApplication(executiveId, societyId, applicationId);
 		Instant now = clock.instant();
 		application.approve(users.getReferenceById(executiveId), now);
 
-		Instant expiresAt = now.plus(MEMBERSHIP_TERM);
+		Instant expiresAt = endOfYear(now);
 		return memberships.findByUserIdAndSocietyId(application.getApplicant().getId(), societyId)
 				.map(returning -> {
 					returning.renew(now, expiresAt);
@@ -97,9 +107,17 @@ public class MembershipReviewService {
 		return application;
 	}
 
+	/** 31 December, 23:59:59 Sydney time, of the year containing now. */
+	static Instant endOfYear(Instant now) {
+		return now.atZone(SYDNEY)
+				.with(TemporalAdjusters.lastDayOfYear())
+				.with(LocalTime.of(23, 59, 59))
+				.toInstant();
+	}
+
 	private void requireExecutive(UUID userId, UUID societyId) {
 		if (!roleAssignments.existsByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId)) {
-			throw new AccessDeniedException("Only this society's executives can review its applications");
+			throw new AccessDeniedException("Only this society's executives can see its members and applications");
 		}
 	}
 }

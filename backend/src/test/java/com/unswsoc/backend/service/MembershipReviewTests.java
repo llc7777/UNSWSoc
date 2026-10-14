@@ -46,6 +46,8 @@ import org.springframework.security.access.AccessDeniedException;
 class MembershipReviewTests {
 
 	private static final Instant NOW = Instant.parse("2026-10-12T02:00:00Z");
+	/** 31 Dec 2026, 23:59:59 in Sydney (UTC+11). */
+	private static final Instant END_OF_YEAR = Instant.parse("2026-12-31T12:59:59Z");
 
 	@TestConfiguration
 	static class FixedClock {
@@ -129,6 +131,30 @@ class MembershipReviewTests {
 	}
 
 	@Test
+	void executiveSeesTheSocietysMembersNewestFirst() {
+		User older = user("Older Member");
+		memberships.save(new Membership(older, society, MembershipStatus.ACTIVE, NOW.minus(Duration.ofDays(60)), END_OF_YEAR));
+		memberships.save(new Membership(applicant, society, MembershipStatus.ACTIVE, NOW.minus(Duration.ofDays(10)), END_OF_YEAR));
+		memberships.save(new Membership(user("Chess Member"), otherSociety, MembershipStatus.ACTIVE, NOW, END_OF_YEAR));
+
+		assertThat(reviews.members(exec.getId(), society.getId()))
+				.extracting(m -> m.getUser().getDisplayName())
+				.containsExactly("Jamie Chen", "Older Member");
+		assertThatThrownBy(() -> reviews.members(otherExec.getId(), society.getId()))
+				.isInstanceOf(AccessDeniedException.class);
+	}
+
+	@Test
+	void membershipsRunToTheEndOfTheCalendarYear() {
+		assertThat(MembershipReviewService.endOfYear(Instant.parse("2026-01-01T00:00:00Z"))).isEqualTo(END_OF_YEAR);
+		// 31 Dec 2026 23:30 in Sydney is already 2026-12-31T12:30Z: still this year
+		assertThat(MembershipReviewService.endOfYear(Instant.parse("2026-12-31T12:30:00Z"))).isEqualTo(END_OF_YEAR);
+		// 1 Jan 2027 00:30 in Sydney is 2026-12-31T13:30Z: next year
+		assertThat(MembershipReviewService.endOfYear(Instant.parse("2026-12-31T13:30:00Z")))
+				.isEqualTo(Instant.parse("2027-12-31T12:59:59Z"));
+	}
+
+	@Test
 	void approvingGivesAnActiveMembershipForOneTerm() {
 		MembershipApplication application = apply(applicant, society, NOW.minus(Duration.ofDays(1)));
 
@@ -140,7 +166,7 @@ class MembershipReviewTests {
 		assertThat(membership.getSociety().getId()).isEqualTo(society.getId());
 		assertThat(membership.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
 		assertThat(membership.getJoinedAt()).isEqualTo(NOW);
-		assertThat(membership.getExpiresAt()).isEqualTo(NOW.plus(MembershipReviewService.MEMBERSHIP_TERM));
+		assertThat(membership.getExpiresAt()).isEqualTo(END_OF_YEAR);
 		assertThat(application.getStatus()).isEqualTo(ApplicationStatus.APPROVED);
 		assertThat(application.getReviewedBy().getId()).isEqualTo(exec.getId());
 		assertThat(application.getReviewedAt()).isEqualTo(NOW);
@@ -158,7 +184,7 @@ class MembershipReviewTests {
 		assertThat(renewed.getId()).isEqualTo(lapsed.getId());
 		assertThat(renewed.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
 		assertThat(renewed.getJoinedAt()).isEqualTo(NOW);
-		assertThat(renewed.getExpiresAt()).isEqualTo(NOW.plus(MembershipReviewService.MEMBERSHIP_TERM));
+		assertThat(renewed.getExpiresAt()).isEqualTo(END_OF_YEAR);
 	}
 
 	@Test

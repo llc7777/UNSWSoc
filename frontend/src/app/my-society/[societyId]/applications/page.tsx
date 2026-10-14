@@ -3,10 +3,10 @@ import { ApplicationsReview } from "@/components/applications/ApplicationsReview
 
 type Params = PageProps<"/my-society/[societyId]/applications">["params"];
 
-// H18CBANANA-11 (Storyboard 5): an executive reviews their society's membership applications
+// H18CBANANA-11 (Storyboard 5): an executive's society page, with its applications and members
 export default function ApplicationsPage({ params }: { params: Params }) {
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-8 py-12">
+    <main className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-16 py-12">
       {/* The society ID comes from the URL, so only this part waits for it */}
       <Suspense>
         <Review params={params} />

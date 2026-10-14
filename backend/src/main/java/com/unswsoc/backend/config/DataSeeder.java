@@ -39,7 +39,8 @@ public class DataSeeder implements ApplicationRunner {
 
 	private static final Instant SEED_TIME = Instant.parse("2026-01-01T00:00:00Z");
 	private static final Instant REVIEW_TIME = Instant.parse("2026-01-02T00:00:00Z");
-	private static final Instant EXPIRY_TIME = Instant.parse("2030-12-31T23:59:59Z");
+	// 31 Dec 2030, 23:59:59 in Sydney (UTC+11), the end of a membership year as the portal shows it
+	private static final Instant EXPIRY_TIME = Instant.parse("2030-12-31T12:59:59Z");
 
 	private final UserRepository users;
 	private final SocietyRepository societies;

@@ -21,14 +21,27 @@ export type PendingApplication = {
   appliedAt: string;
 };
 
-type Decision = "approve" | "reject";
+// GET /societies/{societyId}/members
+export type Member = {
+  membershipId: string;
+  displayName: string;
+  joinedAt: string;
+  expiresAt: string | null;
+  status: "ACTIVE" | "EXPIRED" | "REVOKED";
+};
 
-type Decided = PendingApplication & { decision: Decision; expiresAt?: string };
+type Decision = "approve" | "reject";
+type Tab = "applications" | "members";
 
 type Load =
   | { state: "loading" }
   | { state: "error"; status: number }
-  | { state: "ready"; societyName: string; applications: PendingApplication[] };
+  | {
+      state: "ready";
+      societyName: string;
+      applications: PendingApplication[];
+      members: Member[];
+    };
 
 type Notice = { variant: ToastVariant; message: string };
 
@@ -41,45 +54,45 @@ const dateFormat = new Intl.DateTimeFormat("en-AU", {
 });
 const formatDate = (value: string | Date) => dateFormat.format(new Date(value));
 
-// Matches MEMBERSHIP_TERM in MembershipReviewService
-const MEMBERSHIP_TERM_DAYS = 365;
+// Memberships run to 31 December of the year they start in (MembershipReviewService.endOfYear)
+const yearFormat = new Intl.DateTimeFormat("en-AU", {
+  year: "numeric",
+  timeZone: "Australia/Sydney",
+});
+
+const json = <T,>(path: string) =>
+  apiFetch(path).then((r) => r.json() as Promise<T>);
 
 /**
  * Storyboard 5: a society's executives approve or reject its pending membership applications,
- * seeing only each applicant's display name and application date.
+ * seeing only each applicant's display name and application date, and see who its members are.
  */
 export function ApplicationsReview({ societyId }: { societyId: string }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [decided, setDecided] = useState<Decided[]>([]);
+  const [tab, setTab] = useState<Tab>("applications");
+  const [rejected, setRejected] = useState<PendingApplication[]>([]);
   const [notice, setNotice] = useState<Notice>();
   const [problem, setProblem] = useState<string>();
   const [deciding, setDeciding] = useState<string>();
+  const [expiry] = useState(() => `31 Dec ${yearFormat.format(new Date())}`);
   const dismissNotice = useCallback(() => setNotice(undefined), []);
-  // What an approval made now would expire on, for the confirm dialog
-  const [expiry] = useState(() =>
-    formatDate(
-      new Date(Date.now() + MEMBERSHIP_TERM_DAYS * 24 * 60 * 60 * 1000),
-    ),
-  );
-  const applicationsPath = `/societies/${encodeURIComponent(societyId)}/applications`;
+  const base = `/societies/${encodeURIComponent(societyId)}`;
 
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      apiFetch(applicationsPath).then(
-        (r) => r.json() as Promise<PendingApplication[]>,
-      ),
-      apiFetch("/executive/societies").then(
-        (r) => r.json() as Promise<ExecutiveSociety[]>,
-      ),
+      json<PendingApplication[]>(`${base}/applications`),
+      json<Member[]>(`${base}/members`),
+      json<ExecutiveSociety[]>("/executive/societies"),
     ])
-      .then(([applications, societies]) => {
+      .then(([applications, members, societies]) => {
         if (cancelled) return;
         const society = societies.find((s) => s.societyId === societyId);
         setLoad({
           state: "ready",
           societyName: society?.name ?? "Your society",
           applications,
+          members,
         });
       })
       .catch((error: unknown) => {
@@ -92,7 +105,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [applicationsPath, societyId]);
+  }, [base, societyId]);
 
   // Takes a decided application out of the pending table
   const remove = (applicationId: string) =>
@@ -112,7 +125,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
     setProblem(undefined);
     try {
       const response = await apiFetch(
-        `${applicationsPath}/${application.applicationId}/${decision}`,
+        `${base}/applications/${application.applicationId}/${decision}`,
         {
           method: "POST",
         },
@@ -120,16 +133,17 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
       remove(application.applicationId);
       if (decision === "approve") {
         const { expiresAt } = (await response.json()) as { expiresAt: string };
-        setDecided((list) => [
-          { ...application, decision, expiresAt },
-          ...list,
-        ]);
+        const members = await json<Member[]>(`${base}/members`);
+        setLoad((current) =>
+          current.state === "ready" ? { ...current, members } : current,
+        );
+        setTab("members");
         setNotice({
           variant: "success",
           message: `${application.displayName} approved · membership Active until ${formatDate(expiresAt)}`,
         });
       } else {
-        setDecided((list) => [{ ...application, decision }, ...list]);
+        setRejected((list) => [application, ...list]);
         setNotice({
           variant: "error",
           message: `${application.displayName} rejected · status Rejected`,
@@ -157,7 +171,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
     return (
       <div className="flex justify-center py-16">
         <StatusIcon variant="loading" className="size-14" />
-        <span className="sr-only">Loading applications</span>
+        <span className="sr-only">Loading your society</span>
       </div>
     );
   }
@@ -181,95 +195,144 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           title="Sign in required"
           action={<Button href="/">Sign in</Button>}
         >
-          Sign in with your student credential to review applications.
+          Sign in with your student credential to manage your society.
         </StatusPanel>
       );
     }
     return (
-      <StatusPanel icon="error" title="We couldn't load the applications">
+      <StatusPanel icon="error" title="Unable to load your society">
         Refresh the page to try again.
       </StatusPanel>
     );
   }
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-10">
       {notice !== undefined && (
         <Toast variant={notice.variant} onDismiss={dismissNotice}>
           {notice.message}
         </Toast>
       )}
       <PageHeading title={load.societyName} subtitle="Manage your society" />
-      <div className="flex items-end border-b border-border-grey">
-        <PageTab selected count={load.applications.length}>
-          Applications
-        </PageTab>
+      <div className="flex flex-col gap-8">
+        <div className="flex max-w-5xl items-end border-b border-border-grey">
+          <PageTab
+            selected={tab === "applications"}
+            count={load.applications.length}
+            onClick={() => setTab("applications")}
+          >
+            Applications
+          </PageTab>
+          <PageTab
+            selected={tab === "members"}
+            count={load.members.length}
+            onClick={() => setTab("members")}
+          >
+            Members
+          </PageTab>
+        </div>
+        {problem !== undefined && (
+          <AlertBanner
+            variant="warning"
+            title={problem}
+            className="max-w-5xl"
+          />
+        )}
+        {tab === "applications" ? (
+          <>
+            {load.applications.length === 0 ? (
+              <StatusPanel icon="info" title="No pending applications">
+                New applications to join your society will show up here.
+              </StatusPanel>
+            ) : (
+              <Table
+                className="max-w-5xl"
+                columns={[
+                  { header: "Applicant", className: "w-1/3" },
+                  { header: "Applied", className: "w-1/5" },
+                  { header: "Actions" },
+                ]}
+                rows={load.applications.map((application) => ({
+                  id: application.applicationId,
+                  cells: [
+                    application.displayName,
+                    formatDate(application.appliedAt),
+                    <div key="actions" className="flex gap-3">
+                      <DecisionDialog
+                        application={application}
+                        decision="approve"
+                        expiry={expiry}
+                        disabled={deciding !== undefined}
+                        onConfirm={decide}
+                      />
+                      <DecisionDialog
+                        application={application}
+                        decision="reject"
+                        expiry={expiry}
+                        disabled={deciding !== undefined}
+                        onConfirm={decide}
+                      />
+                    </div>,
+                  ],
+                }))}
+              />
+            )}
+            {rejected.length > 0 && (
+              <ul
+                className="flex flex-col gap-3"
+                aria-label="Rejected just now"
+              >
+                {rejected.map((application) => (
+                  <li
+                    key={application.applicationId}
+                    className="flex items-center gap-4"
+                  >
+                    <span className="flex w-96 justify-between rounded-md border border-border-grey px-6 py-4 text-body">
+                      <span>{application.displayName}</span>
+                      <span>{formatDate(application.appliedAt)}</span>
+                    </span>
+                    <StatusBadge variant="rejected" />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : load.members.length === 0 ? (
+          <StatusPanel icon="info" title="No members yet">
+            Students you approve show up here.
+          </StatusPanel>
+        ) : (
+          <Table
+            className="max-w-5xl"
+            columns={[
+              { header: "Member", className: "w-1/3" },
+              { header: "Joined", className: "w-1/5" },
+              { header: "Membership" },
+            ]}
+            rows={load.members.map((member) => ({
+              id: member.membershipId,
+              cells: [
+                member.displayName,
+                formatDate(member.joinedAt),
+                <MembershipBadge key="membership" member={member} />,
+              ],
+            }))}
+          />
+        )}
       </div>
-      {problem !== undefined && (
-        <AlertBanner variant="warning" title={problem} />
-      )}
-      {load.applications.length === 0 ? (
-        <StatusPanel icon="info" title="No pending applications">
-          New applications to join your society will show up here.
-        </StatusPanel>
-      ) : (
-        <Table
-          columns={[
-            { header: "Applicant", className: "w-2/5" },
-            { header: "Applied" },
-            { header: "Actions" },
-          ]}
-          rows={load.applications.map((application) => ({
-            id: application.applicationId,
-            cells: [
-              application.displayName,
-              formatDate(application.appliedAt),
-              <div key="actions" className="flex gap-3">
-                <DecisionDialog
-                  application={application}
-                  decision="approve"
-                  expiry={expiry}
-                  disabled={deciding !== undefined}
-                  onConfirm={decide}
-                />
-                <DecisionDialog
-                  application={application}
-                  decision="reject"
-                  expiry={expiry}
-                  disabled={deciding !== undefined}
-                  onConfirm={decide}
-                />
-              </div>,
-            ],
-          }))}
-        />
-      )}
-      {decided.length > 0 && (
-        <ul className="flex flex-col gap-2" aria-label="Decided just now">
-          {decided.map((application) => (
-            <li
-              key={application.applicationId}
-              className="flex max-w-xl items-center justify-between gap-4 rounded-md border border-border-grey px-4 py-3 text-body"
-            >
-              <span>{application.displayName}</span>
-              <span className="flex items-center gap-4">
-                <span className="text-secondary-text">
-                  {formatDate(application.appliedAt)}
-                </span>
-                {application.decision === "approve" ? (
-                  <StatusBadge variant="active">
-                    Active until{" "}
-                    {formatDate(application.expiresAt ?? new Date())}
-                  </StatusBadge>
-                ) : (
-                  <StatusBadge variant="rejected">Rejected</StatusBadge>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
+  );
+}
+
+function MembershipBadge({ member }: { member: Member }) {
+  if (member.status === "EXPIRED") return <StatusBadge variant="expired" />;
+  if (member.status === "REVOKED") return <StatusBadge variant="revoked" />;
+  return (
+    <StatusBadge variant="active">
+      {member.expiresAt === null
+        ? "Active"
+        : `Active until ${formatDate(member.expiresAt)}`}
+    </StatusBadge>
   );
 }
 

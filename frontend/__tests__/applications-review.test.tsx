@@ -9,7 +9,7 @@ import {
 import { ApplicationsReview } from "../src/components/applications/ApplicationsReview";
 
 const SOCIETY = "society-1";
-const LIST_URL = `/api/societies/${SOCIETY}/applications`;
+const BASE = `/api/societies/${SOCIETY}`;
 const ALEX = {
   applicationId: "app-1",
   displayName: "Alex N.",
@@ -19,6 +19,13 @@ const JAMIE = {
   applicationId: "app-2",
   displayName: "Jamie P.",
   appliedAt: "2026-10-01T01:00:00Z",
+};
+const CHRIS = {
+  membershipId: "m-1",
+  displayName: "Chris D.",
+  joinedAt: "2026-08-14T01:00:00Z",
+  expiresAt: "2026-12-31T12:59:59Z",
+  status: "ACTIVE",
 };
 const MINE = [
   { societyId: SOCIETY, name: "UNSW Robotics Society", pendingApplications: 2 },
@@ -33,13 +40,32 @@ function json(body: unknown, status = 200) {
   });
 }
 
-// Answers the two loads by URL and each decision with `decision`
-function backend(applications: unknown, decision?: Response, listStatus = 200) {
-  fetchMock.mockImplementation(async (input) => {
+// Answers the loads by URL; `decision` answers any decision, `members` the list after one
+function backend({
+  applications = [ALEX, JAMIE],
+  members = [CHRIS] as unknown[],
+  decision,
+  membersAfter,
+  listStatus = 200,
+}: {
+  applications?: unknown;
+  members?: unknown[];
+  decision?: Response;
+  membersAfter?: unknown[];
+  listStatus?: number;
+}) {
+  let decided = false;
+  fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     if (url === "/api/executive/societies") return json(MINE);
-    if (url === LIST_URL) return json(applications, listStatus);
-    return decision ?? new Response(null, { status: 500 });
+    if (url === `${BASE}/applications`) return json(applications, listStatus);
+    if (url === `${BASE}/members`)
+      return json(decided && membersAfter ? membersAfter : members);
+    if (init?.method === "POST") {
+      decided = true;
+      return decision ?? new Response(null, { status: 500 });
+    }
+    return new Response(null, { status: 404 });
   });
 }
 
@@ -62,8 +88,8 @@ async function confirm(action: "Approve" | "Reject", name: string) {
   fireEvent.click(within(dialog).getByRole("button", { name: action }));
 }
 
-test("shows the society with its pending applications, name and date only", async () => {
-  backend([ALEX, JAMIE]);
+test("shows the society's pending applications with name and date only, and its member count", async () => {
+  backend({});
 
   render(<ApplicationsReview societyId={SOCIETY} />);
 
@@ -73,13 +99,33 @@ test("shows the society with its pending applications, name and date only", asyn
   expect(screen.getByText("Alex N.")).toBeDefined();
   expect(screen.getByText("2 Oct 2026")).toBeDefined();
   expect(screen.getByRole("columnheader", { name: "Actions" })).toBeDefined();
+  expect(screen.getByRole("button", { name: /Members/ }).textContent).toContain(
+    "1",
+  );
 });
 
-test("approving says when the membership expires and sends the CSRF token", async () => {
-  backend(
-    [ALEX, JAMIE],
-    json({ status: "ACTIVE", expiresAt: "2027-10-02T01:00:00Z" }),
-  );
+test("the Members tab lists members with when they joined and their membership", async () => {
+  backend({});
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: /Members/ }));
+
+  expect(screen.getByText("Chris D.")).toBeDefined();
+  expect(screen.getByText("14 Aug 2026")).toBeDefined();
+  expect(screen.getByText("Active until 31 Dec 2026")).toBeDefined();
+});
+
+test("approving confirms the expiry, sends the CSRF token and shows the new member", async () => {
+  const alexMember = {
+    ...CHRIS,
+    membershipId: "m-2",
+    displayName: "Alex N.",
+    joinedAt: "2026-10-02T01:00:00Z",
+  };
+  backend({
+    decision: json({ status: "ACTIVE", expiresAt: "2026-12-31T12:59:59Z" }),
+    membersAfter: [alexMember, CHRIS],
+  });
   render(<ApplicationsReview societyId={SOCIETY} />);
 
   fireEvent.click(
@@ -87,7 +133,7 @@ test("approving says when the membership expires and sends the CSRF token", asyn
   );
   expect(
     await screen.findByText(
-      /Their membership becomes Active with an expiry of/,
+      /Their membership becomes Active with an expiry of 31 Dec \d{4}\./,
     ),
   ).toBeDefined();
   fireEvent.click(
@@ -96,21 +142,22 @@ test("approving says when the membership expires and sends the CSRF token", asyn
 
   expect(
     await screen.findByText(
-      "Alex N. approved · membership Active until 2 Oct 2027",
+      "Alex N. approved · membership Active until 31 Dec 2026",
     ),
   ).toBeDefined();
+  expect(screen.getAllByText("Active until 31 Dec 2026")).toHaveLength(2);
   expect(screen.queryByRole("button", { name: "Approve Alex N." })).toBeNull();
-  const decision = fetchMock.mock.calls.find(([url]) =>
-    String(url).endsWith("/approve"),
+  const decision = fetchMock.mock.calls.find(
+    ([, init]) => init?.method === "POST",
   );
-  expect(decision?.[0]).toBe(`${LIST_URL}/app-1/approve`);
+  expect(decision?.[0]).toBe(`${BASE}/applications/app-1/approve`);
   expect(new Headers(decision?.[1]?.headers).get("X-XSRF-TOKEN")).toBe(
     "token-123",
   );
 });
 
 test("rejecting keeps the row below the table with a Rejected badge", async () => {
-  backend([ALEX, JAMIE], new Response(null, { status: 204 }));
+  backend({ decision: new Response(null, { status: 204 }) });
   render(<ApplicationsReview societyId={SOCIETY} />);
 
   await confirm("Reject", "Jamie P.");
@@ -118,14 +165,14 @@ test("rejecting keeps the row below the table with a Rejected badge", async () =
   expect(
     await screen.findByText("Jamie P. rejected · status Rejected"),
   ).toBeDefined();
-  const decided = screen.getByRole("list", { name: "Decided just now" });
-  expect(within(decided).getByText("Jamie P.")).toBeDefined();
-  expect(within(decided).getByText("Rejected")).toBeDefined();
+  const list = screen.getByRole("list", { name: "Rejected just now" });
+  expect(within(list).getByText("Jamie P.")).toBeDefined();
+  expect(within(list).getByText("Rejected")).toBeDefined();
   expect(screen.getByRole("button", { name: "Approve Alex N." })).toBeDefined();
 });
 
 test("an application another executive already decided is removed with a warning", async () => {
-  backend([ALEX], json({}, 409));
+  backend({ applications: [ALEX], decision: json({}, 409) });
   render(<ApplicationsReview societyId={SOCIETY} />);
 
   await confirm("Approve", "Alex N.");
@@ -137,7 +184,7 @@ test("an application another executive already decided is removed with a warning
 });
 
 test("a failed decision keeps the row and says so", async () => {
-  backend([JAMIE], json({}, 500));
+  backend({ applications: [JAMIE], decision: json({}, 500) });
   render(<ApplicationsReview societyId={SOCIETY} />);
 
   await confirm("Reject", "Jamie P.");
@@ -149,7 +196,7 @@ test("a failed decision keeps the row and says so", async () => {
 });
 
 test("an executive of another society gets the access denied panel", async () => {
-  backend({}, undefined, 403);
+  backend({ listStatus: 403 });
 
   render(<ApplicationsReview societyId={SOCIETY} />);
 
