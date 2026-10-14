@@ -1,10 +1,12 @@
 package com.unswsoc.backend.controller;
 
+import com.unswsoc.backend.config.SessionUser;
 import com.unswsoc.backend.dto.MeResponse;
 import com.unswsoc.backend.dto.SignInRequest;
 import com.unswsoc.backend.dto.SignInResultResponse;
 import com.unswsoc.backend.dto.SignInStartResponse;
 import com.unswsoc.backend.service.AuthService;
+import com.unswsoc.backend.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /** POST /auth/logout is handled by Spring Security's LogoutFilter (see SecurityConfig). */
 @RestController
@@ -24,9 +27,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
 	private final AuthService auth;
+	private final UserService users;
 
-	public AuthController(AuthService auth) {
+	public AuthController(AuthService auth, UserService users) {
 		this.auth = auth;
+		this.users = users;
 	}
 
 	public record Pending(String status) {}
@@ -52,7 +57,10 @@ public class AuthController {
 
 	/** Roles come from the live authentication, which RoleRefreshFilter rebuilds from the database each request. */
 	@GetMapping("/me")
-	public MeResponse me(Authentication authentication) {
-		return MeResponse.from(authentication);
+	public MeResponse me(Authentication authentication, HttpServletRequest req) {
+		SessionUser user = (SessionUser) authentication.getPrincipal();
+		String displayName = users.displayNameOf(user.userId())
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+		return MeResponse.of(authentication, displayName, req);
 	}
 }

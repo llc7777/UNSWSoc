@@ -89,6 +89,12 @@ public class UserService {
 		return verifiedAt;
 	}
 
+	/** Shown in the profile menu, or empty if the account no longer exists. */
+	@Transactional(readOnly = true)
+	public Optional<String> displayNameOf(UUID userId) {
+		return users.findById(userId).map(User::getDisplayName);
+	}
+
 	/** The roles the user holds right now, or empty if the account no longer exists. */
 	@Transactional(readOnly = true)
 	public Optional<Set<RoleName>> rolesOf(UUID userId) {

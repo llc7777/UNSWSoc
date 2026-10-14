@@ -74,6 +74,7 @@ public class SecurityConfig {
 				.requestMatchers(HttpMethod.POST, "/auth/signin/start", "/auth/signin/result").permitAll()
 				.requestMatchers(HttpMethod.GET, "/auth/csrf").permitAll()
 				.requestMatchers("/admin/**").hasRole("ADMIN")
+				.requestMatchers("/executive/**").hasRole("EXECUTIVE")
 				.anyRequest().authenticated())
 
 			.securityContext(c -> c.securityContextRepository(contexts))
