@@ -185,7 +185,8 @@ class CoreDataSeedingTests {
 
 		seed();
 
-		assertTrue(applications.findByApplicantIdAndSocietyId(alice.getId(), coding.getId()).isEmpty());
+		assertTrue(applications.findFirstByApplicantIdAndSocietyIdOrderByAppliedAtAsc(alice.getId(), coding.getId())
+				.isEmpty());
 		assertTrue(verifications.findAllByUserId(alice.getId()).stream()
 				.noneMatch(result -> result.getVerificationPurpose() == VerificationPurpose.STUDENT_ELIGIBILITY));
 		assertEquals(MembershipStatus.ACTIVE,
@@ -314,7 +315,8 @@ class CoreDataSeedingTests {
 	}
 
 	private MembershipApplication application(String email, String slug) {
-		return applications.findByApplicantIdAndSocietyId(user(email).getId(), society(slug).getId()).orElseThrow();
+		return applications.findFirstByApplicantIdAndSocietyIdOrderByAppliedAtAsc(user(email).getId(),
+				society(slug).getId()).orElseThrow();
 	}
 
 	private void assertGlobalRole(User user, RoleName roleName) {

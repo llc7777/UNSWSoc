@@ -62,6 +62,14 @@ public class Membership {
 		validateDates();
 	}
 
+	/** Starts a new active term on the existing row, since each user has one row per society. */
+	public void renew(Instant joinedAt, Instant expiresAt) {
+		this.status = MembershipStatus.ACTIVE;
+		this.joinedAt = Objects.requireNonNull(joinedAt, "joinedAt is required");
+		this.expiresAt = expiresAt;
+		validateDates();
+	}
+
 	// One row tracks the membership lifecycle for each user and society.
 	@PrePersist
 	@PreUpdate

@@ -17,15 +17,17 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Index;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.Check;
 
 @Entity
-@Table(name = "membership_applications", uniqueConstraints = @UniqueConstraint(
-		name = "uk_application_applicant_society", columnNames = {"applicant_id", "society_id"}))
+// Only one PENDING application per (student, society) but reviewed ones don't block re-applying.
+// Parentheses force Hibernate to generate a real index, so the WHERE clause is kept.
+@Table(name = "membership_applications", indexes = @Index(name = "uk_application_pending",
+		columnList = "applicant_id, (society_id)", unique = true, options = "WHERE status = 'PENDING'"))
 @Check(constraints = "(status = 'PENDING' AND reviewed_at IS NULL AND reviewed_by_id IS NULL) "
 		+ "OR (status IN ('APPROVED', 'REJECTED') AND reviewed_at IS NOT NULL "
 		+ "AND reviewed_by_id IS NOT NULL AND reviewed_at >= applied_at)")
@@ -68,6 +70,22 @@ public class MembershipApplication {
 		this.reviewedAt = reviewedAt;
 		this.reviewedBy = reviewedBy;
 		validateReview();
+	}
+
+	/** An executive approves the pending application. The review checks run again on save. */
+	public void approve(User reviewer, Instant at) {
+		review(ApplicationStatus.APPROVED, reviewer, at);
+	}
+
+	/** An executive rejects the pending application. */
+	public void reject(User reviewer, Instant at) {
+		review(ApplicationStatus.REJECTED, reviewer, at);
+	}
+
+	private void review(ApplicationStatus decision, User reviewer, Instant at) {
+		this.status = decision;
+		this.reviewedBy = Objects.requireNonNull(reviewer, "reviewer is required");
+		this.reviewedAt = Objects.requireNonNull(at, "reviewedAt is required");
 	}
 
 	@PrePersist

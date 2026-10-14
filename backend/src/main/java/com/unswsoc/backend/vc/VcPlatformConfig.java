@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 
@@ -28,6 +29,16 @@ class VcPlatformConfig {
 	SimulatedVcPlatformClient simulatedVcPlatformClient() {
 		log.warn("EDU_VC test mode is on: every credential check is simulated");
 		return new SimulatedVcPlatformClient(Clock.systemUTC());
+	}
+
+	/**
+	 * Test mode only: the simulated wallet is used by someone who is not signed in yet, so its
+	 * endpoint skips Spring Security. It never exists in credworks mode.
+	 */
+	@Bean
+	@ConditionalOnProperty(name = "unswsoc.vc.mode", havingValue = "simulated", matchIfMissing = true)
+	WebSecurityCustomizer simulatedWalletIsPublic() {
+		return web -> web.ignoring().requestMatchers("/simulated-wallet/**");
 	}
 
 	@Bean

@@ -1,0 +1,90 @@
+package com.unswsoc.backend.service;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import com.unswsoc.backend.entity.ApplicationStatus;
+import com.unswsoc.backend.entity.Membership;
+import com.unswsoc.backend.entity.MembershipApplication;
+import com.unswsoc.backend.entity.MembershipStatus;
+import com.unswsoc.backend.entity.RoleName;
+import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
+import com.unswsoc.backend.exception.ApplicationNotFoundException;
+import com.unswsoc.backend.repository.MembershipApplicationRepository;
+import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.RoleAssignmentRepository;
+import com.unswsoc.backend.repository.UserRepository;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Lets a society's executives see and decide its pending membership applications (H18CBANANA-11). */
+@Service
+public class MembershipReviewService {
+
+	static final Duration MEMBERSHIP_TERM = Duration.ofDays(365);
+
+	private final MembershipApplicationRepository applications;
+	private final MembershipRepository memberships;
+	private final RoleAssignmentRepository roleAssignments;
+	private final UserRepository users;
+	private final Clock clock;
+
+	public MembershipReviewService(MembershipApplicationRepository applications, MembershipRepository memberships,
+			RoleAssignmentRepository roleAssignments, UserRepository users, Clock clock) {
+		this.applications = applications;
+		this.memberships = memberships;
+		this.roleAssignments = roleAssignments;
+		this.users = users;
+		this.clock = clock;
+	}
+
+	/** Pending applications for the society, oldest first. */
+	@Transactional(readOnly = true)
+	public List<MembershipApplication> pendingApplications(UUID executiveId, UUID societyId) {
+		requireExecutive(executiveId, societyId);
+		return applications.findAllBySocietyIdAndStatusOrderByAppliedAtAsc(societyId, ApplicationStatus.PENDING);
+	}
+
+	/** Approves the application and gives the applicant an active membership for one term. */
+	@Transactional
+	public Membership approve(UUID executiveId, UUID societyId, UUID applicationId) {
+		MembershipApplication application = pendingApplication(executiveId, societyId, applicationId);
+		Instant now = clock.instant();
+		application.approve(users.getReferenceById(executiveId), now);
+
+		Instant expiresAt = now.plus(MEMBERSHIP_TERM);
+		return memberships.findByUserIdAndSocietyId(application.getApplicant().getId(), societyId)
+				.map(returning -> {
+					returning.renew(now, expiresAt);
+					return returning;
+				})
+				.orElseGet(() -> memberships.save(new Membership(
+						application.getApplicant(), application.getSociety(), MembershipStatus.ACTIVE, now, expiresAt)));
+	}
+
+	@Transactional
+	public void reject(UUID executiveId, UUID societyId, UUID applicationId) {
+		pendingApplication(executiveId, societyId, applicationId)
+				.reject(users.getReferenceById(executiveId), clock.instant());
+	}
+
+	private MembershipApplication pendingApplication(UUID executiveId, UUID societyId, UUID applicationId) {
+		requireExecutive(executiveId, societyId);
+		MembershipApplication application = applications.findByIdAndSocietyId(applicationId, societyId)
+				.orElseThrow(() -> new ApplicationNotFoundException(applicationId));
+		if (application.getStatus() != ApplicationStatus.PENDING) {
+			throw new ApplicationAlreadyDecidedException(applicationId, application.getStatus());
+		}
+		return application;
+	}
+
+	private void requireExecutive(UUID userId, UUID societyId) {
+		if (!roleAssignments.existsByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId)) {
+			throw new AccessDeniedException("Only this society's executives can review its applications");
+		}
+	}
+}
