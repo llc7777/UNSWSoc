@@ -196,7 +196,7 @@ export function SignInFlow() {
             setScreen({
               kind: "account-ready",
               studentId: poll.result.studentId,
-              verifiedAt: new Date(current),
+              verifiedAt: new Date(poll.result.verifiedAt),
             });
           } else {
             await refresh();
@@ -373,8 +373,9 @@ function SigningIn({
   );
 }
 
-// H18CBANANA-4: first sign-in. The account keeps only the zID (User.forStudentId in the backend);
-// enrolment is checked on every sign-in and not stored. The sign-in profile has no name claim.
+// H18CBANANA-4: first sign-in. Both rows come from the database: the zID stored on the account
+// (User.forStudentId) and the time this sign-in's verification was saved. The enrolment claim
+// itself is not stored, and the sign-in profile has no name claim.
 function AccountReady({
   studentId,
   verifiedAt,

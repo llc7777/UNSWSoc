@@ -10,6 +10,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.unswsoc.backend.config.RequestIdFilter;
+import com.unswsoc.backend.entity.VerificationPurpose;
+import com.unswsoc.backend.entity.VerificationStatus;
+import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.vc.SimulatedOutcome;
 import com.unswsoc.backend.vc.SimulatedVcPlatformClient;
@@ -38,6 +41,7 @@ class SignInRefusalTest {
 
 	@Autowired MockMvc mvc;
 	@Autowired UserRepository users;
+	@Autowired CredentialVerificationResultRepository verifications;
 	@Autowired SimulatedVcPlatformClient wallet;
 
 	@ParameterizedTest(name = "{0} -> {1}")
@@ -64,7 +68,7 @@ class SignInRefusalTest {
 				.andExpect(header().exists(RequestIdFilter.HEADER))
 				.andReturn();
 
-		// No session, no account
+		// No session, no account, no verification saved
 		assertThat(session.isInvalid()).isTrue();
 		assertThat(users.count()).isEqualTo(usersBefore);
 		assertThat(users.findByStudentId(SENTINEL_ZID)).isEmpty();
@@ -104,13 +108,21 @@ class SignInRefusalTest {
 
 		signIn(zid)
 				.andExpect(jsonPath("$.firstSignIn").value(true))
-				.andExpect(jsonPath("$.studentId").value(zid));
+				.andExpect(jsonPath("$.studentId").value(zid))
+				.andExpect(jsonPath("$.verifiedAt").isNotEmpty());
 		signIn(zid)
 				.andExpect(jsonPath("$.firstSignIn").value(false));
 
 		// One account for the student, holding only the disclosed zID
 		assertThat(users.count()).isEqualTo(usersBefore + 1);
-		assertThat(users.findByStudentId(zid)).isPresent();
+		var user = users.findByStudentId(zid).orElseThrow();
+
+		// Each sign-in saved one VALID verification, with no application attached
+		var saved = verifications.findAllByUserId(user.getId());
+		assertThat(saved).hasSize(2).allSatisfy(v -> {
+			assertThat(v.getVerificationPurpose()).isEqualTo(VerificationPurpose.STUDENT_ELIGIBILITY);
+			assertThat(v.getVerificationStatus()).isEqualTo(VerificationStatus.VALID);
+		});
 		assertThat(output.getOut()).doesNotContain(zid);
 	}
 

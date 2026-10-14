@@ -1,12 +1,18 @@
 package com.unswsoc.backend.service;
 
+import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Role;
 import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.User;
+import com.unswsoc.backend.entity.VerificationPurpose;
+import com.unswsoc.backend.entity.VerificationStatus;
+import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -19,17 +25,29 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class UserService {
 
-	/** The signed-in account, and whether this sign-in is the one that created it. */
-	public record Account(UUID userId, boolean created) {}
+	/**
+	 * The signed-in account, whether this sign-in is the one that created it, and the zID as stored
+	 * in the users table.
+	 */
+	public record Account(UUID userId, boolean created, String studentId) {
+
+		@Override
+		public String toString() {
+			return "Account[redacted]";
+		}
+	}
 
 	private final UserRepository users;
 	private final RoleRepository roles;
 	private final RoleAssignmentRepository roleAssignments;
+	private final CredentialVerificationResultRepository verifications;
 
-	public UserService(UserRepository users, RoleRepository roles, RoleAssignmentRepository roleAssignments) {
+	public UserService(UserRepository users, RoleRepository roles, RoleAssignmentRepository roleAssignments,
+			CredentialVerificationResultRepository verifications) {
 		this.users = users;
 		this.roles = roles;
 		this.roleAssignments = roleAssignments;
+		this.verifications = verifications;
 	}
 
 	/** The user ID only, for callers that do not care whether the account is new. */
@@ -56,7 +74,19 @@ public class UserService {
 			user = inserted.orElseGet(() -> users.findByStudentId(studentId).orElseThrow());
 		}
 		ensureStudentRole(user);
-		return new Account(user.getId(), created);
+		return new Account(user.getId(), created, user.getStudentId());
+	}
+
+	/**
+	 * Records that EDU_VC verified this user as a current student just now. Outcome metadata only:
+	 * no claims, tokens or payloads (see CredentialVerificationResult). Returns the stored time.
+	 */
+	@Transactional
+	public Instant recordSignInVerification(UUID userId) {
+		Instant verifiedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+		verifications.save(new CredentialVerificationResult(users.getReferenceById(userId), null,
+				VerificationPurpose.STUDENT_ELIGIBILITY, VerificationStatus.VALID, verifiedAt));
+		return verifiedAt;
 	}
 
 	/** The roles the user holds right now, or empty if the account no longer exists. */

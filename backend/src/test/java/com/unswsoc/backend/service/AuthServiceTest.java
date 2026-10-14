@@ -18,6 +18,7 @@ import com.unswsoc.backend.vc.PresentationStatus;
 import com.unswsoc.backend.vc.VcPlatformClient;
 import com.unswsoc.backend.vc.VcPlatformException;
 import com.unswsoc.backend.vc.VerifiedClaims;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -40,6 +41,7 @@ import org.springframework.security.web.context.SecurityContextRepository;
 class AuthServiceTest {
 
 	private static final String REQUEST_ID = "req-1";
+	private static final Instant VERIFIED_AT = Instant.parse("2026-10-15T00:00:00Z");
 
 	private final VcPlatformClient vc = mock(VcPlatformClient.class);
 	private final UserService users = mock(UserService.class);
@@ -118,6 +120,7 @@ class AuthServiceTest {
 
 		var signedIn = service.completeSignIn(REQUEST_ID, req, res).orElseThrow();
 
+		verify(users).recordSignInVerification(userId);
 		verify(contexts).saveContext(any(), any(), any());
 		verify(csrf).onAuthentication(any(), any(), any());
 		assertThat(req.getSession().getId()).isNotEqualTo(preAuthId);
@@ -133,6 +136,7 @@ class AuthServiceTest {
 
 		assertThat(signedIn.firstSignIn()).isTrue();
 		assertThat(signedIn.studentId()).isEqualTo("z1234567");
+		assertThat(signedIn.verifiedAt()).isEqualTo(VERIFIED_AT);
 		assertThat(signedIn.toString()).doesNotContain("z1234567");
 	}
 
@@ -158,8 +162,9 @@ class AuthServiceTest {
 		when(vc.fetchResult(REQUEST_ID)).thenReturn(
 				PresentationResult.valid(new VerifiedClaims("unsw", studentId), true));
 		UUID userId = UUID.randomUUID();
-		when(users.findOrCreateAccount(studentId)).thenReturn(new UserService.Account(userId, created));
+		when(users.findOrCreateAccount(studentId)).thenReturn(new UserService.Account(userId, created, studentId));
 		when(users.rolesOf(userId)).thenReturn(Optional.of(Set.of(RoleName.STUDENT)));
+		when(users.recordSignInVerification(userId)).thenReturn(VERIFIED_AT);
 		return userId;
 	}
 

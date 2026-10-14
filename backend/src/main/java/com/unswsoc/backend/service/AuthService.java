@@ -15,6 +15,7 @@ import com.unswsoc.backend.vc.VcPlatformException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -42,10 +43,12 @@ public class AuthService {
 	static final String SIGN_IN_PURPOSE = "Sign in to UNSWSoc as a current UNSW student";
 
 	/**
-	 * A completed sign-in. firstSignIn is true when this sign-in created the account; studentId is the
-	 * claim the account stores, returned so the user can see it (H18CBANANA-4).
+	 * A completed sign-in. firstSignIn is true when this sign-in created the account. studentId (the one
+	 * claim the account stores) and verifiedAt (the saved verification) are read back from the database
+	 * so the user sees what was stored (H18CBANANA-4).
 	 */
-	public record SignedIn(Authentication authentication, boolean firstSignIn, String studentId) {
+	public record SignedIn(
+			Authentication authentication, boolean firstSignIn, String studentId, Instant verifiedAt) {
 
 		@Override
 		public String toString() {
@@ -107,9 +110,10 @@ public class AuthService {
 
 		UserService.Account account = users.findOrCreateAccount(studentId);
 		Set<RoleName> roles = users.rolesOf(account.userId()).orElseThrow();
+		Instant verifiedAt = users.recordSignInVerification(account.userId());
 		session.removeAttribute(PENDING_REQUEST);
 		Authentication auth = establishSession(new SessionUser(account.userId()), roles, req, res);
-		return Optional.of(new SignedIn(auth, account.created(), studentId));
+		return Optional.of(new SignedIn(auth, account.created(), account.studentId(), verifiedAt));
 	}
 
 	/** Ends the pre-auth session so a refusal leaves no session behind. */

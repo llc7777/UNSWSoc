@@ -90,6 +90,7 @@ test("a valid credential signs in and lands on the dashboard", async () => {
         roles: ["STUDENT"],
         firstSignIn: false,
         studentId: "z5123456",
+        verifiedAt: "2026-10-02T03:00:00Z",
       });
     },
   });
@@ -115,6 +116,7 @@ test("a first sign-in shows the new account before the dashboard", async () => {
         roles: ["STUDENT"],
         firstSignIn: true,
         studentId: "z5123456",
+        verifiedAt: "2026-10-02T03:00:00Z",
       });
     },
   });
@@ -128,7 +130,8 @@ test("a first sign-in shows the new account before the dashboard", async () => {
     ),
   ).toBeDefined();
   expect(screen.getByText("z5123456")).toBeDefined();
-  expect(screen.getByText(/^Current · verified /)).toBeDefined();
+  // The date the backend saved, not the browser's clock
+  expect(screen.getByText("Current · verified 2 Oct 2026")).toBeDefined();
   // Stays here until the student chooses to go on
   expect(replace).not.toHaveBeenCalled();
 

@@ -50,7 +50,6 @@ export function Dashboard() {
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        {/* The sign-in profile has no name claim, so there is no name to greet */}
         <PageHeading
           title="Welcome back"
           subtitle="Signed in with your verified UNSW student credential."
@@ -66,7 +65,6 @@ export function Dashboard() {
             Find a society to join, or ask to start a new one.
           </TextTile>
           <div className="flex flex-wrap gap-2">
-            <Button href="/societies">Browse societies</Button>
             <Button variant="secondary" href="/societies/request">
               Request a new society
             </Button>
