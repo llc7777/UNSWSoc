@@ -110,3 +110,14 @@ export type ExecutiveResponse = {
 export type SocietyDetailResponse = SocietySummaryResponse & {
   executives: ExecutiveResponse[];
 };
+
+// Membership applications (H18CBANANA-10)
+
+/** One item in GET /me/applications, and the 201 response from POST /societies/{id}/applications */
+export type ApplicationResponse = {
+  id: string;
+  societyId: string;
+  societyName: string;
+  status: ApplicationStatus;
+  appliedAt: string;
+};
