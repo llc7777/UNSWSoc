@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
-import { DetailRow } from "@/components/shared/DetailRow";
 import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
+import { Table } from "@/components/shared/Table";
 import { TextTile } from "@/components/shared/TextTile";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -23,7 +23,8 @@ const STATUS_BADGE = {
   REJECTED: "rejected",
 } as const satisfies Record<ApplicationStatus, string>;
 
-/** Landing page after sign-in (H18CBANANA-4). Stories add their own sections here. */
+/** Landing page after sign-in (H18CBANANA-4). 
+**/
 export function Dashboard() {
   const { me } = useAuth();
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -111,16 +112,41 @@ function Applications({ load }: { load: Load }) {
     );
   }
 
+  const rows = [...load.applications]
+    .sort((a, b) => b.appliedAt.localeCompare(a.appliedAt))
+    .map((application) => ({
+      id: application.id,
+      cells: [
+        application.societyName,
+        formatDate(application.appliedAt),
+        <StatusBadge key="status" variant={STATUS_BADGE[application.status]} />,
+      ],
+    }));
+
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-title-3">Your applications</h2>
-      {load.applications.map((application) => (
-        <DetailRow
-          key={application.id}
-          label={application.societyName}
-          value={<StatusBadge variant={STATUS_BADGE[application.status]} />}
-        />
-      ))}
+      <div className="flex flex-col gap-1">
+        <h2 className="text-title-3">My applications</h2>
+        <p className="text-subheadline text-secondary-text">
+          The status of every society application you have made.
+        </p>
+      </div>
+      <Table
+        columns={[
+          { header: "Society", className: "w-1/2" },
+          { header: "Applied" },
+          { header: "Status" },
+        ]}
+        rows={rows}
+      />
     </section>
   );
+}
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString("en-AU", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 }
