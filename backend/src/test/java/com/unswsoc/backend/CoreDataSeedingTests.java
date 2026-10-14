@@ -56,6 +56,8 @@ class CoreDataSeedingTests {
 	private static final String BOB_EMAIL = "bob.student@example.test";
 	private static final String EMMA_EMAIL = "emma.executive@example.test";
 	private static final String ALEX_EMAIL = "alex.admin@example.test";
+	private static final String SAM_EMAIL = "sam.student@example.test";
+	private static final String PRIYA_EMAIL = "priya.student@example.test";
 
 	@Autowired
 	private UserRepository users;
@@ -115,6 +117,43 @@ class CoreDataSeedingTests {
 				user(EMMA_EMAIL).getId(), RoleName.EXECUTIVE, society("coding").getId()).isEmpty());
 		assertTrue(assignments.findByUserIdAndRoleNameAndSocietyIsNull(
 				user(EMMA_EMAIL).getId(), RoleName.EXECUTIVE).isEmpty());
+	}
+
+	@Test
+	void givesEveryPersonaAZidForTestModeSignIn() throws Exception {
+		seed();
+
+		assertEquals("z0000001", user(ALICE_EMAIL).getStudentId());
+		assertEquals("z0000002", user(BOB_EMAIL).getStudentId());
+		assertEquals("z0000003", user(EMMA_EMAIL).getStudentId());
+		assertEquals("z0000004", user(ALEX_EMAIL).getStudentId());
+		assertEquals("z0000005", user(SAM_EMAIL).getStudentId());
+		assertEquals("z0000006", user(PRIYA_EMAIL).getStudentId());
+	}
+
+	@Test
+	void givesChessPendingApplicationsForItsExecutiveToReview() throws Exception {
+		seed();
+
+		for (String applicant : List.of(SAM_EMAIL, PRIYA_EMAIL)) {
+			MembershipApplication pending = application(applicant, "chess");
+			assertEquals(ApplicationStatus.PENDING, pending.getStatus());
+			assertNull(pending.getReviewedBy());
+			assertTrue(memberships.findByUserIdAndSocietyId(user(applicant).getId(), society("chess").getId())
+					.isEmpty());
+			assertGlobalRole(user(applicant), RoleName.STUDENT);
+		}
+	}
+
+	@Test
+	void neverTakesAZidThatAlreadyBelongsToAnotherAccount() throws Exception {
+		User signedInFirst = users.save(User.forStudentId("z0000003"));
+
+		seed();
+		seed();
+
+		assertEquals("z0000003", users.findById(signedInFirst.getId()).orElseThrow().getStudentId());
+		assertNull(user(EMMA_EMAIL).getStudentId());
 	}
 
 	@Test
