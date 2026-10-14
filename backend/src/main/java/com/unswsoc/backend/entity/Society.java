@@ -12,6 +12,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
@@ -23,7 +24,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
-@Table(name = "societies", uniqueConstraints = @UniqueConstraint(name = "uk_society_slug", columnNames = "slug"))
+@Table(name = "societies",
+		uniqueConstraints = @UniqueConstraint(name = "uk_society_slug", columnNames = "slug"),
+		indexes = @Index(name = "idx_society_status_name", columnList = "status, name"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Society {
@@ -40,6 +43,10 @@ public class Society {
 
 	@Column(nullable = false, length = 2000)
 	private String description;
+
+	@Enumerated(EnumType.STRING)
+	@Column(length = 20)
+	private SocietyCategory category;
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 20)
@@ -70,6 +77,12 @@ public class Society {
 		if (slug.isBlank() || name.isBlank()) {
 			throw new IllegalArgumentException("slug and name must not be blank");
 		}
+	}
+
+	public Society(String slug, String name, String description, SocietyCategory category,
+			SocietyStatus status) {
+		this(slug, name, description, status);
+		this.category = category;
 	}
 
 	public Society(String slug, String name, String description, User requestedBy) {
