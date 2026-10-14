@@ -32,37 +32,40 @@ type TableProps = {
  */
 export function Table({ columns, rows, className }: TableProps) {
   return (
-    <table className={cn("w-full border-collapse text-left", className)}>
-      <thead className="bg-grey-background">
-        <tr>
-          {columns.map((column) => (
-            <th
-              key={column.header}
-              scope="col"
-              className={cn(
-                "px-6 py-3 text-subheadline font-normal text-secondary-text",
-                column.className,
-              )}
-            >
-              {column.header}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.id} className="border-b border-border-grey bg-white">
-            {row.cells.map((cell, index) => (
-              <td
-                key={columns[index]?.header ?? index}
-                className="px-6 py-4 text-body"
+    // Scrolls sideways on narrow screens instead of squashing the columns
+    <div className={cn("w-full overflow-x-auto", className)}>
+      <table className="w-full border-collapse text-left">
+        <thead className="bg-grey-background">
+          <tr>
+            {columns.map((column) => (
+              <th
+                key={column.header}
+                scope="col"
+                className={cn(
+                  "px-4 py-3 text-subheadline font-normal whitespace-nowrap text-secondary-text sm:px-6",
+                  column.className,
+                )}
               >
-                {cell}
-              </td>
+                {column.header}
+              </th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id} className="border-b border-border-grey bg-white">
+              {row.cells.map((cell, index) => (
+                <td
+                  key={columns[index]?.header ?? index}
+                  className="px-4 py-3 text-body sm:px-6 sm:py-4"
+                >
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

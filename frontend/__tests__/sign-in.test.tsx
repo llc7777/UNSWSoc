@@ -114,7 +114,7 @@ test("a refused credential shows the reason and creates no session", async () =>
   renderSignIn();
 
   expect(
-    await screen.findByText("Sign-in refused", {}, { timeout: 4000 }),
+    await screen.findByText("Credential revoked", {}, { timeout: 4000 }),
   ).toBeDefined();
   expect(screen.getByText(/has been revoked/)).toBeDefined();
   expect(replace).not.toHaveBeenCalled();

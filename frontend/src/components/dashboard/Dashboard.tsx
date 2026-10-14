@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertBanner } from "@/components/shared/AlertBanner";
+import { Button } from "@/components/shared/Button";
 import { PageHeading } from "@/components/shared/PageHeading";
 import { roleLabelFor, useAuth } from "@/lib/auth";
 
@@ -22,6 +23,13 @@ export function Dashboard() {
       >
         Your student credential was verified.
       </AlertBanner>
+      <Button
+        variant="secondary"
+        href="/societies/request"
+        className="self-start"
+      >
+        Request a new society
+      </Button>
     </>
   );
 }

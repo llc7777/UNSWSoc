@@ -7,13 +7,12 @@ import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { DetailRow } from "@/components/shared/DetailRow";
 import { PageHeading } from "@/components/shared/PageHeading";
+import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import type {
-  ApiError as ApiErrorBody,
-  SignInStartResponse,
-} from "@/lib/types";
+import type { ApiErrorBody, SignInStartResponse } from "@/lib/types";
+import { RefusalNotes, refusalDetailsFor } from "./refusal-details";
 
 export const TICK_MS = 1000;
 
@@ -34,7 +33,7 @@ const DEFAULT_REFUSAL = "Your credential could not be verified.";
 type Phase =
   | { kind: "starting" }
   | { kind: "waiting"; request: SignInStartResponse }
-  | { kind: "refused"; message: string }
+  | { kind: "refused"; message: string; code?: string; simulated: boolean }
   | { kind: "expired" }
   | { kind: "error" };
 
@@ -163,6 +162,8 @@ export function SignIn() {
           setPhase({
             kind: "refused",
             message: (result.code && REFUSALS[result.code]) || DEFAULT_REFUSAL,
+            code: result.code,
+            simulated: phase.request.simulated,
           });
         }
       } catch {
@@ -199,10 +200,10 @@ export function SignIn() {
         />
       )}
       {phase.kind === "refused" && (
-        <StatusPanel
-          icon="error"
-          title="Sign-in refused"
-          message={`${phase.message} No account or session was created.`}
+        <RefusedPanel
+          code={phase.code}
+          message={phase.message}
+          simulated={phase.simulated}
           onAction={startAgain}
         />
       )}
@@ -311,6 +312,33 @@ function StatusPanel({ icon, title, message, onAction }: StatusPanelProps) {
           Start again
         </Button>
       )}
+    </div>
+  );
+}
+
+// H18CBANANA-5: the refusal screens from Storyboard 2, built on the StatusPanel above
+function RefusedPanel({
+  code,
+  message,
+  simulated,
+  onAction,
+}: {
+  code?: string;
+  message: string;
+  simulated: boolean;
+  onAction: () => void;
+}) {
+  const { icon, title, notes } = refusalDetailsFor(code);
+  return (
+    <div className="flex flex-col items-center gap-4">
+      {simulated && <StatusBadge variant="simulated" />}
+      <StatusPanel
+        icon={icon}
+        title={title}
+        message={message}
+        onAction={onAction}
+      />
+      <RefusalNotes notes={notes} />
     </div>
   );
 }

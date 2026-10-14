@@ -72,7 +72,7 @@ Below is a table of shared components that are ready to use. To be updated once 
 
 | Component                                                  | Use for                                                                                                        |
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `Header`                                                   | top bar; `role` sets the nav tabs, the current tab comes from the URL, `menu` replaces the avatar              |
+| `Header`                                                   | yellow top bar; `role` sets the nav tabs, the current tab comes from the URL, `menu` replaces the avatar       |
 | `Footer`                                                   | bottom bar                                                                                                     |
 | `PageHeading`                                              | page title, subtitle and optional back link                                                                    |
 | `Button`                                                   | actions and links; primary, secondary, outline, destructive; default or large                                  |
@@ -108,6 +108,10 @@ These components shall be built by whoever is responsible for the stories that u
 
 - No dedicated component tests in this MR. Components are covered indirectly by the page tests each story adds.
 - Possible follow-up: component tests for Button, StatusBadge, Header, Table, Dialog and InputField.
+
+## Mobile width
+
+The shared components and the pages on dev work down to 375px wide with no sideways page scroll: the header drops its tabs to a second row, the footer stacks, tables scroll inside their own box and dialog buttons stack. Page containers use `px-4 sm:px-8` (or `md:px-16` for wide pages) so the gutters shrink on phones. Check a new page by narrowing the browser before opening the MR.
 
 ## Styling rules
 

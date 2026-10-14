@@ -9,7 +9,7 @@ export const DialogClose = RadixDialog.Close;
 // White box centred on screen, 560px wide (never wider than the screen)
 const baseClasses =
   "fixed top-1/2 left-1/2 flex w-[calc(100%-2rem)] max-w-140 -translate-x-1/2 -translate-y-1/2 " +
-  "flex-col gap-5 rounded-lg bg-white p-8 shadow-dialog";
+  "flex-col gap-5 rounded-lg bg-white p-6 shadow-dialog sm:p-8";
 
 type DialogProps = {
   title: ReactNode;
@@ -68,9 +68,11 @@ export function Dialog({
             </RadixDialog.Description>
           )}
           {children}
-          {/* Buttons, right-aligned */}
+          {/* Buttons, right-aligned; stacked full width on phones with the main action on top */}
           {actions !== undefined && (
-            <div className="flex justify-end gap-3">{actions}</div>
+            <div className="flex flex-col-reverse gap-3 *:w-full sm:flex-row sm:justify-end sm:*:w-auto">
+              {actions}
+            </div>
           )}
         </RadixDialog.Content>
       </RadixDialog.Portal>
