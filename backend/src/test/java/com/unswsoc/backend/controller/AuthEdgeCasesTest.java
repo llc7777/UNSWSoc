@@ -8,6 +8,7 @@ import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
+import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.UserRepository;
@@ -54,6 +55,7 @@ class AuthEdgeCasesTest {
 	@Autowired RoleAssignmentRepository assignments;
 	@Autowired RoleRepository roles;
 	@Autowired UserService userService;
+	@Autowired CredentialVerificationResultRepository verifications;
 
 	private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 	private final Map<String, String> cookies = new LinkedHashMap<>();
@@ -123,6 +125,8 @@ class AuthEdgeCasesTest {
 
 		User user = users.findByStudentId(zid).orElseThrow();
 		assignments.deleteAll(assignments.findAllByUserId(user.getId()));
+		// Sign-in saves a verification row (H18CBANANA-4) that also references the user
+		verifications.deleteAll(verifications.findAllByUserId(user.getId()));
 		users.delete(user);
 
 		assertThat(send("GET", "/auth/me", null).statusCode()).isEqualTo(401);
