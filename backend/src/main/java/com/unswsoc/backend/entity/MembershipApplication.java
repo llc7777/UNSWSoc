@@ -72,6 +72,22 @@ public class MembershipApplication {
 		validateReview();
 	}
 
+	/** An executive approves the pending application. The review checks run again on save. */
+	public void approve(User reviewer, Instant at) {
+		review(ApplicationStatus.APPROVED, reviewer, at);
+	}
+
+	/** An executive rejects the pending application. */
+	public void reject(User reviewer, Instant at) {
+		review(ApplicationStatus.REJECTED, reviewer, at);
+	}
+
+	private void review(ApplicationStatus decision, User reviewer, Instant at) {
+		this.status = decision;
+		this.reviewedBy = Objects.requireNonNull(reviewer, "reviewer is required");
+		this.reviewedAt = Objects.requireNonNull(at, "reviewedAt is required");
+	}
+
 	@PrePersist
 	@PreUpdate
 	private void validateReview() {
