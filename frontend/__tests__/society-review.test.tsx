@@ -78,3 +78,26 @@ test("approving removes the request and confirms", async () => {
   );
   expect(call?.[1]?.method).toBe("POST");
 });
+
+test("rejecting needs a reason and sends it", async () => {
+  backend([robotics], () => json({ ...robotics, status: "REJECTED" }));
+  render(<SocietyReview />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Reject" }));
+  expect(within(dialog).getByText("Give the student a reason.")).toBeDefined();
+
+  fireEvent.change(within(dialog).getByLabelText("Reason"), {
+    target: { value: "Duplicate of RoboSoc" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Reject" }));
+
+  expect(await screen.findByText("Robotics Club rejected")).toBeDefined();
+  const call = fetchMock.mock.calls.find(([url]) =>
+    String(url).endsWith("/s-1/reject"),
+  );
+  expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+    reason: "Duplicate of RoboSoc",
+  });
+});

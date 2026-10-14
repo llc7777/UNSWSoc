@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { Dialog, DialogClose } from "@/components/shared/Dialog";
+import { TextAreaField } from "@/components/shared/InputField";
 import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
@@ -25,7 +26,7 @@ async function loadPending() {
   return (await response.json()) as SocietyResponse[];
 }
 
-/** H18CBANANA-8: an admin reviews and approves pending society requests. */
+/** H18CBANANA-8: an admin approves or rejects pending society requests. */
 export function SocietyReview() {
   const [pending, setPending] = useState<SocietyResponse[]>();
   const [loadFailed, setLoadFailed] = useState(false);
@@ -49,17 +50,31 @@ export function SocietyReview() {
     };
   }, []);
 
-  async function approve(society: SocietyResponse) {
+  async function decide(
+    society: SocietyResponse,
+    action: "approve" | "reject",
+    reason?: string,
+  ) {
     setOutcome(undefined);
     try {
       await apiFetch("/auth/csrf");
-      await apiFetch(`/admin/societies/${society.id}/approve`, {
+      await apiFetch(`/admin/societies/${society.id}/${action}`, {
         method: "POST",
+        ...(action === "reject" && {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason }),
+        }),
       });
       setPending((current) =>
         current?.filter((item) => item.id !== society.id),
       );
-      setOutcome({ variant: "success", title: `${society.name} approved` });
+      setOutcome({
+        variant: "success",
+        title:
+          action === "approve"
+            ? `${society.name} approved`
+            : `${society.name} rejected`,
+      });
     } catch {
       setOutcome({
         variant: "error",
@@ -72,7 +87,7 @@ export function SocietyReview() {
     <div className="flex flex-col gap-8">
       <PageHeading
         title="Society requests"
-        subtitle="Pending requests for new societies, oldest first."
+        subtitle="Approve or reject requests for new societies, oldest first."
       />
       {outcome !== undefined && (
         <AlertBanner variant={outcome.variant} title={outcome.title} />
@@ -106,11 +121,16 @@ export function SocietyReview() {
               society.name,
               society.description,
               formatDate(society.createdAt),
-              <ApproveDialog
-                key="actions"
-                society={society}
-                onApprove={() => approve(society)}
-              />,
+              <div key="actions" className="flex gap-2">
+                <ApproveDialog
+                  society={society}
+                  onApprove={() => decide(society, "approve")}
+                />
+                <RejectDialog
+                  society={society}
+                  onReject={(reason) => decide(society, "reject", reason)}
+                />
+              </div>,
             ],
           }))}
         />
@@ -142,5 +162,57 @@ function ApproveDialog({
         </>
       }
     />
+  );
+}
+
+function RejectDialog({
+  society,
+  onReject,
+}: {
+  society: SocietyResponse;
+  onReject: (reason: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string>();
+
+  function confirm() {
+    if (reason.trim() === "") {
+      setError("Give the student a reason.");
+      return;
+    }
+    onReject(reason.trim());
+    setOpen(false);
+    setReason("");
+    setError(undefined);
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={<Button variant="destructive">Reject</Button>}
+      title={`Reject ${society.name}?`}
+      description="The student sees this reason with their request."
+      actions={
+        <>
+          <DialogClose asChild>
+            <Button variant="outline">Cancel</Button>
+          </DialogClose>
+          <Button variant="destructive" onClick={confirm}>
+            Reject
+          </Button>
+        </>
+      }
+    >
+      <TextAreaField
+        label="Reason"
+        maxLength={500}
+        rows={3}
+        value={reason}
+        error={error}
+        onChange={(event) => setReason(event.target.value)}
+      />
+    </Dialog>
   );
 }
