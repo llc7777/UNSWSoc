@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MySocieties } from "../src/components/applications/MySocieties";
+
+// The real router is the same object on every render, so the mock is too
+const { router, replace } = vi.hoisted(() => {
+  const replace = vi.fn();
+  return { router: { replace }, replace };
+});
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -18,10 +25,26 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   fetchMock.mockReset();
+  replace.mockReset();
   vi.unstubAllGlobals();
 });
 
-test("links each society to its applications with the pending count", async () => {
+test("someone who runs one society goes straight to its page", async () => {
+  fetchMock.mockResolvedValueOnce(
+    json([
+      { societyId: "chess-id", name: "Chess Society", pendingApplications: 2 },
+    ]),
+  );
+
+  render(<MySocieties />);
+
+  await waitFor(() =>
+    expect(replace).toHaveBeenCalledWith("/my-society/chess-id/applications"),
+  );
+  expect(fetchMock.mock.calls[0][0]).toBe("/api/executive/societies");
+});
+
+test("someone who runs several societies picks one", async () => {
   fetchMock.mockResolvedValueOnce(
     json([
       { societyId: "chess-id", name: "Chess Society", pendingApplications: 2 },
@@ -43,7 +66,7 @@ test("links each society to its applications with the pending count", async () =
     "/my-society/chess-id/applications",
     "/my-society/coding-id/applications",
   ]);
-  expect(fetchMock.mock.calls[0][0]).toBe("/api/executive/societies");
+  expect(replace).not.toHaveBeenCalled();
 });
 
 test("someone who runs no society is told so", async () => {
@@ -59,7 +82,5 @@ test("a signed-out visitor is asked to sign in", async () => {
 
   render(<MySocieties />);
 
-  expect(
-    await screen.findByText("Sign in to see the societies you run."),
-  ).toBeDefined();
+  expect(await screen.findByText("Sign in required")).toBeDefined();
 });

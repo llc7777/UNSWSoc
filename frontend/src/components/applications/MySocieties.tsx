@@ -1,11 +1,12 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
 import { ApiError, apiFetch } from "@/lib/api";
+import { StatusPanel } from "./StatusPanel";
 
 // GET /executive/societies (H18CBANANA-11)
 export type ExecutiveSociety = {
@@ -16,7 +17,7 @@ export type ExecutiveSociety = {
 
 type Load =
   | { state: "loading" }
-  | { state: "error"; message: string }
+  | { state: "error"; signedOut: boolean }
   | { state: "ready"; societies: ExecutiveSociety[] };
 
 function waiting(count: number) {
@@ -26,8 +27,15 @@ function waiting(count: number) {
     : `${count} applications waiting`;
 }
 
-/** The societies the signed-in user runs, each linking to its membership applications. */
+const applicationsHref = (societyId: string) =>
+  `/my-society/${societyId}/applications`;
+
+/**
+ * The My Society tab. Someone who runs one society goes straight to its page (Storyboard 5);
+ * someone who runs several picks one here.
+ */
 export function MySocieties() {
+  const router = useRouter();
   const [load, setLoad] = useState<Load>({ state: "loading" });
 
   useEffect(() => {
@@ -35,22 +43,24 @@ export function MySocieties() {
     apiFetch("/executive/societies")
       .then((response) => response.json() as Promise<ExecutiveSociety[]>)
       .then((societies) => {
-        if (!cancelled) setLoad({ state: "ready", societies });
+        if (cancelled) return;
+        if (societies.length === 1) {
+          router.replace(applicationsHref(societies[0].societyId));
+          return;
+        }
+        setLoad({ state: "ready", societies });
       })
       .catch((error: unknown) => {
-        if (cancelled) return;
-        setLoad({
-          state: "error",
-          message:
-            error instanceof ApiError && error.status === 401
-              ? "Sign in to see the societies you run."
-              : "We couldn't load your societies. Refresh the page to try again.",
-        });
+        if (!cancelled)
+          setLoad({
+            state: "error",
+            signedOut: error instanceof ApiError && error.status === 401,
+          });
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [router]);
 
   if (load.state === "loading") {
     return (
@@ -62,18 +72,26 @@ export function MySocieties() {
   }
 
   if (load.state === "error") {
-    return <AlertBanner variant="error" title={load.message} />;
+    return load.signedOut ? (
+      <StatusPanel
+        icon="warning"
+        title="Sign in required"
+        action={<Button href="/">Sign in</Button>}
+      >
+        Sign in with your student credential to see the societies you run.
+      </StatusPanel>
+    ) : (
+      <StatusPanel icon="error" title="We couldn't load your societies">
+        Refresh the page to try again.
+      </StatusPanel>
+    );
   }
 
   if (load.societies.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-3 rounded-lg bg-grey-background px-8 py-12 text-center">
-        <StatusIcon variant="info" className="size-14" />
-        <h2 className="text-title-3">You don&apos;t run a society yet</h2>
-        <p className="text-body text-secondary-text">
-          Societies you&apos;re an executive of will show up here.
-        </p>
-      </div>
+      <StatusPanel icon="info" title="You don't run a society yet">
+        Societies you&apos;re an executive of will show up here.
+      </StatusPanel>
     );
   }
 
@@ -86,7 +104,7 @@ export function MySocieties() {
               <p className="text-body text-secondary-text">
                 {waiting(society.pendingApplications)}
               </p>
-              <Button href={`/my-society/${society.societyId}/applications`}>
+              <Button href={applicationsHref(society.societyId)}>
                 Review applications
               </Button>
             </div>
