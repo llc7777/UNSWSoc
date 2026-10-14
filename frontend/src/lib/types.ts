@@ -1,0 +1,123 @@
+// Each type mirrors a Java record in backend/.../dto
+// When you add or change a backend DTO, update the matching type here in the same MR !!!
+
+// Enums
+
+export type SocietyStatus = "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+
+export type SocietyCategory =
+  | "FACULTY"
+  | "CULTURAL"
+  | "FAITH"
+  | "SPECIAL_INTEREST"
+  | "SOCIAL_JUSTICE"
+  | "SPORT";
+
+export type ApplicationStatus = "PENDING" | "APPROVED" | "REJECTED";
+
+export type MembershipStatus = "ACTIVE" | "EXPIRED" | "REVOKED";
+
+export type RoleName = "STUDENT" | "EXECUTIVE" | "ADMIN";
+
+// Shared
+
+/** One page of results from a paginated endpoint. Pages start at 0. */
+export type PageResponse<T> = {
+  content: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+};
+
+/** JSON body of an error response (401, 403 and other handled errors). */
+export type ApiError = {
+  status: number;
+  code: string;
+  message: string;
+  requestId: string;
+};
+
+// Auth (H18CBANANA-4, 5)
+
+/** GET /auth/me */
+export type MeResponse = {
+  userId: string;
+  roles: RoleName[];
+};
+
+/** POST /auth/signin/start */
+export type SignInStartResponse = {
+  requestId: string;
+  walletUri: string;
+  expiresAt: string;
+  requestedClaims: string[];
+  simulated: boolean;
+};
+
+/** POST /auth/signin/result body */
+export type SignInRequest = {
+  requestId: string;
+};
+
+/** POST /auth/signin/result while the wallet hasn't answered yet (202) */
+export type SignInPending = {
+  status: "PENDING";
+};
+
+// Society requests (H18CBANANA-7, 8)
+
+/** POST /societies/requests body */
+export type CreateSocietyRequest = {
+  name: string;
+  description: string;
+};
+
+/** POST /admin/societies/{id}/reject body */
+export type RejectSocietyRequest = {
+  reason: string;
+};
+
+/** Society requests and admin review responses */
+export type SocietyResponse = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  status: SocietyStatus;
+  rejectionReason: string | null;
+  createdAt: string;
+};
+
+// Society directory (H18CBANANA-9)
+
+/** One card in GET /societies */
+export type SocietySummaryResponse = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  category: SocietyCategory | null;
+};
+
+/** One executive on a society page: public title and display name only */
+export type ExecutiveResponse = {
+  title: string;
+  displayName: string;
+};
+
+/** GET /societies/{id} */
+export type SocietyDetailResponse = SocietySummaryResponse & {
+  executives: ExecutiveResponse[];
+};
+
+// Membership applications (H18CBANANA-10)
+
+/** One item in GET /me/applications, and the 201 response from POST /societies/{id}/applications */
+export type ApplicationResponse = {
+  id: string;
+  societyId: string;
+  societyName: string;
+  status: ApplicationStatus;
+  appliedAt: string;
+};
