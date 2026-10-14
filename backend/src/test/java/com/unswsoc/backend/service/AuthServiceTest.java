@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.unswsoc.backend.config.SessionUser;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.exception.RefusalReason;
 import com.unswsoc.backend.exception.SignInRefusedException;
@@ -17,6 +18,7 @@ import com.unswsoc.backend.vc.PresentationStatus;
 import com.unswsoc.backend.vc.VcPlatformClient;
 import com.unswsoc.backend.vc.VcPlatformException;
 import com.unswsoc.backend.vc.VerifiedClaims;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -39,6 +41,7 @@ import org.springframework.security.web.context.SecurityContextRepository;
 class AuthServiceTest {
 
 	private static final String REQUEST_ID = "req-1";
+	private static final Instant VERIFIED_AT = Instant.parse("2026-10-15T00:00:00Z");
 
 	private final VcPlatformClient vc = mock(VcPlatformClient.class);
 	private final UserService users = mock(UserService.class);
@@ -112,19 +115,36 @@ class AuthServiceTest {
 
 	@Test
 	void validResultCreatesAccountAndSession() {
-		when(vc.fetchResult(REQUEST_ID)).thenReturn(
-				PresentationResult.valid(new VerifiedClaims("unsw", "z1234567"), true));
-		UUID userId = UUID.randomUUID();
-		when(users.findOrCreate("z1234567")).thenReturn(userId);
-		when(users.rolesOf(userId)).thenReturn(Optional.of(Set.of(RoleName.STUDENT)));
+		UUID userId = validResultFor("z1234567", true);
 		String preAuthId = session.getId();
 
-		assertThat(service.completeSignIn(REQUEST_ID, req, res)).isPresent();
+		var signedIn = service.completeSignIn(REQUEST_ID, req, res).orElseThrow();
 
+		verify(users).recordSignInVerification(userId);
 		verify(contexts).saveContext(any(), any(), any());
 		verify(csrf).onAuthentication(any(), any(), any());
 		assertThat(req.getSession().getId()).isNotEqualTo(preAuthId);
 		assertThat(req.getSession().getAttribute(AuthService.PENDING_REQUEST)).isNull();
+		assertThat(((SessionUser) signedIn.authentication().getPrincipal()).userId()).isEqualTo(userId);
+	}
+
+	@Test
+	void firstSignInIsReportedWithTheStoredClaim() {
+		validResultFor("z1234567", true);
+
+		var signedIn = service.completeSignIn(REQUEST_ID, req, res).orElseThrow();
+
+		assertThat(signedIn.firstSignIn()).isTrue();
+		assertThat(signedIn.studentId()).isEqualTo("z1234567");
+		assertThat(signedIn.verifiedAt()).isEqualTo(VERIFIED_AT);
+		assertThat(signedIn.toString()).doesNotContain("z1234567");
+	}
+
+	@Test
+	void returningStudentIsNotAFirstSignIn() {
+		validResultFor("z1234567", false);
+
+		assertThat(service.completeSignIn(REQUEST_ID, req, res).orElseThrow().firstSignIn()).isFalse();
 	}
 
 	@ParameterizedTest
@@ -136,6 +156,16 @@ class AuthServiceTest {
 
 		assertRefused(RefusalReason.UNVERIFIABLE);
 		assertThat(session.isInvalid()).isTrue();
+	}
+
+	private UUID validResultFor(String studentId, boolean created) {
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(
+				PresentationResult.valid(new VerifiedClaims("unsw", studentId), true));
+		UUID userId = UUID.randomUUID();
+		when(users.findOrCreateAccount(studentId)).thenReturn(new UserService.Account(userId, created, studentId));
+		when(users.rolesOf(userId)).thenReturn(Optional.of(Set.of(RoleName.STUDENT)));
+		when(users.recordSignInVerification(userId)).thenReturn(VERIFIED_AT);
+		return userId;
 	}
 
 	private void assertRefused(RefusalReason expected) {

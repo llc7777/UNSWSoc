@@ -10,6 +10,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.unswsoc.backend.config.RequestIdFilter;
+import com.unswsoc.backend.entity.VerificationPurpose;
+import com.unswsoc.backend.entity.VerificationStatus;
+import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.vc.SimulatedOutcome;
 import com.unswsoc.backend.vc.SimulatedVcPlatformClient;
@@ -38,6 +41,7 @@ class SignInRefusalTest {
 
 	@Autowired MockMvc mvc;
 	@Autowired UserRepository users;
+	@Autowired CredentialVerificationResultRepository verifications;
 	@Autowired SimulatedVcPlatformClient wallet;
 
 	@ParameterizedTest(name = "{0} -> {1}")
@@ -64,7 +68,7 @@ class SignInRefusalTest {
 				.andExpect(header().exists(RequestIdFilter.HEADER))
 				.andReturn();
 
-		// No session, no account
+		// No session, no account, no verification saved
 		assertThat(session.isInvalid()).isTrue();
 		assertThat(users.count()).isEqualTo(usersBefore);
 		assertThat(users.findByStudentId(SENTINEL_ZID)).isEmpty();
@@ -79,7 +83,7 @@ class SignInRefusalTest {
 	@Test
 	void validCredentialSignsInAndCannotBeReplayed() throws Exception {
 		// Unique per run: the database outlives a single test run.
-		String zid = "z" + java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000, 9_999_999);
+		String zid = randomZid();
 		var session = new MockHttpSession();
 		String requestId = start(session);
 
@@ -98,6 +102,31 @@ class SignInRefusalTest {
 	}
 
 	@Test
+	void onlyTheFirstSignInReportsANewAccount(CapturedOutput output) throws Exception {
+		String zid = randomZid();
+		long usersBefore = users.count();
+
+		signIn(zid)
+				.andExpect(jsonPath("$.firstSignIn").value(true))
+				.andExpect(jsonPath("$.studentId").value(zid))
+				.andExpect(jsonPath("$.verifiedAt").isNotEmpty());
+		signIn(zid)
+				.andExpect(jsonPath("$.firstSignIn").value(false));
+
+		// One account for the student, holding only the disclosed zID
+		assertThat(users.count()).isEqualTo(usersBefore + 1);
+		var user = users.findByStudentId(zid).orElseThrow();
+
+		// Each sign-in saved one VALID verification, with no application attached
+		var saved = verifications.findAllByUserId(user.getId());
+		assertThat(saved).hasSize(2).allSatisfy(v -> {
+			assertThat(v.getVerificationPurpose()).isEqualTo(VerificationPurpose.STUDENT_ELIGIBILITY);
+			assertThat(v.getVerificationStatus()).isEqualTo(VerificationStatus.VALID);
+		});
+		assertThat(output.getOut()).doesNotContain(zid);
+	}
+
+	@Test
 	void requestStartedInAnotherBrowserIsRefused(CapturedOutput output) throws Exception {
 		var victim = new MockHttpSession();
 		String requestId = start(victim);
@@ -109,6 +138,17 @@ class SignInRefusalTest {
 
 		assertThat(users.findByStudentId(SENTINEL_ZID)).isEmpty();
 		assertThat(output.getOut()).contains("vcCode=REQUEST_NOT_BOUND");
+	}
+
+	private static String randomZid() {
+		return "z" + java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000, 9_999_999);
+	}
+
+	private ResultActions signIn(String zid) throws Exception {
+		var session = new MockHttpSession();
+		String requestId = start(session);
+		wallet.present(requestId, SimulatedOutcome.VALID, zid);
+		return result(session, requestId).andExpect(status().isOk());
 	}
 
 	private String start(MockHttpSession session) throws Exception {

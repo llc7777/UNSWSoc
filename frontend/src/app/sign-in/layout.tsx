@@ -1,15 +1,5 @@
-import { Suspense } from "react";
-import { Footer } from "@/components/shared/Footer";
-import { Header } from "@/components/shared/Header";
+import { SignedOutShell } from "@/components/layout/SignedOutShell";
 
 export default function SignInLayout({ children }: LayoutProps<"/sign-in">) {
-  return (
-    <div className="flex min-h-screen flex-col">
-      <Suspense fallback={<div className="h-18 bg-unsw-yellow" />}>
-        <Header role="signed-out" />
-      </Suspense>
-      <div className="flex flex-1 flex-col">{children}</div>
-      <Footer />
-    </div>
-  );
+  return <SignedOutShell>{children}</SignedOutShell>;
 }

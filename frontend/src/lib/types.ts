@@ -60,6 +60,17 @@ export type SignInRequest = {
   requestId: string;
 };
 
+/**
+ * POST /auth/signin/result once signed in (200). firstSignIn is true only for the
+ * sign-in that created the account; studentId is the one claim the account stores;
+ * verifiedAt is when this sign-in's verification was saved (ISO 8601).
+ */
+export type SignInResultResponse = MeResponse & {
+  firstSignIn: boolean;
+  studentId: string;
+  verifiedAt: string;
+};
+
 /** POST /auth/signin/result while the wallet hasn't answered yet (202) */
 export type SignInPending = {
   status: "PENDING";

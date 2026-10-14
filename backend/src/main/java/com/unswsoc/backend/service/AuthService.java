@@ -15,9 +15,9 @@ import com.unswsoc.backend.vc.VcPlatformException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -41,6 +41,20 @@ public class AuthService {
 	/** Session attribute binding a pending request to the browser that started it. */
 	static final String PENDING_REQUEST = AuthService.class.getName() + ".pendingRequest";
 	static final String SIGN_IN_PURPOSE = "Sign in to UNSWSoc as a current UNSW student";
+
+	/**
+	 * A completed sign-in. firstSignIn is true when this sign-in created the account. studentId (the one
+	 * claim the account stores) and verifiedAt (the saved verification) are read back from the database
+	 * so the user sees what was stored (H18CBANANA-4).
+	 */
+	public record SignedIn(
+			Authentication authentication, boolean firstSignIn, String studentId, Instant verifiedAt) {
+
+		@Override
+		public String toString() {
+			return "SignedIn[redacted]";
+		}
+	}
 
 	private final VcPlatformClient vc;
 	private final UserService users;
@@ -72,7 +86,7 @@ public class AuthService {
 	 * Empty while the wallet has not answered. Any final result other than VALID throws
 	 * SignInRefusedException before a user or authenticated session is touched.
 	 */
-	public Optional<Authentication> completeSignIn(String requestId, HttpServletRequest req, HttpServletResponse res) {
+	public Optional<SignedIn> completeSignIn(String requestId, HttpServletRequest req, HttpServletResponse res) {
 		HttpSession session = req.getSession(false);
 		if (session == null || !requestId.equals(session.getAttribute(PENDING_REQUEST))) {
 			// Only the browser that started a request can complete it, so a requestId seen in
@@ -94,10 +108,12 @@ public class AuthService {
 			throw refuse(RefusalReason.UNVERIFIABLE, "STUDENT_ID_MISSING", session);
 		}
 
-		UUID userId = users.findOrCreate(studentId);
-		Set<RoleName> roles = users.rolesOf(userId).orElseThrow();
+		UserService.Account account = users.findOrCreateAccount(studentId);
+		Set<RoleName> roles = users.rolesOf(account.userId()).orElseThrow();
+		Instant verifiedAt = users.recordSignInVerification(account.userId());
 		session.removeAttribute(PENDING_REQUEST);
-		return Optional.of(establishSession(new SessionUser(userId), roles, req, res));
+		Authentication auth = establishSession(new SessionUser(account.userId()), roles, req, res);
+		return Optional.of(new SignedIn(auth, account.created(), account.studentId(), verifiedAt));
 	}
 
 	/** Ends the pre-auth session so a refusal leaves no session behind. */

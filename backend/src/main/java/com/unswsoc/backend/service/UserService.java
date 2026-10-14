@@ -1,12 +1,18 @@
 package com.unswsoc.backend.service;
 
+import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Role;
 import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.User;
+import com.unswsoc.backend.entity.VerificationPurpose;
+import com.unswsoc.backend.entity.VerificationStatus;
+import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -19,25 +25,68 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class UserService {
 
+	/**
+	 * The signed-in account, whether this sign-in is the one that created it, and the zID as stored
+	 * in the users table.
+	 */
+	public record Account(UUID userId, boolean created, String studentId) {
+
+		@Override
+		public String toString() {
+			return "Account[redacted]";
+		}
+	}
+
 	private final UserRepository users;
 	private final RoleRepository roles;
 	private final RoleAssignmentRepository roleAssignments;
+	private final CredentialVerificationResultRepository verifications;
 
-	public UserService(UserRepository users, RoleRepository roles, RoleAssignmentRepository roleAssignments) {
+	public UserService(UserRepository users, RoleRepository roles, RoleAssignmentRepository roleAssignments,
+			CredentialVerificationResultRepository verifications) {
 		this.users = users;
 		this.roles = roles;
 		this.roleAssignments = roleAssignments;
+		this.verifications = verifications;
+	}
+
+	/** The user ID only, for callers that do not care whether the account is new. */
+	public UUID findOrCreate(String studentId) {
+		return findOrCreateAccount(studentId).userId();
 	}
 
 	/**
 	 * Deliberately not one transaction: when two first sign-ins for the same student race, the loser's
 	 * insert fails on a unique key, which would leave a shared transaction unusable. Each repository
-	 * call is its own transaction, so the loser can roll back and read the winner's row.
+	 * call is its own transaction, so the loser can roll back and read the winner's row. Only the
+	 * winner reports created = true.
 	 */
-	public UUID findOrCreate(String studentId) {
-		User user = users.findByStudentId(studentId).orElseGet(() -> createOrFetch(studentId));
+	public Account findOrCreateAccount(String studentId) {
+		Optional<User> existing = users.findByStudentId(studentId);
+		User user;
+		boolean created;
+		if (existing.isPresent()) {
+			user = existing.get();
+			created = false;
+		} else {
+			Optional<User> inserted = insert(studentId);
+			created = inserted.isPresent();
+			user = inserted.orElseGet(() -> users.findByStudentId(studentId).orElseThrow());
+		}
 		ensureStudentRole(user);
-		return user.getId();
+		return new Account(user.getId(), created, user.getStudentId());
+	}
+
+	/**
+	 * Records that EDU_VC verified this user as a current student just now. Outcome metadata only:
+	 * no claims, tokens or payloads (see CredentialVerificationResult). Returns the stored time.
+	 */
+	@Transactional
+	public Instant recordSignInVerification(UUID userId) {
+		Instant verifiedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+		verifications.save(new CredentialVerificationResult(users.getReferenceById(userId), null,
+				VerificationPurpose.STUDENT_ELIGIBILITY, VerificationStatus.VALID, verifiedAt));
+		return verifiedAt;
 	}
 
 	/** The roles the user holds right now, or empty if the account no longer exists. */
@@ -51,11 +100,15 @@ public class UserService {
 				.collect(Collectors.toUnmodifiableSet()));
 	}
 
-	private User createOrFetch(String studentId) {
+	/** Empty when a simultaneous sign-in inserted the same student first. */
+	private Optional<User> insert(String studentId) {
 		try {
-			return users.saveAndFlush(User.forStudentId(studentId));
+			return Optional.of(users.saveAndFlush(User.forStudentId(studentId)));
 		} catch (DataIntegrityViolationException e) {
-			return users.findByStudentId(studentId).orElseThrow(() -> e);
+			if (users.findByStudentId(studentId).isEmpty()) {
+				throw e;
+			}
+			return Optional.empty();
 		}
 	}
 
