@@ -1,9 +1,26 @@
 // Browser calls to the backend go through the /api proxy in next.config.ts
 
 export class ApiError extends Error {
-  constructor(readonly status: number) {
+  // code is the backend's ApiError.code (for example SESSION_EXPIRED) when the response had one
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+  ) {
     super(`Request failed with status ${status}`);
   }
+}
+
+/** Sent on window when a signed-in page's request finds that its session has expired. */
+export const SESSION_EXPIRED_EVENT = "session-expired";
+
+async function errorCode(response: Response) {
+  const body: unknown = await response.json().catch(() => undefined);
+  return typeof body === "object" &&
+    body !== null &&
+    "code" in body &&
+    typeof body.code === "string"
+    ? body.code
+    : undefined;
 }
 
 // Spring Security puts the CSRF token in this cookie and expects it back in the header
@@ -34,7 +51,16 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
     credentials: "same-origin",
   });
   if (!response.ok) {
-    throw new ApiError(response.status);
+    const code = await errorCode(response);
+    // Not for /auth/*: the sign-in page and the "who am I" check also see a stale cookie once signed out
+    if (
+      response.status === 401 &&
+      code === "SESSION_EXPIRED" &&
+      !path.startsWith("/auth/")
+    ) {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    }
+    throw new ApiError(response.status, code);
   }
   return response;
 }
