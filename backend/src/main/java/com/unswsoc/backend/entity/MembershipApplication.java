@@ -25,8 +25,9 @@ import org.hibernate.annotations.Check;
 
 @Entity
 // Only one PENDING application per (student, society) but reviewed ones don't block re-applying.
+// Parentheses force Hibernate to generate a real index, so the WHERE clause is kept.
 @Table(name = "membership_applications", indexes = @Index(name = "uk_application_pending",
-		columnList = "applicant_id, society_id", unique = true, options = "WHERE status = 'PENDING'"))
+		columnList = "applicant_id, (society_id)", unique = true, options = "WHERE status = 'PENDING'"))
 @Check(constraints = "(status = 'PENDING' AND reviewed_at IS NULL AND reviewed_by_id IS NULL) "
 		+ "OR (status IN ('APPROVED', 'REJECTED') AND reviewed_at IS NOT NULL "
 		+ "AND reviewed_by_id IS NOT NULL AND reviewed_at >= applied_at)")
