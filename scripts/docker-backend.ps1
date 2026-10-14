@@ -123,7 +123,7 @@ function Wait-DockerMockReady {
         }
         $counts = Get-DockerOutput -Arguments ($ComposeArguments + @('exec', '--no-TTY', 'db',
             'psql', '-U', $Username, '-d', $Database, '-tAc', $sql)) -AllowFailure
-        if ($counts -and $counts.Trim() -eq '4|3|3|3|5|2|7|2|3|2|2|4|3') {
+        if ($counts -and $counts.Trim() -eq '6|3|3|3|7|4|7|2|3|2|2|4|3') {
             try {
                 $response = Invoke-WebRequest -Uri "http://localhost:$Port/" -UseBasicParsing -TimeoutSec 3
                 if ([int]$response.StatusCode -eq 200) { return }
