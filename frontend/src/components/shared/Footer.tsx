@@ -30,9 +30,9 @@ const socialLinks: SocialLink[] = [
   { label: "YouTube", href: "#", Icon: FaYoutube },
 ];
 
-// Yellow 56px bar: links on the left, social icons on the right
+// Yellow 56px bar from md up: links on the left, social icons on the right. Stacks on phones
 const baseClasses =
-  "flex h-14 items-center justify-between bg-unsw-yellow px-12 text-charcoal";
+  "flex flex-col gap-4 bg-unsw-yellow px-4 py-5 text-charcoal sm:px-8 md:h-14 md:flex-row md:items-center md:justify-between md:px-12 md:py-0";
 
 type FooterProps = {
   links?: FooterLink[];
@@ -49,10 +49,10 @@ type FooterProps = {
 export function Footer({ links = defaultLinks, className }: FooterProps) {
   return (
     <footer className={cn(baseClasses, className)}>
-      <div className="flex items-center gap-8">
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
         <span className="text-headline">UNSWSoc</span>
         <nav aria-label="Footer">
-          <ul className="flex gap-8 text-subheadline">
+          <ul className="flex flex-wrap gap-x-8 gap-y-2 text-subheadline">
             {links.map((link) => (
               <li key={link.label}>
                 <Link

@@ -65,7 +65,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  */
 export default function UiPage() {
   return (
-    <main className="mx-auto flex max-w-6xl flex-col gap-12 p-8">
+    <main className="mx-auto flex max-w-6xl flex-col gap-12 p-4 sm:p-8">
       <PageHeading
         title="Shared UI"
         subtitle="Every shared component and its variants, matching the Figma Components page."
@@ -162,7 +162,7 @@ export default function UiPage() {
       </Section>
 
       <Section title="TextTile">
-        <div className="grid grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
           <TextTile>A short note with body text only.</TextTile>
           <TextTile title="About">
             Founded in 2015, we build robots for fun and competition.
@@ -174,7 +174,7 @@ export default function UiPage() {
       </Section>
 
       <Section title="SocietyCard">
-        <div className="grid grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
           <SocietyCard
             name="UNSW Robotics Society"
             category="Engineering"
@@ -239,7 +239,7 @@ export default function UiPage() {
       </Section>
 
       <Section title="InputField">
-        <div className="grid max-w-4xl grid-cols-2 gap-6">
+        <div className="grid max-w-4xl grid-cols-1 gap-6 sm:grid-cols-2">
           <TextField
             label="Society name"
             placeholder="UNSW Hiking Club"

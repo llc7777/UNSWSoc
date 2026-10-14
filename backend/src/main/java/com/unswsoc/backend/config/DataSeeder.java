@@ -39,7 +39,8 @@ public class DataSeeder implements ApplicationRunner {
 
 	private static final Instant SEED_TIME = Instant.parse("2026-01-01T00:00:00Z");
 	private static final Instant REVIEW_TIME = Instant.parse("2026-01-02T00:00:00Z");
-	private static final Instant EXPIRY_TIME = Instant.parse("2030-12-31T23:59:59Z");
+	// 31 Dec 2030, 23:59:59 in Sydney (UTC+11), the end of a membership year as the portal shows it
+	private static final Instant EXPIRY_TIME = Instant.parse("2030-12-31T12:59:59Z");
 
 	private final UserRepository users;
 	private final SocietyRepository societies;
@@ -67,10 +68,13 @@ public class DataSeeder implements ApplicationRunner {
 	@Override
 	@Transactional
 	public void run(ApplicationArguments arguments) {
-		User alice = seedUser("Alice", "alice.student@example.test");
-		User bob = seedUser("Bob", "bob.student@example.test");
-		User emma = seedUser("Emma", "emma.executive@example.test");
-		User alex = seedUser("Alex", "alex.admin@example.test");
+		// Fictional zIDs, so each persona can sign in through the simulated wallet in test mode.
+		User alice = seedUser("Alice", "alice.student@example.test", "z0000001");
+		User bob = seedUser("Bob", "bob.student@example.test", "z0000002");
+		User emma = seedUser("Emma", "emma.executive@example.test", "z0000003");
+		User alex = seedUser("Alex", "alex.admin@example.test", "z0000004");
+		User sam = seedUser("Sam", "sam.student@example.test", "z0000005");
+		User priya = seedUser("Priya", "priya.student@example.test", "z0000006");
 
 		Society chess = seedSociety("chess", "Chess Society", SocietyCategory.SPECIAL_INTEREST,
 				SocietyStatus.APPROVED);
@@ -81,7 +85,7 @@ public class DataSeeder implements ApplicationRunner {
 		seedMembership(alice, chess);
 		Membership emmaMembership = seedMembership(emma, chess);
 		seedMembership(bob, coding);
-		seedPersonaRoles(alice, bob, emma, alex, chess, emmaMembership);
+		seedPersonaRoles(alice, bob, emma, alex, sam, priya, chess, emmaMembership);
 
 		Optional<MembershipApplication> aliceApplication = seedApplication(alice, coding,
 				ApplicationStatus.PENDING, null);
@@ -89,12 +93,20 @@ public class DataSeeder implements ApplicationRunner {
 				ApplicationStatus.REJECTED, emma);
 		aliceApplication.ifPresent(this::seedVerification);
 		bobApplication.ifPresent(this::seedVerification);
+		// Pending applications to Chess, so Emma has something to review (H18CBANANA-11).
+		seedApplication(sam, chess, ApplicationStatus.PENDING, null);
+		seedApplication(priya, chess, ApplicationStatus.PENDING, null);
 		activityDataSeeder.seed();
 	}
 
-	private User seedUser(String displayName, String email) {
-		return users.findByEmail(email)
+	private User seedUser(String displayName, String email, String studentId) {
+		User user = users.findByEmail(email)
 				.orElseGet(() -> users.save(new User(displayName, email, UserStatus.ACTIVE)));
+		// Never take a zID that already belongs to someone, e.g. an account created by signing in.
+		if (user.getStudentId() == null && users.findByStudentId(studentId).isEmpty()) {
+			user.linkStudentId(studentId);
+		}
+		return user;
 	}
 
 	private Society seedSociety(String slug, String name, SocietyCategory category, SocietyStatus status) {
@@ -109,14 +121,16 @@ public class DataSeeder implements ApplicationRunner {
 						MembershipStatus.ACTIVE, SEED_TIME, EXPIRY_TIME)));
 	}
 
-	private void seedPersonaRoles(User alice, User bob, User emma, User alex, Society chess,
-			Membership emmaMembership) {
+	private void seedPersonaRoles(User alice, User bob, User emma, User alex, User sam, User priya,
+			Society chess, Membership emmaMembership) {
 		Role student = seedRole(RoleName.STUDENT);
 		Role executive = seedRole(RoleName.EXECUTIVE);
 		Role admin = seedRole(RoleName.ADMIN);
 		seedRoleAssignment(alice, student, null);
 		seedRoleAssignment(bob, student, null);
 		seedRoleAssignment(emma, student, null);
+		seedRoleAssignment(sam, student, null);
+		seedRoleAssignment(priya, student, null);
 		seedRoleAssignment(alex, admin, null);
 		// A revoked or expired membership must not regain executive privileges through seeding.
 		if (emmaMembership.getStatus() == MembershipStatus.ACTIVE) {

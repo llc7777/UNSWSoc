@@ -30,9 +30,9 @@ const navByRole: Record<HeaderRole, NavLink[]> = {
   ],
 };
 
-// White 72px bar with a grey bottom border and 3 columns so the nav bar is centred
+// UNSW yellow band: one 72px row from md up with the nav centred, two rows on phones with the tabs underneath
 const baseClasses =
-  "grid h-18 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-border-grey bg-white px-8";
+  "grid grid-cols-[1fr_auto] items-center gap-x-4 bg-unsw-yellow px-4 text-charcoal sm:px-8 md:h-18 md:grid-cols-[1fr_auto_1fr]";
 
 type HeaderProps = {
   role?: HeaderRole;
@@ -51,17 +51,18 @@ function initials(name: string) {
     .join("");
 }
 
-// Navigation Tabs - one pill in the header nav, tab is yellow when it's the current page
+// Navigation Tabs - plain text on the band, the current page gets a charcoal underline
+// pt-[3px] balances the 3px bottom border so the label stays centred in the bar
 function NavTab({ link, active }: { link: NavLink; active: boolean }) {
   return (
     <Link
       href={link.href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "focus-ring block rounded-full px-6 py-2 transition-colors",
+        "focus-ring flex h-11 items-center border-b-3 px-1 pt-[3px] whitespace-nowrap transition-colors md:h-18",
         active
-          ? "bg-unsw-yellow text-body-emphasised"
-          : "text-body hover:bg-unsw-yellow/50",
+          ? "border-charcoal text-body-emphasised"
+          : "border-transparent text-body text-charcoal/75 hover:border-charcoal/30 hover:text-charcoal",
       )}
     >
       {link.label}
@@ -70,9 +71,10 @@ function NavTab({ link, active }: { link: NavLink; active: boolean }) {
 }
 
 /**
- * Header from Figma: logo, role-based nav tabs and the signed-in identity chip.
+ * Header: UNSW crest and name, role-based nav tabs and the signed-in identity on the yellow band.
  * The current tab is worked out from the URL.
  * Pass `menu` to replace the default avatar (e.g. with a profile menu).
+ * On phones the tabs drop to a second row that scrolls sideways if it has to.
  *
  * @example
  * <Header />
@@ -94,25 +96,28 @@ export function Header({
 
   return (
     <header className={cn(baseClasses, className)}>
-      {/* Logo and name, linking home */}
+      {/* Crest and name, linking home. The png has a transparent background so it sits on the band */}
       <Link
         href="/"
-        className="focus-ring flex w-fit items-center gap-3 rounded-sm"
+        className="focus-ring col-start-1 row-start-1 flex w-fit items-center gap-3 rounded-sm py-2.5 md:py-0"
       >
         <Image
           src="/unsw-logo.png"
           alt="UNSW logo"
           width={44}
           height={44}
-          className="size-11 rounded-sm"
+          className="size-9 md:size-11"
         />
         <span className="text-headline">UNSWSoc</span>
       </Link>
 
-      {/* Nav tabs in a light yellow pill when signed in only */}
-      <nav aria-label="Main">
+      {/* Nav tabs when signed in only; each role gets its own set from navByRole */}
+      <nav
+        aria-label="Main"
+        className="col-span-2 row-start-2 overflow-x-auto md:col-span-1 md:col-start-2 md:row-start-1 md:overflow-visible"
+      >
         {links.length > 0 && (
-          <ul className="flex gap-1 rounded-full bg-light-yellow p-1">
+          <ul className="flex gap-6 md:gap-8">
             {links.map((link) => (
               <li key={link.href}>
                 <NavTab link={link} active={isActive(link.href)} />
@@ -123,18 +128,19 @@ export function Header({
       </nav>
 
       {/* Right side: identity and avatar when signed in, Help when signed out */}
-      <div className="flex items-center justify-end gap-3">
+      <div className="col-start-2 row-start-1 flex items-center justify-end gap-4 md:col-start-3">
         {signedIn && user !== undefined && (
-          <span className="rounded-full bg-grey-background px-4 py-2 text-subheadline">
-            {user.name} · {user.roleLabel}
+          <span className="hidden text-subheadline sm:inline">
+            {user.name}{" "}
+            <span className="text-charcoal/70">· {user.roleLabel}</span>
           </span>
         )}
-        {/* A page's own menu if given, otherwise an initials shown in avatar */}
+        {/* A page's own menu if given, otherwise the initials avatar */}
         {signedIn &&
           (menu ?? (
             <span
               aria-hidden="true"
-              className="flex size-9 items-center justify-center rounded-full bg-charcoal text-caption text-white"
+              className="flex size-9 items-center justify-center rounded-full bg-charcoal text-caption text-unsw-yellow"
             >
               {user ? initials(user.name) : ""}
             </span>
@@ -143,7 +149,7 @@ export function Header({
         {!signedIn && (
           <Link
             href="#"
-            className="focus-ring rounded-sm text-body text-secondary-text hover:text-charcoal"
+            className="focus-ring rounded-sm text-body text-charcoal/80 hover:text-charcoal"
           >
             Help
           </Link>

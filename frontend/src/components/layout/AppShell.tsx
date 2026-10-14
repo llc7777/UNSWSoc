@@ -49,9 +49,7 @@ export function AppShell({ children, allow }: AppShellProps) {
         role={headerRoleFor(me.roles)}
         menu={
           <div className="flex items-center gap-3">
-            <span className="rounded-full bg-grey-background px-4 py-2 text-subheadline">
-              {roleLabelFor(me.roles)}
-            </span>
+            <span className="text-subheadline">{roleLabelFor(me.roles)}</span>
             <Button variant="outline" onClick={handleSignOut}>
               Sign out
             </Button>

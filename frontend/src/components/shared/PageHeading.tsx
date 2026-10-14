@@ -38,7 +38,7 @@ export function PageHeading({
           {back.label}
         </Link>
       )}
-      <h1 className="text-title-1">{title}</h1>
+      <h1 className="text-title-2 md:text-title-1">{title}</h1>
       {subtitle !== undefined && (
         <p className="text-body text-secondary-text">{subtitle}</p>
       )}
