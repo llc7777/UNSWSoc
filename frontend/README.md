@@ -79,6 +79,7 @@ Below is a table of shared components that are ready to use. To be updated once 
 | `StatusBadge`                                              | status pills (pending, approved, rejected, …)                                                                  |
 | `StatusIcon`                                               | success, error, warning, info and loading icons                                                                |
 | `AlertBanner`                                              | inline success, error, warning, info and test-mode messages                                                    |
+| `ProfileMenu`                                              | avatar menu for `Header`'s `menu`: name, role badge, session length and Sign out                               |
 | `TextTile`                                                 | generic content card with optional title and subtitle                                                          |
 | `SocietyCard`                                              | a society in a list, with the viewer's membership badge                                                        |
 | `Table`                                                    | lists of records with column headers                                                                           |
@@ -101,7 +102,6 @@ Build these from the pieces above. For spacing values, a doc will be shared with
 
 These components shall be built by whoever is responsible for the stories that use them.
 
-- Profile menu component only required for H18CBANANA-6. pass it to `Header`'s `menu` once built. [Nathan]
 - Credential request panel required for H18CBANANA-3, 4, 5, 6. [Nathan, Alfonso, Dylan]
 
 ### Testing

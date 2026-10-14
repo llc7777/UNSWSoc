@@ -44,6 +44,9 @@ export type ApiErrorBody = {
 export type MeResponse = {
   userId: string;
   roles: RoleName[];
+  // Added by the sessions story (H18CBANANA-6). A backend without it leaves them out.
+  displayName?: string;
+  sessionTimeoutSeconds?: number;
 };
 
 /** POST /auth/signin/start */

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { AlertBanner } from "@/components/shared/AlertBanner";
+import { AccessDenied } from "@/components/layout/AccessDenied";
 import { useAuth } from "@/lib/auth";
 import type { RoleName } from "@/lib/types";
 
@@ -18,11 +18,7 @@ export function RoleGate({
     return null;
   }
   if (!me.roles.some((role) => allow.includes(role))) {
-    return (
-      <AlertBanner variant="error" title="You don't have access to this page">
-        Ask an admin if you think this is a mistake.
-      </AlertBanner>
-    );
+    return <AccessDenied />;
   }
   return <>{children}</>;
 }
