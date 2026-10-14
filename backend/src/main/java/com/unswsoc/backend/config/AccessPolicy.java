@@ -1,6 +1,7 @@
 package com.unswsoc.backend.config;
 
 import com.unswsoc.backend.entity.RoleName;
+import com.unswsoc.backend.exception.NotSocietyExecutiveException;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import java.util.UUID;
 import org.springframework.security.core.Authentication;
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Component;
  *
  * <pre>
  * &#64;PreAuthorize("hasRole('ADMIN')")                          // portal admin only
- * &#64;PreAuthorize("@access.isExecutiveOf(#societyId)")         // executive of that society only
+ * &#64;PreAuthorize("@access.requireExecutiveOf(#societyId)")      // executive of that society only
  * </pre>
  *
  * A URL under /admin/** or /executive/** is also checked in SecurityConfig, so a forgotten
@@ -34,5 +35,16 @@ public class AccessPolicy {
 				&& auth != null
 				&& auth.getPrincipal() instanceof SessionUser user
 				&& assignments.existsByUserIdAndRoleNameAndSocietyId(user.userId(), RoleName.EXECUTIVE, societyId);
+	}
+
+	/**
+	 * Same check, but the 403 says "not an executive of this society" (Storyboard 5) instead of the
+	 * general role message. Use this one on society-scoped endpoints.
+	 */
+	public boolean requireExecutiveOf(UUID societyId) {
+		if (!isExecutiveOf(societyId)) {
+			throw new NotSocietyExecutiveException();
+		}
+		return true;
 	}
 }

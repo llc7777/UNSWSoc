@@ -2,18 +2,25 @@ package com.unswsoc.backend.dto;
 
 import com.unswsoc.backend.config.RoleAuthorities;
 import com.unswsoc.backend.config.SessionUser;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.security.core.Authentication;
 
 /**
- * What the frontend needs to build guards and nav: the role names the user holds right now
- * (STUDENT, EXECUTIVE, ADMIN). Society memberships are added by H18CBANANA-6.
+ * What the frontend needs for guards, nav and the profile menu: who the user is, the role names they hold
+ * right now (STUDENT, EXECUTIVE, ADMIN), and how long an idle session lasts. Society memberships are added
+ * by their own stories.
  */
-public record MeResponse(UUID userId, List<String> roles) {
+public record MeResponse(UUID userId, String displayName, List<String> roles, long sessionTimeoutSeconds) {
 
-	public static MeResponse from(Authentication authentication) {
+	public static MeResponse of(Authentication authentication, String displayName, HttpServletRequest request) {
 		SessionUser user = (SessionUser) authentication.getPrincipal();
-		return new MeResponse(user.userId(), RoleAuthorities.namesOf(authentication.getAuthorities()));
+		HttpSession session = request.getSession(false);
+		// The container's own idle limit (server.servlet.session.timeout), so this never disagrees with it
+		long timeout = session == null ? 0 : session.getMaxInactiveInterval();
+		return new MeResponse(
+				user.userId(), displayName, RoleAuthorities.namesOf(authentication.getAuthorities()), timeout);
 	}
 }

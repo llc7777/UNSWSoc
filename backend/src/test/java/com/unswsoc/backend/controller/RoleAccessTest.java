@@ -25,9 +25,12 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -47,6 +50,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
 @Import(RoleAccessTest.Probes.class)
 class RoleAccessTest {
 
@@ -99,6 +103,44 @@ class RoleAccessTest {
 		assign(RoleName.ADMIN, null);
 
 		mvc.perform(get("/admin/societies/pending").session(session)).andExpect(status().isOk());
+	}
+
+	@Test
+	void executiveOfAnotherSocietyIsToldWhyAndNothingRuns() throws Exception {
+		Society mine = society();
+		Society other = society();
+		assign(RoleName.EXECUTIVE, mine);
+
+		call("/probe/societies/" + mine.getId() + "/executive-required").andExpect(status().isOk());
+		call("/probe/societies/" + other.getId() + "/executive-required")
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("NOT_SOCIETY_EXECUTIVE"))
+				.andExpect(jsonPath("$.message").value("You are not an executive of this society. Nothing was changed."));
+		assertThat(probes.runs()).isEqualTo(1);
+	}
+
+	@Test
+	void roleDenialSaysSoAndIsLoggedWithoutPersonalData(CapturedOutput output) throws Exception {
+		call("/admin/probe")
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"))
+				.andExpect(jsonPath("$.message").value("Your role cannot perform this action. Nothing was changed."));
+
+		// Who, what and their role, so a denied attempt can be traced. Never a name or student number.
+		assertThat(output.getOut())
+				.contains("event=access_denied reason=role method=POST path=/admin/probe")
+				.contains("userId=" + user.getId())
+				.contains("roles=[STUDENT]")
+				.doesNotContain(user.getStudentId());
+	}
+
+	@Test
+	void missingCsrfTokenIsToldApartFromADeniedRole() throws Exception {
+		mvc.perform(post("/admin/probe").session(session))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+
+		assertThat(probes.runs()).isZero();
 	}
 
 	@Test
@@ -187,6 +229,14 @@ class RoleAccessTest {
 		@PostMapping("/probe/admin-annotation")
 		@PreAuthorize("hasRole('ADMIN')")
 		public String adminByAnnotation() {
+			runs.incrementAndGet();
+			return "ok";
+		}
+
+		/** The variant that says why: not an executive of this society. */
+		@PostMapping("/probe/societies/{societyId}/executive-required")
+		@PreAuthorize("@access.requireExecutiveOf(#societyId)")
+		public String executiveRequired(@PathVariable UUID societyId) {
 			runs.incrementAndGet();
 			return "ok";
 		}

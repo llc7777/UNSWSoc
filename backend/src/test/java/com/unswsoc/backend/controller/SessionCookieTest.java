@@ -11,6 +11,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.Test;
@@ -58,14 +59,30 @@ class SessionCookieTest {
 		String requestId = JsonPath.read(start.body(), "$.requestId");
 		wallet.present(requestId, SimulatedOutcome.VALID, "z" + ThreadLocalRandom.current().nextInt(1_000_000, 9_999_999));
 		send("POST", "/auth/signin/result", "{\"requestId\":\"" + requestId + "\"}");
-		assertThat(send("GET", "/auth/me", null).statusCode()).isEqualTo(200);
+		HttpResponse<String> me = send("GET", "/auth/me", null);
+		assertThat(me.statusCode()).isEqualTo(200);
+		// What the profile menu shows (Storyboard 6): who, which roles, and how long an idle session lasts
+		assertThat((String) JsonPath.read(me.body(), "$.displayName")).isNotBlank();
+		assertThat((List<String>) JsonPath.read(me.body(), "$.roles")).containsExactly("STUDENT");
+		assertThat((Integer) JsonPath.read(me.body(), "$.sessionTimeoutSeconds")).isEqualTo(30 * 60);
 		String signedInSession = cookies.get("JSESSIONID");
 
 		assertThat(send("POST", "/auth/logout", null).statusCode()).isEqualTo(204);
 
 		// Replaying the old cookie, as someone who copied it would, gets nothing.
 		cookies.put("JSESSIONID", signedInSession);
-		assertThat(send("GET", "/auth/me", null).statusCode()).isEqualTo(401);
+		HttpResponse<String> replay = send("GET", "/auth/me", null);
+		assertThat(replay.statusCode()).isEqualTo(401);
+		// The server no longer knows that session: the same signal as an idle timeout
+		assertThat((String) JsonPath.read(replay.body(), "$.code")).isEqualTo("SESSION_EXPIRED");
+	}
+
+	@Test
+	void callerWhoNeverSignedInIsNotToldTheirSessionExpired() throws Exception {
+		HttpResponse<String> response = send("GET", "/auth/me", null);
+
+		assertThat(response.statusCode()).isEqualTo(401);
+		assertThat((String) JsonPath.read(response.body(), "$.code")).isEqualTo("UNAUTHENTICATED");
 	}
 
 	private HttpResponse<String> send(String method, String path, String json) throws Exception {
