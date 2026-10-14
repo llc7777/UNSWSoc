@@ -31,7 +31,7 @@ export type PageResponse<T> = {
 };
 
 /** JSON body of an error response (401, 403 and other handled errors). */
-export type ApiError = {
+export type ApiErrorBody = {
   status: number;
   code: string;
   message: string;

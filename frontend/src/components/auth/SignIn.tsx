@@ -10,10 +10,7 @@ import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import type {
-  ApiError as ApiErrorBody,
-  SignInStartResponse,
-} from "@/lib/types";
+import type { ApiErrorBody, SignInStartResponse } from "@/lib/types";
 
 export const TICK_MS = 1000;
 
