@@ -144,8 +144,8 @@ public class DataSeeder implements ApplicationRunner {
 
 	private Optional<MembershipApplication> seedApplication(User applicant, Society society,
 			ApplicationStatus status, User reviewedBy) {
-		Optional<MembershipApplication> existing = applications.findByApplicantIdAndSocietyId(
-				applicant.getId(), society.getId());
+		Optional<MembershipApplication> existing = applications
+				.findFirstByApplicantIdAndSocietyIdOrderByAppliedAtAsc(applicant.getId(), society.getId());
 		if (existing.isPresent()) {
 			return existing;
 		}
