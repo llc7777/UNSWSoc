@@ -120,7 +120,7 @@ public class DataSeeder implements ApplicationRunner {
 		seedRoleAssignment(alex, admin, null);
 		// A revoked or expired membership must not regain executive privileges through seeding.
 		if (emmaMembership.getStatus() == MembershipStatus.ACTIVE) {
-			seedRoleAssignment(emma, executive, chess);
+			seedRoleAssignment(emma, executive, chess, "President");
 		}
 	}
 
@@ -129,12 +129,16 @@ public class DataSeeder implements ApplicationRunner {
 	}
 
 	private void seedRoleAssignment(User user, Role role, Society society) {
+		seedRoleAssignment(user, role, society, null);
+	}
+
+	private void seedRoleAssignment(User user, Role role, Society society, String title) {
 		Optional<RoleAssignment> existing = society == null
 				? roleAssignments.findByUserIdAndRoleNameAndSocietyIsNull(user.getId(), role.getName())
 				: roleAssignments.findByUserIdAndRoleNameAndSocietyId(user.getId(), role.getName(),
 						society.getId());
 		if (existing.isEmpty()) {
-			roleAssignments.save(new RoleAssignment(user, role, society));
+			roleAssignments.save(new RoleAssignment(user, role, society, title));
 		}
 	}
 

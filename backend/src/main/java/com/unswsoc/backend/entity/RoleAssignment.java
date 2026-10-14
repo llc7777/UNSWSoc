@@ -3,6 +3,7 @@ package com.unswsoc.backend.entity;
 import java.util.Objects;
 import java.util.UUID;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
@@ -45,10 +46,19 @@ public class RoleAssignment {
 	@JoinColumn(name = "society_id")
 	private Society society;
 
+	// Public executive title such as "President", only executive assignments have one.
+	@Column(length = 50)
+	private String title;
+
 	public RoleAssignment(User user, Role role, Society society) {
+		this(user, role, society, null);
+	}
+
+	public RoleAssignment(User user, Role role, Society society, String title) {
 		this.user = Objects.requireNonNull(user, "user is required");
 		this.role = Objects.requireNonNull(role, "role is required");
 		this.society = society;
+		this.title = title;
 		validateScope();
 	}
 
@@ -58,6 +68,9 @@ public class RoleAssignment {
 	private void validateScope() {
 		if ((role.getName() == RoleName.EXECUTIVE) != (society != null)) {
 			throw new IllegalArgumentException("Only EXECUTIVE assignments require a society");
+		}
+		if (title != null && role.getName() != RoleName.EXECUTIVE) {
+			throw new IllegalArgumentException("Only EXECUTIVE assignments can have a title");
 		}
 	}
 }
