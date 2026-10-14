@@ -14,7 +14,7 @@ import { StatusIcon } from "../shared/StatusIcons";
 
 
 const REQUESTED_CLAIMS = ["Current enrolment status", "Student number (zID)", "Preferred name"];
-const COUNTDOWN = 60;
+const COUNTDOWN = 5;
 
 type Screen = "landing" | "signing-in" | "expired";
 
@@ -58,7 +58,7 @@ export function SignInFlow() {
         <p className="text-callout text-secondary-text">
           Requests are valid for {COUNTDOWN} seconds. Nothing was shared and no session was created.
         </p>
-        <Button onClick={startSignIn}>Start again</Button>
+        <Button onClick={() => setScreen("landing")}>Start again</Button>
       </section>
     );
   }
@@ -67,16 +67,16 @@ export function SignInFlow() {
         return (
         <div>
             <PageHeading
-            className="ml-10 mb-10"
+            className="ml-10 mb-6"
             title="Sign in with your student credential"
             subtitle="Scan the QR code with your UNSW wallet, or open the request on this device."
             />
-            <div className="grid items-start gap-12 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] ml-10">
+            <div className="grid items-start gap-10 md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] ml-10">
             {/* Left: Credential Request Panel */}
-            <section className="flex flex-col items-center gap-5 rounded-lg bg-grey-background p-8 text-center">
+            <section className="flex flex-col items-center gap-5 rounded-lg bg-grey-background p-6 text-center">
                 <h2 className="text-title-3">Scan with your wallet</h2>
-                <div className="rounded-md bg-white p-3">
-                <QRCodeSVG value="unswsoc-simulated-wallet:demo" size={240} className="size-60" />
+                <div className="rounded-md bg-white p-2">
+                <QRCodeSVG value="unswsoc-simulated-wallet:demo" size={200} className="size-44" />
                 </div>
                 <p className="text-callout text-secondary-text">Or open the request on this device</p>
                 <Button variant="secondary">Open credential wallet</Button>
