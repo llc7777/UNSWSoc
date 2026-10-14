@@ -66,6 +66,7 @@ test("a request is sent and appears as pending", async () => {
   expect(
     await screen.findByText("Request sent for Robotics Club"),
   ).toBeDefined();
+  expect(screen.getByText("Pending")).toBeDefined();
   const create = fetchMock.mock.calls.find(([url]) =>
     String(url).endsWith("/api/societies/requests"),
   );
@@ -85,4 +86,20 @@ test("a duplicate name explains why it was refused", async () => {
   expect(
     await screen.findByText(/already exists or is waiting for review/),
   ).toBeDefined();
+});
+
+test("existing requests show their status", async () => {
+  backend(
+    () => json(robotics, 201),
+    [
+      {
+        ...robotics,
+        status: "REJECTED",
+        rejectionReason: "Duplicate of RoboSoc",
+      },
+    ],
+  );
+  render(<RequestSociety />);
+
+  expect(await screen.findByText("Rejected")).toBeDefined();
 });
