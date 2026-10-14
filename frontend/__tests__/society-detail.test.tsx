@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { SocietyDetail } from "../src/components/societies/SocietyDetail";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -11,8 +11,39 @@ function json(body: unknown, status = 200) {
   });
 }
 
+const CHESS = {
+  id: "chess-id",
+  slug: "chess",
+  name: "Chess Society",
+  description: "Weekly games and tournaments.",
+  category: "SPECIAL_INTEREST",
+  executives: [{ title: "President", displayName: "Emma" }],
+};
+
+function application(status: "PENDING" | "APPROVED" | "REJECTED") {
+  return {
+    id: "app-1",
+    societyId: "chess-id",
+    societyName: "Chess Society",
+    status,
+    appliedAt: "2026-10-02T03:00:00Z",
+  };
+}
+
+type Routes = Record<string, (init?: RequestInit) => Response>;
+
+// Matches on method + path, e.g. "GET /api/societies/chess-id"
+function backend(routes: Routes) {
+  fetchMock.mockImplementation(async (input, init) => {
+    const key = `${init?.method ?? "GET"} ${String(input)}`;
+    const route = routes[key];
+    return route ? route(init) : json({}, 404);
+  });
+}
+
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
+  document.cookie = "XSRF-TOKEN=token-123";
 });
 
 afterEach(() => {
@@ -22,26 +53,21 @@ afterEach(() => {
 });
 
 test("shows the society's details and executives", async () => {
-  fetchMock.mockResolvedValueOnce(
-    json({
-      id: "chess-id",
-      slug: "chess",
-      name: "Chess Society",
-      description: "Weekly games and tournaments.",
-      category: "SPECIAL_INTEREST",
-      executives: [{ title: "President", displayName: "Emma" }],
-    }),
-  );
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([]),
+  });
 
   render(<SocietyDetail societyId="chess-id" />);
 
   expect(
     await screen.findByRole("heading", { name: "Chess Society" }),
   ).toBeDefined();
-  expect(screen.getByText("Special interest")).toBeDefined();
+  expect(screen.getByText("Special interest · Active society")).toBeDefined();
   expect(screen.getByText("Weekly games and tournaments.")).toBeDefined();
   expect(screen.getByText("President")).toBeDefined();
   expect(screen.getByText("Emma")).toBeDefined();
+  expect(screen.getByText("Member list is private")).toBeDefined();
   expect(fetchMock).toHaveBeenCalledWith(
     "/api/societies/chess-id",
     expect.objectContaining({ credentials: "same-origin" }),
@@ -49,25 +75,27 @@ test("shows the society's details and executives", async () => {
 });
 
 test("says so when a society has no executives", async () => {
-  fetchMock.mockResolvedValueOnce(
-    json({
-      id: "coding-id",
-      slug: "coding",
-      name: "Coding Society",
-      description: "Hackathons.",
-      category: null,
-      executives: [],
-    }),
-  );
+  backend({
+    "GET /api/societies/coding-id": () =>
+      json({
+        id: "coding-id",
+        slug: "coding",
+        name: "Coding Society",
+        description: "Hackathons.",
+        category: null,
+        executives: [],
+      }),
+    "GET /api/me/applications": () => json([]),
+  });
 
   render(<SocietyDetail societyId="coding-id" />);
 
   expect(await screen.findByText("No executives listed yet.")).toBeDefined();
-  expect(screen.getByText("Uncategorised")).toBeDefined();
+  expect(screen.getByText("Uncategorised · Active society")).toBeDefined();
 });
 
 test("shows a not-found message for a missing or unapproved society", async () => {
-  fetchMock.mockResolvedValueOnce(json({}, 404));
+  backend({ "GET /api/me/applications": () => json([]) });
 
   render(<SocietyDetail societyId="missing" />);
 
@@ -76,4 +104,120 @@ test("shows a not-found message for a missing or unapproved society", async () =
       "This society doesn't exist or isn't open to new members.",
     ),
   ).toBeDefined();
+});
+
+test("applying creates a pending application and confirms it", async () => {
+  let posted: RequestInit | undefined;
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([]),
+    "POST /api/societies/chess-id/applications": (init) => {
+      posted = init;
+      return json(application("PENDING"), 201);
+    },
+  });
+  render(<SocietyDetail societyId="chess-id" />);
+
+  const apply = await screen.findByRole("button", { name: "Apply to join" });
+  await vi.waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(apply);
+
+  expect(
+    await screen.findByRole("heading", { name: "Application submitted" }),
+  ).toBeDefined();
+  expect(
+    screen.getByText(
+      "Your application to Chess Society is Pending. Track its status on your dashboard.",
+    ),
+  ).toBeDefined();
+  expect(
+    screen
+      .getByRole("link", { name: "View my applications" })
+      .getAttribute("href"),
+  ).toBe("/dashboard");
+  // Sent with the CSRF token
+  expect(new Headers(posted?.headers).get("X-XSRF-TOKEN")).toBe("token-123");
+  // Behind the dialog the panel already shows the pending state
+  expect(screen.getByText("Application pending")).toBeDefined();
+});
+
+test("a pending application cannot be sent again", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([application("PENDING")]),
+  });
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(
+    await screen.findByText(
+      "You applied on 2 Oct 2026. You cannot apply again while it is pending.",
+    ),
+  ).toBeDefined();
+  expect(screen.getByText("Application pending")).toBeDefined();
+  expect(
+    screen
+      .getByRole("button", { name: "Apply to join" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+});
+
+test("a member cannot apply", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([application("APPROVED")]),
+  });
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(
+    await screen.findByText("You are a member of this society."),
+  ).toBeDefined();
+  expect(
+    screen
+      .getByRole("button", { name: "Apply to join" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+});
+
+test("a rejected application can be followed by a new one", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([application("REJECTED")]),
+  });
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(
+    await screen.findByText(
+      "Your last application was not approved. You can apply again.",
+    ),
+  ).toBeDefined();
+  expect(
+    screen
+      .getByRole("button", { name: "Apply to join" })
+      .hasAttribute("disabled"),
+  ).toBe(false);
+});
+
+test("a refused application explains why and shows the current state", async () => {
+  let checks = 0;
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    // Empty on load, then pending once the backend has refused the duplicate
+    "GET /api/me/applications": () =>
+      json(checks++ === 0 ? [] : [application("PENDING")]),
+    "POST /api/societies/chess-id/applications": () =>
+      json({ status: 409, code: "CONFLICT" }, 409),
+  });
+  render(<SocietyDetail societyId="chess-id" />);
+
+  const apply = await screen.findByRole("button", { name: "Apply to join" });
+  await vi.waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(apply);
+
+  expect(
+    await screen.findByText(
+      "You already have a pending application or an active membership for this society.",
+    ),
+  ).toBeDefined();
+  expect(await screen.findByText("Application pending")).toBeDefined();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
