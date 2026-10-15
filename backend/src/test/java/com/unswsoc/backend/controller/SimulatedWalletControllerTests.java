@@ -1,0 +1,78 @@
+package com.unswsoc.backend.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.unswsoc.backend.vc.PresentationProfile;
+import com.unswsoc.backend.vc.PresentationResult;
+import com.unswsoc.backend.vc.SimulatedVcPlatformClient;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+/** Through the real security setup: the wallet is used before anyone is signed in. */
+@SpringBootTest(properties = "app.seed.enabled=false")
+@AutoConfigureMockMvc
+class SimulatedWalletControllerTests {
+
+	@Autowired
+	private MockMvc mvc;
+
+	@Autowired
+	private SimulatedVcPlatformClient wallet;
+
+	@Test
+	void signedOutStudentCanShareAValidCredential() throws Exception {
+		String requestId = startSignIn();
+
+		present(requestId, "{\"outcome\":\"VALID\",\"studentId\":\"z1234567\"}").andExpect(status().isNoContent());
+
+		PresentationResult result = wallet.fetchResult(requestId);
+		assertThat(result.isValid()).isTrue();
+		assertThat(result.simulated()).isTrue();
+		assertThat(result.claims().studentId()).isEqualTo("z1234567");
+	}
+
+	@Test
+	void anyRefusalCanBeSimulated() throws Exception {
+		String requestId = startSignIn();
+
+		present(requestId, "{\"outcome\":\"REVOKED\"}").andExpect(status().isNoContent());
+
+		assertThat(wallet.fetchResult(requestId).isValid()).isFalse();
+	}
+
+	@Test
+	void unknownRequestIsNotFound() throws Exception {
+		present("not-a-request", "{\"outcome\":\"VALID\",\"studentId\":\"z1234567\"}").andExpect(status().isNotFound());
+	}
+
+	@Test
+	void requestCanOnlyBeAnsweredOnce() throws Exception {
+		String requestId = startSignIn();
+		present(requestId, "{\"outcome\":\"EXPIRED\"}").andExpect(status().isNoContent());
+
+		present(requestId, "{\"outcome\":\"VALID\",\"studentId\":\"z1234567\"}").andExpect(status().isConflict());
+	}
+
+	@Test
+	void validSignInNeedsAZid() throws Exception {
+		String requestId = startSignIn();
+
+		present(requestId, "{\"outcome\":\"VALID\"}").andExpect(status().isBadRequest());
+		present(requestId, "{\"outcome\":\"VALID\",\"studentId\":\"not-a-zid\"}").andExpect(status().isBadRequest());
+	}
+
+	private String startSignIn() {
+		return wallet.startPresentation(PresentationProfile.STUDENT_SIGN_IN, "test").requestId();
+	}
+
+	private ResultActions present(String requestId, String body) throws Exception {
+		return mvc.perform(post("/simulated-wallet/" + requestId).contentType(MediaType.APPLICATION_JSON).content(body));
+	}
+}

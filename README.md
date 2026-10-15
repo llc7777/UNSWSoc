@@ -1,182 +1,378 @@
 # UNSWSoc
 
-UNSWSoc uses Spring Boot 4.1.1, Java 21, the Gradle 9.7.1 wrapper, Spring Data JPA, Spring Security, and PostgreSQL 18. The frontend directory is currently empty. The development environment starts the database and backend now, and includes an optional frontend service for future implementation.
-
-## Project structure (should be updated later)
-
-```text
-project/
-├── backend/
-│   ├── src/
-│   ├── config/checkstyle/checkstyle.xml
-│   ├── application-local.yaml  # Personal file; ignored by Git
-│   ├── .dockerignore
-│   ├── Dockerfile
-│   ├── build.gradle
-│   └── gradlew / gradlew.bat
-├── frontend/                  # Application not implemented yet
-├── scripts/dev.ps1
-├── scripts/dev.sh
-├── compose.yaml
-├── .env                       # Local file; ignored by Git
-├── .env.example
-├── .gitignore
-├── .gitattributes
-├── .gitlab-ci.yml
-└── README.md
-```
+Spring Boot 4.1.1, Java 21, Gradle 9.7.1, PostgreSQL 18, Spring Data JPA, Spring Security, and springdoc-openapi 3.1.1. This proof of concept uses fictional users and verification outcomes. The frontend is a Next.js app with TypeScript, Tailwind CSS and Vitest; see frontend/README.md. Application controllers are not implemented yet.
 
 ## Prerequisites
 
-- Git.
-- Docker Desktop with Docker Compose, running Linux containers. On Windows, enable its WSL 2 backend. Linux users can use Docker Engine with the Compose plugin.
-- Internet access on the first run to download container images, Gradle, and dependencies.
-- Java 21 JDK only for running Gradle or the backend directly on your PC. Set `JAVA_HOME` and configure the IDE's project SDK and Gradle JVM to Java 21.
-- Node.js 24 only for running a future frontend directly on your PC. The optional Docker service provides Node.js itself.
+Clone the repository and open a terminal in the project root. On Windows, use Windows PowerShell. On macOS, install [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-macos) for your processor (Apple Silicon or Intel); its terminal command is `pwsh`. Both platforms use the same scripts.
 
-A separate PostgreSQL installation and a global Gradle installation are not required for the Docker environment.
+For Docker commands, start Docker Desktop with Linux containers and Docker Compose. Internet access is required for the first image/dependency download. Java and PostgreSQL run inside Docker.
 
-## Clone and start
+For local commands, install a Java 21 JDK and start an installed PostgreSQL 18 server. Set `JAVA_HOME` if Java 21 is not the default JDK. On macOS, the script also checks `/usr/libexec/java_home` and the standard Homebrew PostgreSQL 18 locations. The [Homebrew PostgreSQL 18 package](https://formulae.brew.sh/formula/postgresql@18) provides both the server and `psql`.
 
-```sh
-git clone https://gitlab.cse.unsw.edu.au/coursework/comp3900/26t3/capstone-projects/3900-h18c-banana/project.git
-cd project
-```
+To run the frontend directly, install Node.js 24; see frontend/README.md. `sh scripts/dev.sh` (or `scripts/dev.ps1` on Windows) also starts it in Docker at http://localhost:5173.
 
-Run one command from the project root:
+The commands below automatically create `.env` from `.env.example` if needed. An existing `.env` is preserved. Use plain, unquoted `KEY=value` entries. Edit its database credentials and published ports before running if you want different development values. Secret files remain excluded from Git.
 
-**Windows PowerShell**
+For local execution, set `LOCAL_DB_HOST`, `LOCAL_DB_PORT`, `LOCAL_DB_USER`, and `LOCAL_DB_PASSWORD` to match your installed server. The database role must have permission to create databases. Keep `LOCAL_MOCK_DB=unswsoc_local_mock`; remote hosts and other mock database names are rejected. Docker and local credentials are independent.
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev.ps1
-```
+## One-command workflows
 
-**macOS / Linux / Git Bash**
+### Windows
 
-```sh
-sh scripts/dev.sh
-```
+| Purpose | Command |
+| --- | --- |
+| Docker: reset mock DB, seed, and start backend | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\backend.ps1 mock-docker` |
+| Local: reset mock DB, seed, and start backend | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\backend.ps1 mock-local` |
+| Docker: run backend checks before push | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\backend.ps1 test-docker` |
+| Local: run backend checks before push | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\backend.ps1 test-local` |
 
-The script creates `.env` from `.env.example` if it is missing, then builds and starts the services. An existing `.env` is preserved. PostgreSQL must pass its healthcheck before the backend starts. The Docker image builds the backend JAR with Java 21 and then runs it with Java. The first start takes longer while Gradle downloads dependencies; Docker caches build dependencies for later builds.
+### macOS
 
-When `frontend/package.json` exists, the same script enables the frontend profile automatically. Until then, it starts only PostgreSQL and the backend and prints a notice. There is currently no portal UI to visit; implementing the frontend remains a separate task. The existing Spring Security defaults are preserved, so the backend may return a login page or an authorization response.
+Run these commands from Terminal (zsh or bash); `pwsh` starts PowerShell for the script.
 
-After `.env` has been created, you can also start just the database and backend directly:
+| Purpose | Command |
+| --- | --- |
+| Docker: reset mock DB, seed, and start backend | `pwsh -NoProfile -File ./scripts/backend.ps1 mock-docker` |
+| Local: reset mock DB, seed, and start backend | `pwsh -NoProfile -File ./scripts/backend.ps1 mock-local` |
+| Docker: run backend checks before push | `pwsh -NoProfile -File ./scripts/backend.ps1 test-docker` |
+| Local: run backend checks before push | `pwsh -NoProfile -File ./scripts/backend.ps1 test-local` |
 
-```sh
-docker compose up --build
-```
+Validation: all four Windows workflows pass. Unix script behavior has been checked with Linux PowerShell 7; macOS end-to-end execution still needs verification on a Mac.
 
-Run detached with `docker compose up --build -d`. Inspect status with `docker compose ps`, and logs with `docker compose logs -f backend db`. After backend source or Gradle changes, rerun the start command to rebuild the image.
+## Start Backend with Mock Data
 
-## Addresses and ports
+`mock-docker` resets this checkout's managed PostgreSQL development volume, recreates PostgreSQL, builds and starts the backend, creates the schema with JPA `ddl-auto: update`, and runs the Mock Data Seeder. The command waits for committed mock records and a responding backend before printing the ready message. Containers continue running in the background afterward.
 
-| Service | Address on your PC | Address inside Compose |
+This command replaces development database data with the same mock personas and relationships. It verifies workspace ownership before deleting the database volume and preserves dependency caches, frontend volumes, and other projects' data. A volume whose ownership cannot be established is refused. Normal application startup does not reset data.
+
+`mock-local` produces the same fixtures using the installed PostgreSQL server. It resets only `unswsoc_local_mock` after checking its workspace ownership marker and database owner. An existing database without the matching marker is refused. The backend continues in the background; repeating the command replaces only this workspace's managed backend process. Logs are written to `.local-tools/backend-local/`.
+
+| Service | Docker default | Local default |
 | --- | --- | --- |
-| Backend | http://localhost:8080 | `http://backend:8080` |
-| PostgreSQL | `localhost:5433` | `db:5432` |
-| Future frontend | http://localhost:5173 | `http://frontend:5173` |
+| Backend | http://localhost:8080 | http://localhost:8081 |
+| Swagger UI | http://localhost:8080/swagger-ui/index.html | http://localhost:8081/swagger-ui/index.html |
+| OpenAPI JSON | http://localhost:8080/v3/api-docs | http://localhost:8081/v3/api-docs |
+| PostgreSQL | `localhost:5433` | `localhost:5432` |
+| Frontend | http://localhost:5173 | http://localhost:3000 |
 
-Published ports bind to localhost. Docker PostgreSQL uses port 5433 on your PC to avoid a conflict with a separately installed PostgreSQL server on port 5432. Each clone uses its own Compose network and named volumes; no fixed container names or shared remote database are required. If you run multiple clones on the same PC, change their published ports and use distinct Compose project names with `docker compose -p <name>`.
+The backend connects to `db:5432` inside Compose. Published ports bind to localhost and can be changed in `.env`. Use Docker Desktop to view container logs or stop the development services.
 
-## Environment configuration
+## Run Backend Tests Before Push
 
-To configure values before the first start, create `.env` manually:
+`test-docker` builds the current source and runs a clean Gradle build, Checkstyle, and all backend JUnit tests against fresh PostgreSQL 18 in a separate temporary Compose project. No manual test database creation or seed command is needed.
 
-```powershell
-Copy-Item .env.example .env
+Test results appear in the console. Any failed check or test makes the command exit with a nonzero status. Its temporary containers, network, and database volume are cleaned up after success or failure. The running mock backend and its database remain untouched.
+
+`test-local` runs the same checks without Docker against a newly created `unswsoc_test_<random>` database on the installed PostgreSQL server. Its temporary database is dropped after success or failure. Neither test command depends on the demo data.
+
+The tests cover PostgreSQL connectivity, mock data and relationships, idempotency, existing-state preservation, scoped roles, event registration and attendance, voting and option ownership, database constraints, credential storage rules, seed activation guards, Swagger UI, automatic controller discovery, and protected application routes.
+
+## Mock data
+
+| Persona | Fictional email | zID (test-mode sign-in) | Roles | Active membership | Application |
+| --- | --- | --- | --- | --- | --- |
+| Alice | `alice.student@example.test` | `z0000001` | Global STUDENT | Chess | Coding: PENDING |
+| Bob | `bob.student@example.test` | `z0000002` | Global STUDENT | Coding | Chess: REJECTED |
+| Emma | `emma.executive@example.test` | `z0000003` | STUDENT; Chess EXECUTIVE | Chess | None |
+| Alex | `alex.admin@example.test` | `z0000004` | Global ADMIN | None | None |
+| Sam | `sam.student@example.test` | `z0000005` | Global STUDENT | None | Chess: PENDING |
+| Priya | `priya.student@example.test` | `z0000006` | Global STUDENT | None | Chess: PENDING |
+
+Chess and Coding are APPROVED; Robotics is PENDING. Emma has no Coding executive assignment. Alice and Bob each have a separate mock STUDENT_ELIGIBILITY / VALID application verification result.
+
+A fresh environment contains the following records. Business dates and relationships are fixed; UUIDs and creation timestamps are generated after each reset. In test mode (`VC_MODE=simulated`, the default) you can sign in as a persona by entering its zID in the simulated wallet, e.g. `z0000003` to review Chess applications as Emma.
+
+| Table | Seeded rows |
+| --- | --- |
+| `users` | 6 |
+| `societies` | 3 |
+| `memberships` | 3 |
+| `roles` | 3 |
+| `role_assignments` | 7 |
+| `membership_applications` | 4 |
+| `credential_verification_results` | 7 |
+| `events` | 2 |
+| `event_registrations` | 3 |
+| `attendance_records` | 2 |
+| `votes` | 2 |
+| `vote_options` | 4 |
+| `vote_ballots` | 3 |
+
+| Activity | Society | Status | Mock participants |
+| --- | --- | --- | --- |
+| Chess Social (`chess-social`) | Chess | COMPLETED | Alice and Emma registered and checked in |
+| Coding Workshop (`coding-workshop`) | Coding | PUBLISHED | Bob registered |
+| Chess Activity Vote (`chess-activity`) | Chess | CLOSED | Alice and Emma each cast one ballot |
+| Coding Workshop Vote (`coding-workshop-topic`) | Coding | OPEN | Bob cast one ballot |
+
+Each vote has two options. Attendance records reference two EVENT_CHECK_IN / VALID results; ballots reference three VOTING_ELIGIBILITY / VALID results. These five activity results have no application link and contain no raw credential data.
+
+Repeating the seeder fills missing fixtures using stable slugs and relationship keys. Existing user, membership, registration, event, and vote states remain authoritative. New activity records require an active user, approved society, and membership valid at the fixed fixture time. Cancelled registrations do not gain attendance records.
+
+## Data model and API documentation
+
+The backend contains 13 JPA entities with Spring Data repositories: users, societies, memberships, roles, role assignments, membership applications, verification results, events, event registrations, attendance records, votes, vote options, and ballots. Unique keys and foreign keys protect their relationships. Membership and application records represent the current state of each user/society pair.
+
+STUDENT and ADMIN are global roles. EXECUTIVE always refers to a specific society. Application workflow data and verification outcomes are stored in separate tables; raw credentials, presentations, tokens, private keys, and provider payloads are never persisted by this model.
+
+Each user has at most one registration and attendance record per event and one ballot per vote. A composite foreign key prevents a ballot from selecting another vote's option. Optional attendance and ballot verification links validate the same user, the matching purpose, and a VALID outcome. These are persistence models and mock fixtures; event and voting REST APIs remain separate implementation tasks.
+
+[springdoc-openapi](https://springdoc.org/) automatically discovers Spring MVC controllers and generates their API documentation. Swagger UI and OpenAPI JSON are available without authentication in the development profile; other application routes retain authentication. There are currently no application controllers, so the API operation list is empty until controllers are added. A test-only controller verifies automatic discovery without adding a demo endpoint.
+
+Mock seeding requires the development profile and an explicit enabled flag. The mock command supplies both. Production profiles block seeding, validate the existing schema, and disable API documentation. No Flyway, Liquibase, or H2 dependency is used.
+
+## ERD
+
+```mermaid
+erDiagram
+    users {
+        uuid id PK
+        timestamptz created_at
+        varchar(100) display_name
+        varchar(254) email UK
+        varchar(20) status
+        timestamptz updated_at
+    }
+    societies {
+        uuid id PK
+        timestamptz created_at
+        varchar(2000) description
+        varchar(150) name
+        varchar(100) slug UK
+        varchar(20) status
+        timestamptz updated_at
+    }
+    memberships {
+        uuid id PK
+        timestamptz expires_at "nullable"
+        timestamptz joined_at
+        varchar(20) status
+        uuid society_id FK
+        uuid user_id FK
+    }
+    roles {
+        varchar(20) name PK
+    }
+    role_assignments {
+        uuid id PK
+        varchar(20) role_name FK
+        uuid society_id FK "nullable"
+        uuid user_id FK
+    }
+    membership_applications {
+        uuid id PK
+        timestamptz applied_at
+        timestamptz reviewed_at "nullable"
+        varchar(20) status
+        uuid applicant_id FK
+        uuid reviewed_by_id FK "nullable"
+        uuid society_id FK
+    }
+    credential_verification_results {
+        uuid id PK
+        varchar(30) verification_purpose
+        varchar(20) verification_status
+        timestamptz verified_at
+        uuid application_id FK "nullable"
+        uuid user_id FK
+    }
+    events {
+        uuid id PK
+        varchar(2000) description
+        timestamptz ends_at
+        varchar(200) location
+        varchar(100) slug UK
+        timestamptz starts_at
+        varchar(20) status
+        varchar(150) title
+        uuid society_id FK
+    }
+    event_registrations {
+        uuid id PK
+        timestamptz registered_at
+        varchar(20) status
+        uuid event_id FK
+        uuid user_id FK
+    }
+    attendance_records {
+        uuid id PK
+        timestamptz checked_in_at
+        uuid event_id FK
+        uuid user_id FK
+        uuid verification_result_id FK "nullable"
+    }
+    votes {
+        uuid id PK
+        timestamptz closes_at
+        varchar(2000) description
+        timestamptz opens_at
+        varchar(100) slug UK
+        varchar(20) status
+        varchar(150) title
+        uuid society_id FK
+    }
+    vote_options {
+        uuid id PK
+        varchar(150) label
+        integer position
+        uuid vote_id FK
+    }
+    vote_ballots {
+        uuid id PK
+        timestamptz cast_at
+        uuid option_id FK
+        uuid vote_id FK
+        uuid user_id FK
+        uuid verification_result_id FK "nullable"
+    }
+    societies ||..o{ memberships : society_id
+    users ||..o{ memberships : user_id
+    roles ||..o{ role_assignments : role_name
+    societies o|..o{ role_assignments : society_id
+    users ||..o{ role_assignments : user_id
+    users ||..o{ membership_applications : applicant_id
+    users o|..o{ membership_applications : reviewed_by_id
+    societies ||..o{ membership_applications : society_id
+    membership_applications o|..o{ credential_verification_results : application_id
+    users ||..o{ credential_verification_results : user_id
+    societies ||..o{ events : society_id
+    events ||..o{ event_registrations : event_id
+    users ||..o{ event_registrations : user_id
+    events ||..o{ attendance_records : event_id
+    users ||..o{ attendance_records : user_id
+    credential_verification_results o|..o{ attendance_records : verification_result_id
+    societies ||..o{ votes : society_id
+    votes ||..o{ vote_options : vote_id
+    vote_options ||..o{ vote_ballots : option_id
+    votes ||..o{ vote_ballots : vote_id
+    users ||..o{ vote_ballots : user_id
+    credential_verification_results o|..o{ vote_ballots : verification_result_id
 ```
 
-```sh
-cp .env.example .env
-```
+## PostgreSQL schema
 
-Edit `.env` with your local settings. Its example password is for disposable local development only.
+| Table | Column | SQL type | Nullable | Key / reference |
+| --- | --- | --- | --- | --- |
+| `users` | `id` | `uuid` | No | PK |
+| `users` | `created_at` | `timestamp(6) with time zone` | No |  |
+| `users` | `display_name` | `varchar(100)` | No |  |
+| `users` | `email` | `varchar(254)` | No | UNIQUE |
+| `users` | `status` | `varchar(20)` | No |  |
+| `users` | `updated_at` | `timestamp(6) with time zone` | No |  |
+| `societies` | `id` | `uuid` | No | PK |
+| `societies` | `created_at` | `timestamp(6) with time zone` | No |  |
+| `societies` | `description` | `varchar(2000)` | No |  |
+| `societies` | `name` | `varchar(150)` | No |  |
+| `societies` | `slug` | `varchar(100)` | No | UNIQUE |
+| `societies` | `status` | `varchar(20)` | No |  |
+| `societies` | `updated_at` | `timestamp(6) with time zone` | No |  |
+| `memberships` | `id` | `uuid` | No | PK |
+| `memberships` | `expires_at` | `timestamp(6) with time zone` | Yes |  |
+| `memberships` | `joined_at` | `timestamp(6) with time zone` | No |  |
+| `memberships` | `status` | `varchar(20)` | No |  |
+| `memberships` | `society_id` | `uuid` | No | FK -> `societies.id` |
+| `memberships` | `user_id` | `uuid` | No | FK -> `users.id` |
+| `roles` | `name` | `varchar(20)` | No | PK |
+| `role_assignments` | `id` | `uuid` | No | PK |
+| `role_assignments` | `role_name` | `varchar(20)` | No | FK -> `roles.name` |
+| `role_assignments` | `society_id` | `uuid` | Yes | FK -> `societies.id` |
+| `role_assignments` | `user_id` | `uuid` | No | FK -> `users.id` |
+| `membership_applications` | `id` | `uuid` | No | PK |
+| `membership_applications` | `applied_at` | `timestamp(6) with time zone` | No |  |
+| `membership_applications` | `reviewed_at` | `timestamp(6) with time zone` | Yes |  |
+| `membership_applications` | `status` | `varchar(20)` | No |  |
+| `membership_applications` | `applicant_id` | `uuid` | No | FK -> `users.id` |
+| `membership_applications` | `reviewed_by_id` | `uuid` | Yes | FK -> `users.id` |
+| `membership_applications` | `society_id` | `uuid` | No | FK -> `societies.id` |
+| `credential_verification_results` | `id` | `uuid` | No | PK |
+| `credential_verification_results` | `verification_purpose` | `varchar(30)` | No |  |
+| `credential_verification_results` | `verification_status` | `varchar(20)` | No |  |
+| `credential_verification_results` | `verified_at` | `timestamp(6) with time zone` | No |  |
+| `credential_verification_results` | `application_id` | `uuid` | Yes | FK -> `membership_applications.id` |
+| `credential_verification_results` | `user_id` | `uuid` | No | FK -> `users.id` |
+| `events` | `id` | `uuid` | No | PK |
+| `events` | `description` | `varchar(2000)` | No |  |
+| `events` | `ends_at` | `timestamp(6) with time zone` | No |  |
+| `events` | `location` | `varchar(200)` | No |  |
+| `events` | `slug` | `varchar(100)` | No | UNIQUE |
+| `events` | `starts_at` | `timestamp(6) with time zone` | No |  |
+| `events` | `status` | `varchar(20)` | No |  |
+| `events` | `title` | `varchar(150)` | No |  |
+| `events` | `society_id` | `uuid` | No | FK -> `societies.id` |
+| `event_registrations` | `id` | `uuid` | No | PK |
+| `event_registrations` | `registered_at` | `timestamp(6) with time zone` | No |  |
+| `event_registrations` | `status` | `varchar(20)` | No |  |
+| `event_registrations` | `event_id` | `uuid` | No | FK -> `events.id` |
+| `event_registrations` | `user_id` | `uuid` | No | FK -> `users.id` |
+| `attendance_records` | `id` | `uuid` | No | PK |
+| `attendance_records` | `checked_in_at` | `timestamp(6) with time zone` | No |  |
+| `attendance_records` | `event_id` | `uuid` | No | FK -> `events.id` |
+| `attendance_records` | `user_id` | `uuid` | No | FK -> `users.id` |
+| `attendance_records` | `verification_result_id` | `uuid` | Yes | FK -> `credential_verification_results.id` |
+| `votes` | `id` | `uuid` | No | PK |
+| `votes` | `closes_at` | `timestamp(6) with time zone` | No |  |
+| `votes` | `description` | `varchar(2000)` | No |  |
+| `votes` | `opens_at` | `timestamp(6) with time zone` | No |  |
+| `votes` | `slug` | `varchar(100)` | No | UNIQUE |
+| `votes` | `status` | `varchar(20)` | No |  |
+| `votes` | `title` | `varchar(150)` | No |  |
+| `votes` | `society_id` | `uuid` | No | FK -> `societies.id` |
+| `vote_options` | `id` | `uuid` | No | PK |
+| `vote_options` | `label` | `varchar(150)` | No |  |
+| `vote_options` | `position` | `integer` | No |  |
+| `vote_options` | `vote_id` | `uuid` | No | FK -> `votes.id` |
+| `vote_ballots` | `id` | `uuid` | No | PK |
+| `vote_ballots` | `cast_at` | `timestamp(6) with time zone` | No |  |
+| `vote_ballots` | `option_id` | `uuid` | No | Composite FK (`option_id`, `vote_id`) -> `vote_options(id, vote_id)` |
+| `vote_ballots` | `vote_id` | `uuid` | No | FK -> `votes.id`; composite FK -> `vote_options.vote_id` |
+| `vote_ballots` | `user_id` | `uuid` | No | FK -> `users.id` |
+| `vote_ballots` | `verification_result_id` | `uuid` | Yes | FK -> `credential_verification_results.id` |
 
-| Key | Example | Purpose |
+## Constraints and indexes
+
+| Table | Constraint / index | Definition |
 | --- | --- | --- |
-| `POSTGRES_DB` | `unswsoc` | Database name |
-| `POSTGRES_USER` | `postgres` | Database user |
-| `POSTGRES_PASSWORD` | `unswsoc_local_dev` | Local Docker database password |
-| `POSTGRES_PORT` | `5433` | PostgreSQL port published on your PC |
-| `BACKEND_PORT` | `8080` | Backend port published on your PC |
-| `FRONTEND_PORT` | `5173` | Future frontend port published on your PC |
-| `DB_HOST` | `localhost` | Database host for host-side Gradle commands |
-| `DB_PORT` | `5433` | Database port for host-side Gradle commands |
+| `users` | `uk_user_email` | UNIQUE (`email`) |
+| `users` | CHECK | `status IN ('ACTIVE', 'SUSPENDED')` |
+| `societies` | `uk_society_slug` | UNIQUE (`slug`) |
+| `societies` | CHECK | `status IN ('PENDING', 'APPROVED', 'SUSPENDED')` |
+| `memberships` | `uk_membership_user_society` | UNIQUE (`user_id`, `society_id`) |
+| `memberships` | CHECK | `status IN ('ACTIVE', 'EXPIRED', 'REVOKED')` |
+| `memberships` | CHECK | `expires_at IS NULL OR expires_at > joined_at` |
+| `roles` | CHECK | `name IN ('STUDENT', 'EXECUTIVE', 'ADMIN')` |
+| `role_assignments` | `uk_role_assignment_scope` | UNIQUE INDEX (`user_id`, `role_name`, (`society_id`)) NULLS NOT DISTINCT |
+| `role_assignments` | CHECK | `(role_name = 'EXECUTIVE' AND society_id IS NOT NULL) OR (role_name IN ('STUDENT', 'ADMIN') AND society_id IS NULL)` |
+| `membership_applications` | `uk_application_applicant_society` | UNIQUE (`applicant_id`, `society_id`) |
+| `membership_applications` | CHECK | `status IN ('PENDING', 'APPROVED', 'REJECTED')` |
+| `membership_applications` | CHECK | `(status = 'PENDING' AND reviewed_at IS NULL AND reviewed_by_id IS NULL) OR (status IN ('APPROVED', 'REJECTED') AND reviewed_at IS NOT NULL AND reviewed_by_id IS NOT NULL AND reviewed_at >= applied_at)` |
+| `credential_verification_results` | CHECK | `verification_purpose IN ('STUDENT_ELIGIBILITY', 'MEMBERSHIP_ELIGIBILITY', 'EVENT_CHECK_IN', 'VOTING_ELIGIBILITY')` |
+| `credential_verification_results` | CHECK | `verification_status IN ('VALID', 'INVALID', 'EXPIRED', 'REVOKED', 'ERROR')` |
+| `events` | `uk_event_slug` | UNIQUE (`slug`) |
+| `events` | CHECK | `status IN ('DRAFT', 'PUBLISHED', 'COMPLETED', 'CANCELLED')` |
+| `events` | CHECK | `ends_at > starts_at` |
+| `event_registrations` | `uk_event_registration_event_user` | UNIQUE (`event_id`, `user_id`) |
+| `event_registrations` | CHECK | `status IN ('REGISTERED', 'CANCELLED')` |
+| `attendance_records` | `uk_attendance_event_user` | UNIQUE (`event_id`, `user_id`) |
+| `votes` | `uk_vote_slug` | UNIQUE (`slug`) |
+| `votes` | CHECK | `status IN ('DRAFT', 'OPEN', 'CLOSED', 'CANCELLED')` |
+| `votes` | CHECK | `closes_at > opens_at` |
+| `vote_options` | `uk_vote_option_position` | UNIQUE (`vote_id`, `position`) |
+| `vote_options` | `uk_vote_option_id_vote` | UNIQUE (`id`, `vote_id`) |
+| `vote_options` | CHECK | `position >= 1` |
+| `vote_ballots` | `uk_vote_ballot_vote_user` | UNIQUE (`vote_id`, `user_id`) |
+| `vote_ballots` | `fk_vote_ballot_option` | FOREIGN KEY (`option_id`, `vote_id`) REFERENCES `vote_options(id, vote_id)` |
 
-Compose reads the root `.env` and passes database settings to its services. It overrides `DB_HOST` and `DB_PORT` with `db` and `5432` for the backend container. Changing `POSTGRES_PORT` does not change the database's internal port. If using host-side Gradle against Docker, set `DB_PORT` to the same value as `POSTGRES_PORT`.
+## Frontend
 
-Spring also imports `.env` when launched from the project root or `backend/`, without an extra dotenv library. Use plain `KEY=value` entries without quotes, inline comments, backslashes, or dollar-sign interpolation so Java properties and Compose read the same values. For other password formats, supply Spring environment variables directly.
-
-`.env`, `.env.*` secrets, and personal `application-local.yaml` / `.yml` files are ignored by Git; `.env.example` is intentionally tracked. Backend Docker builds also exclude personal settings. Never force-add secret files. Changing database credentials in `.env` does not update an existing PostgreSQL volume; recreate the disposable database or change its user credentials explicitly.
-
-## Personal backend with an installed PostgreSQL server
-
-For the workstation-specific setup, `backend/application-local.yaml` contains the requested connection to the installed PostgreSQL 18 server at `localhost:5432/unswsoc`. It is a private, untracked file, outside `src/` so Gradle does not package it into the application JAR. Spring imports it automatically when running from the project root or `backend/`, and its datasource settings override `.env` for direct backend runs. It is not included in a fresh clone or the Docker build.
-
-Keep the installed PostgreSQL 18 service running and ensure the `unswsoc` database already exists. Spring connects when it starts; a datasource YAML file does not start an operating-system database service or create the database itself.
-
-On Windows, start the backend directly with:
-
-```powershell
-.\backend\gradlew.bat -p backend bootRun
-```
-
-Or run `BackendApplication` in the IDE with Java 21 and the working directory set to the project root or `backend/`. No profile flag is required. If you want direct Gradle commands to use Docker PostgreSQL instead, temporarily move the private YAML outside the project and use `.env`.
-
-## Stop services and reset the database
-
-Press `Ctrl+C` to stop an attached development session. Remove containers and the network while keeping database data:
-
-```sh
-docker compose --profile frontend down
-```
-
-PostgreSQL 18 stores data in the named `postgres_data` volume mounted at `/var/lib/postgresql`. This is the correct mount location for PostgreSQL 18's version-specific data directory. See the [official PostgreSQL Docker guide](https://docs.docker.com/guides/postgresql/immediate-setup-and-data-persistence/).
-
-To reset all disposable development data, including the database and dependency caches:
-
-```sh
-docker compose --profile frontend down --volumes
-```
-
-This deletes the Docker database permanently. Run the start command again to create a clean database. It does not affect your separately installed PostgreSQL server.
-
-## Lint, tests, and build
-
-Using Docker, from the project root after `.env` exists:
-
-```sh
-docker compose run --rm backend ./gradlew --no-daemon check build
-```
-
-This starts the PostgreSQL dependency, runs Checkstyle on main and test Java sources, executes tests, and builds the backend JAR. The integration test starts the Spring application context, verifies PostgreSQL major version 18, and executes `SELECT 1` through the configured datasource. The command returns a nonzero status if any check fails.
-
-Using a local Java 21 JDK and a running database:
-
-```powershell
-.\backend\gradlew.bat -p backend --no-daemon check build
-```
-
-```sh
-sh backend/gradlew -p backend --no-daemon check build
-```
-
-The private YAML takes precedence if present; otherwise these commands use `.env`. Run only lint with `checkstyleMain checkstyleTest`, or only tests with `test`. Reports are in `backend/build/reports/`, test XML in `backend/build/test-results/test/`, and JARs in `backend/build/libs/`.
-
-## Future frontend connection
-
-No frontend application is generated by this configuration. To connect one later, add an npm application under `frontend/` with a committed `package.json` and `package-lock.json`.
+The frontend lives in frontend/ and meets the requirements below. See frontend/README.md for how to run it and how API calls reach the backend.
 
 - Provide `dev`, `lint`, `test`, and `build` scripts.
-- The `dev` script must accept `--host 0.0.0.0 --port 5173`, as the optional Compose service passes those arguments.
+- The `dev` script must accept `--hostname 0.0.0.0 --port 5173`, as the optional Compose service passes those arguments.
 - The `test` script must run once and exit with a failure status when a test fails under `CI=true`; configure the test runner's watch settings accordingly.
-- Configure the development server to proxy API requests to `API_PROXY_TARGET` (`http://backend:8080` inside Compose). Browser code should use relative API URLs; it cannot resolve Docker service names. Adjust proxy routes to match the future API.
-- The development server must allow requests to the backend through that proxy. Authentication and application routes still need implementation.
+- Configure the development server to proxy API requests to `API_PROXY_TARGET` (`http://backend:8080` inside Compose). Browser code should use relative API URLs; it cannot resolve Docker service names.
 
-The root start scripts then launch all three services with the same command. The frontend dependencies stay in a Docker volume, and source files are mounted from `frontend/`.
-
-Future frontend checks can run locally with:
+Frontend checks can run locally with:
 
 ```sh
 cd frontend
@@ -186,20 +382,8 @@ npm test
 npm run build
 ```
 
-## GitLab CI and merge protection
+## GitLab CI
 
-`.gitlab-ci.yml` creates pipelines for merge request creation and source-branch updates, and for pushes to the default branch. The backend job uses Java 21 and a fresh PostgreSQL 18 service named `db`, then runs `check build`. Its database credentials are disposable CI-only values; your `.env` and personal database settings are not uploaded.
+Existing merge request, default-branch, and dev-branch pipelines run backend checks against a fresh CI database. To block failed pipelines from merging, a Maintainer must enable **Settings > Merge requests > Merge checks > Pipelines must succeed** and leave skipped pipelines excluded from success. A compatible Linux container runner is required.
 
-The frontend job runs only when `frontend/package.json` exists. It runs `npm ci`, lint, tests with `CI=true`, and build. Missing lockfiles or required npm scripts fail the job. Neither job allows failures. Backend test results and reports are uploaded even when checks fail.
-
-A Maintainer or Owner must configure the GitLab project:
-
-1. Enable a compatible Linux Docker or Kubernetes runner under **Settings > CI/CD > Runners**. It must support service containers and image/dependency downloads. A shell runner does not provide the configured container environment.
-2. Open **Settings > Merge requests > Merge checks** and enable **Pipelines must succeed**.
-3. Leave **Skipped pipelines are considered successful** disabled, if this option is available.
-4. Protect the default branch under **Settings > Repository > Branch rules / Protected branches**, and disable direct pushes for ordinary contributors so changes go through merge requests.
-5. Create a merge request and confirm its pipeline runs. A failing lint or test job must leave merging blocked.
-
-Project settings are required for merge blocking; a YAML file alone cannot enable that policy. Menu labels can vary by the GitLab version installed at UNSW. See [merge request pipelines](https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/) and [requiring a successful pipeline](https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge).
-
-The pipeline validates changes only. Deployment is not configured because no deployment target has been provided.
+The frontend job runs only when `frontend/package.json` exists. It runs `npm ci`, lint, tests with `CI=true`, and build.
