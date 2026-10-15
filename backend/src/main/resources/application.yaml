@@ -15,56 +15,9 @@ spring:
     password: ${POSTGRES_PASSWORD}
 
   jpa:
-    open-in-view: false
     hibernate:
       ddl-auto: update
     show-sql: true
 
 server:
   port: ${SERVER_PORT:${BACKEND_PORT:8080}}
-  servlet:
-    session:
-      # Idle sessions expire; each request resets the clock.
-      timeout: ${SESSION_TIMEOUT:30m}
-      cookie:
-        http-only: true
-        # Secure cookies are only sent over HTTPS. Set SESSION_COOKIE_SECURE=false for plain
-        # http://localhost in a browser that does not treat localhost as secure (e.g. Safari).
-        secure: ${SESSION_COOKIE_SECURE:true}
-        same-site: lax
-
-app:
-  seed:
-    enabled: ${APP_SEED_ENABLED:false}
-
-logging:
-  pattern:
-    level: "%5p [%X{requestId:-}]"
-
-unswsoc:
-  vc:
-    # EDU_VC client: "simulated" (test mode, default) or "credworks" (real CredWorks runtime)
-    mode: ${VC_MODE:simulated}
-    credworks:
-      management-url: ${VC_MANAGEMENT_URL:}
-      management-token: ${VC_MANAGEMENT_TOKEN:}
-
----
-spring:
-  config:
-    activate:
-      on-profile: "prod | production"
-  jpa:
-    hibernate:
-      ddl-auto: validate
-    show-sql: false
-
-app:
-  seed:
-    enabled: false
-
-springdoc:
-  api-docs:
-    enabled: false
-  swagger-ui:
-    enabled: false
