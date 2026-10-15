@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { AlertBanner } from "@/components/shared/AlertBanner";
-import { Button } from "@/components/shared/Button";
+import { SessionExpiredDialog } from "@/components/auth/SessionExpiredDialog";
+import { AccessDenied } from "@/components/layout/AccessDenied";
 import { Footer } from "@/components/shared/Footer";
 import { Header } from "@/components/shared/Header";
+import { ProfileMenu } from "@/components/shared/ProfileMenu";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { headerRoleFor, roleLabelFor, useAuth } from "@/lib/auth";
+import { idleMinutes } from "@/lib/session";
 import type { RoleName } from "@/lib/types";
 
 type AppShellProps = {
@@ -20,9 +22,11 @@ type AppShellProps = {
 export function AppShell({ children, allow }: AppShellProps) {
   const { me, loading, signOut } = useAuth();
   const router = useRouter();
+  // Set while signing out, so the redirect below to /signed-out is not overridden by the one to the landing page
+  const signingOut = useRef(false);
 
   useEffect(() => {
-    if (!loading && me === null) {
+    if (!loading && me === null && !signingOut.current) {
       router.replace("/");
     }
   }, [loading, me, router]);
@@ -39,21 +43,36 @@ export function AppShell({ children, allow }: AppShellProps) {
     allow === undefined || me.roles.some((role) => allow.includes(role));
 
   async function handleSignOut() {
-    await signOut();
-    router.replace("/");
+    signingOut.current = true;
+    try {
+      await signOut();
+      router.replace("/signed-out");
+    } catch {
+      signingOut.current = false;
+    }
   }
+
+  const roleLabel = roleLabelFor(me.roles);
+  const sessionMinutes = idleMinutes(me.sessionTimeoutSeconds);
 
   return (
     <div className="flex min-h-screen flex-col">
       <Header
         role={headerRoleFor(me.roles)}
+        user={
+          me.displayName === undefined
+            ? undefined
+            : { name: me.displayName, roleLabel }
+        }
         menu={
-          <div className="flex items-center gap-3">
-            <span className="text-subheadline">{roleLabelFor(me.roles)}</span>
-            <Button variant="outline" onClick={handleSignOut}>
-              Sign out
-            </Button>
-          </div>
+          <ProfileMenu
+            name={me.displayName ?? roleLabel}
+            badge={
+              me.roles.includes("STUDENT") ? "Verified student" : roleLabel
+            }
+            sessionMinutes={sessionMinutes}
+            onSignOut={handleSignOut}
+          />
         }
       />
       <div className="flex flex-1 flex-col">
@@ -61,16 +80,12 @@ export function AppShell({ children, allow }: AppShellProps) {
           children
         ) : (
           <main className="mx-auto w-full max-w-5xl px-8 py-8">
-            <AlertBanner
-              variant="error"
-              title="You don't have access to this page"
-            >
-              Ask an admin if you think this is a mistake.
-            </AlertBanner>
+            <AccessDenied />
           </main>
         )}
       </div>
       <Footer />
+      <SessionExpiredDialog />
     </div>
   );
 }
