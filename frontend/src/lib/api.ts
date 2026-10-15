@@ -13,6 +13,14 @@ export class ApiError extends Error {
 /** Sent on window when a signed-in page's request finds that its session has expired. */
 export const SESSION_EXPIRED_EVENT = "session-expired";
 
+// When this page last got an answer from the backend. The backend restarts a session's idle clock on
+// every request, so this is what a client-side expiry check measures from.
+let lastBackendContact = Date.now();
+
+export function lastApiContact() {
+  return lastBackendContact;
+}
+
 async function errorCode(response: Response) {
   const body: unknown = await response.json().catch(() => undefined);
   return typeof body === "object" &&
@@ -50,6 +58,7 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
     headers,
     credentials: "same-origin",
   });
+  lastBackendContact = Date.now();
   if (!response.ok) {
     const code = await errorCode(response);
     // Not for /auth/*: the sign-in page and the "who am I" check also see a stale cookie once signed out
