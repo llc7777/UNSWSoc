@@ -1,0 +1,386 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { AlertBanner } from "@/components/shared/AlertBanner";
+import { Button } from "@/components/shared/Button";
+import { Dialog, DialogClose } from "@/components/shared/Dialog";
+import { PageHeading } from "@/components/shared/PageHeading";
+import { PageTab } from "@/components/shared/PageTab";
+import { StatusBadge } from "@/components/shared/StatusBadge";
+import { StatusIcon } from "@/components/shared/StatusIcons";
+import { Table } from "@/components/shared/Table";
+import { Toast, type ToastVariant } from "@/components/shared/Toast";
+import { ApiError, apiFetch } from "@/lib/api";
+import type {
+  ExecutiveSocietyResponse,
+  MemberResponse,
+  PendingApplicationResponse,
+} from "@/lib/types";
+import { StatusPanel } from "./StatusPanel";
+
+type Decision = "approve" | "reject";
+type Tab = "applications" | "members";
+
+type Load =
+  | { state: "loading" }
+  | { state: "error"; status: number }
+  | {
+      state: "ready";
+      societyName: string;
+      applications: PendingApplicationResponse[];
+      members: MemberResponse[];
+    };
+
+type Notice = { variant: ToastVariant; message: string };
+
+// "2 Oct 2026", as on the storyboards
+const dateFormat = new Intl.DateTimeFormat("en-AU", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "Australia/Sydney",
+});
+const formatDate = (value: string | Date) => dateFormat.format(new Date(value));
+
+// Memberships run to 31 December of the year they start in (MembershipReviewService.endOfYear)
+const yearFormat = new Intl.DateTimeFormat("en-AU", {
+  year: "numeric",
+  timeZone: "Australia/Sydney",
+});
+
+const json = <T,>(path: string) =>
+  apiFetch(path).then((r) => r.json() as Promise<T>);
+
+/**
+ * Storyboard 5: a society's executives approve or reject its pending membership applications,
+ * seeing only each applicant's display name and application date, and see who its members are.
+ */
+export function ApplicationsReview({ societyId }: { societyId: string }) {
+  const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [tab, setTab] = useState<Tab>("applications");
+  const [rejected, setRejected] = useState<PendingApplicationResponse[]>([]);
+  const [notice, setNotice] = useState<Notice>();
+  const [problem, setProblem] = useState<string>();
+  const [deciding, setDeciding] = useState<string>();
+  const [expiry] = useState(() => `31 Dec ${yearFormat.format(new Date())}`);
+  const dismissNotice = useCallback(() => setNotice(undefined), []);
+  const base = `/societies/${encodeURIComponent(societyId)}`;
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      json<PendingApplicationResponse[]>(`${base}/applications`),
+      json<MemberResponse[]>(`${base}/members`),
+      json<ExecutiveSocietyResponse[]>("/executive/societies"),
+    ])
+      .then(([applications, members, societies]) => {
+        if (cancelled) return;
+        const society = societies.find((s) => s.societyId === societyId);
+        setLoad({
+          state: "ready",
+          societyName: society?.name ?? "Your society",
+          applications,
+          members,
+        });
+      })
+      .catch((error: unknown) => {
+        if (!cancelled)
+          setLoad({
+            state: "error",
+            status: error instanceof ApiError ? error.status : 0,
+          });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [base, societyId]);
+
+  // Takes a decided application out of the pending table
+  const remove = (applicationId: string) =>
+    setLoad((current) =>
+      current.state === "ready"
+        ? {
+            ...current,
+            applications: current.applications.filter(
+              (a) => a.applicationId !== applicationId,
+            ),
+          }
+        : current,
+    );
+
+  async function decide(
+    application: PendingApplicationResponse,
+    decision: Decision,
+  ) {
+    setDeciding(application.applicationId);
+    setProblem(undefined);
+    try {
+      const response = await apiFetch(
+        `${base}/applications/${application.applicationId}/${decision}`,
+        {
+          method: "POST",
+        },
+      );
+      remove(application.applicationId);
+      if (decision === "approve") {
+        const { expiresAt } = (await response.json()) as { expiresAt: string };
+        const members = await json<MemberResponse[]>(`${base}/members`);
+        setLoad((current) =>
+          current.state === "ready" ? { ...current, members } : current,
+        );
+        setTab("members");
+        setNotice({
+          variant: "success",
+          message: `${application.displayName} approved · membership Active until ${formatDate(expiresAt)}`,
+        });
+      } else {
+        setRejected((list) => [application, ...list]);
+        setNotice({
+          variant: "error",
+          message: `${application.displayName} rejected · status Rejected`,
+        });
+      }
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        (error.status === 404 || error.status === 409)
+      ) {
+        // Another executive got to it first
+        remove(application.applicationId);
+        setProblem(
+          `${application.displayName}'s application was already decided by another executive.`,
+        );
+      } else {
+        setProblem(`Unable to ${decision} this application. Try again.`);
+      }
+    } finally {
+      setDeciding(undefined);
+    }
+  }
+
+  if (load.state === "loading") {
+    return (
+      <div className="flex justify-center py-16">
+        <StatusIcon variant="loading" className="size-14" />
+        <span className="sr-only">Loading your society</span>
+      </div>
+    );
+  }
+
+  if (load.state === "error") {
+    if (load.status === 403) {
+      return (
+        <StatusPanel
+          icon="error"
+          title="Access denied (403)"
+          action={<Button href="/my-society">Back to my society</Button>}
+        >
+          You are not an executive of this society. Nothing was changed.
+        </StatusPanel>
+      );
+    }
+    if (load.status === 401) {
+      return (
+        <StatusPanel
+          icon="warning"
+          title="Sign in required"
+          action={<Button href="/">Sign in</Button>}
+        >
+          Sign in with your student credential to manage your society.
+        </StatusPanel>
+      );
+    }
+    return (
+      <StatusPanel icon="error" title="Unable to load your society">
+        Refresh the page to try again.
+      </StatusPanel>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-10">
+      {notice !== undefined && (
+        <Toast variant={notice.variant} onDismiss={dismissNotice}>
+          {notice.message}
+        </Toast>
+      )}
+      <PageHeading title={load.societyName} subtitle="Manage your society" />
+      <div className="flex flex-col gap-8">
+        <div className="flex max-w-5xl items-end border-b border-border-grey">
+          <PageTab
+            selected={tab === "applications"}
+            count={load.applications.length}
+            onClick={() => setTab("applications")}
+          >
+            Applications
+          </PageTab>
+          <PageTab
+            selected={tab === "members"}
+            count={load.members.length}
+            onClick={() => setTab("members")}
+          >
+            Members
+          </PageTab>
+        </div>
+        {problem !== undefined && (
+          <AlertBanner
+            variant="warning"
+            title={problem}
+            className="max-w-5xl"
+          />
+        )}
+        {tab === "applications" ? (
+          <>
+            {load.applications.length === 0 ? (
+              <StatusPanel icon="info" title="No pending applications">
+                New applications to join your society will show up here.
+              </StatusPanel>
+            ) : (
+              <Table
+                className="max-w-5xl"
+                columns={[
+                  { header: "Applicant", className: "w-1/3" },
+                  { header: "Applied", className: "w-1/5" },
+                  { header: "Actions" },
+                ]}
+                rows={load.applications.map((application) => ({
+                  id: application.applicationId,
+                  cells: [
+                    application.displayName,
+                    <span key="applied" className="whitespace-nowrap">
+                      {formatDate(application.appliedAt)}
+                    </span>,
+                    <div key="actions" className="flex gap-3">
+                      <DecisionDialog
+                        application={application}
+                        decision="approve"
+                        expiry={expiry}
+                        disabled={deciding !== undefined}
+                        onConfirm={decide}
+                      />
+                      <DecisionDialog
+                        application={application}
+                        decision="reject"
+                        expiry={expiry}
+                        disabled={deciding !== undefined}
+                        onConfirm={decide}
+                      />
+                    </div>,
+                  ],
+                }))}
+              />
+            )}
+            {rejected.length > 0 && (
+              <ul
+                className="flex flex-col gap-3"
+                aria-label="Rejected just now"
+              >
+                {rejected.map((application) => (
+                  <li
+                    key={application.applicationId}
+                    className="flex items-center gap-4"
+                  >
+                    <span className="flex w-96 justify-between rounded-md border border-border-grey px-6 py-4 text-body">
+                      <span>{application.displayName}</span>
+                      <span>{formatDate(application.appliedAt)}</span>
+                    </span>
+                    <StatusBadge variant="rejected" />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : load.members.length === 0 ? (
+          <StatusPanel icon="info" title="No members yet">
+            Students you approve show up here.
+          </StatusPanel>
+        ) : (
+          <Table
+            className="max-w-5xl"
+            columns={[
+              { header: "Member", className: "w-1/3" },
+              { header: "Joined", className: "w-1/5" },
+              { header: "Membership" },
+            ]}
+            rows={load.members.map((member) => ({
+              id: member.membershipId,
+              cells: [
+                member.displayName,
+                <span key="joined" className="whitespace-nowrap">
+                  {formatDate(member.joinedAt)}
+                </span>,
+                <MembershipBadge key="membership" member={member} />,
+              ],
+            }))}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MembershipBadge({ member }: { member: MemberResponse }) {
+  if (member.status === "EXPIRED") return <StatusBadge variant="expired" />;
+  if (member.status === "REVOKED") return <StatusBadge variant="revoked" />;
+  return (
+    <StatusBadge variant="active">
+      {member.expiresAt === null
+        ? "Active"
+        : `Active until ${formatDate(member.expiresAt)}`}
+    </StatusBadge>
+  );
+}
+
+function DecisionDialog({
+  application,
+  decision,
+  expiry,
+  disabled,
+  onConfirm,
+}: {
+  application: PendingApplicationResponse;
+  decision: Decision;
+  expiry: string;
+  disabled: boolean;
+  onConfirm: (
+    application: PendingApplicationResponse,
+    decision: Decision,
+  ) => void;
+}) {
+  const approve = decision === "approve";
+  const label = approve ? "Approve" : "Reject";
+  return (
+    <Dialog
+      trigger={
+        <Button
+          variant={approve ? "primary" : "destructive"}
+          disabled={disabled}
+          aria-label={`${label} ${application.displayName}`}
+        >
+          {label}
+        </Button>
+      }
+      title={`${label} ${application.displayName}?`}
+      description={
+        approve
+          ? `Their membership becomes Active with an expiry of ${expiry}.`
+          : "Their application is set to Rejected. They'll see this on their dashboard."
+      }
+      actions={
+        <>
+          <DialogClose asChild>
+            <Button variant="outline">Cancel</Button>
+          </DialogClose>
+          <DialogClose asChild>
+            <Button
+              variant={approve ? "primary" : "destructive"}
+              onClick={() => onConfirm(application, decision)}
+            >
+              {label}
+            </Button>
+          </DialogClose>
+        </>
+      }
+    />
+  );
+}

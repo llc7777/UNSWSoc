@@ -1,0 +1,75 @@
+// Browser calls to the backend go through the /api proxy in next.config.ts
+
+export class ApiError extends Error {
+  // code is the backend's ApiError.code (for example SESSION_EXPIRED) when the response had one
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(`Request failed with status ${status}`);
+  }
+}
+
+/** Sent on window when a signed-in page's request finds that its session has expired. */
+export const SESSION_EXPIRED_EVENT = "session-expired";
+
+// When this page last got an answer from the backend. The backend restarts a session's idle clock on
+// every request, so this is what a client-side expiry check measures from.
+let lastBackendContact = Date.now();
+
+export function lastApiContact() {
+  return lastBackendContact;
+}
+
+async function errorCode(response: Response) {
+  const body: unknown = await response.json().catch(() => undefined);
+  return typeof body === "object" &&
+    body !== null &&
+    "code" in body &&
+    typeof body.code === "string"
+    ? body.code
+    : undefined;
+}
+
+// Spring Security puts the CSRF token in this cookie and expects it back in the header
+function csrfToken() {
+  const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
+  return match ? decodeURIComponent(match[1]) : undefined;
+}
+
+/**
+ * fetch for backend calls: prefixes /api, sends the session cookie, adds the CSRF header to
+ * anything that changes data, and throws ApiError for a non-2xx response.
+ *
+ * @example
+ * const societies = await (await apiFetch("/societies")).json();
+ * await apiFetch(`/societies/${id}/applications/${appId}/approve`, { method: "POST" });
+ */
+export async function apiFetch(path: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  headers.set("Accept", "application/json");
+  const method = (init.method ?? "GET").toUpperCase();
+  const token = method === "GET" ? undefined : csrfToken();
+  if (token !== undefined) {
+    headers.set("X-XSRF-TOKEN", token);
+  }
+  const response = await fetch(`/api${path}`, {
+    ...init,
+    headers,
+    credentials: "same-origin",
+  });
+  lastBackendContact = Date.now();
+  if (!response.ok) {
+    const code = await errorCode(response);
+    // Not for /auth/*: the sign-in page and the "who am I" check also see a stale cookie once signed out
+    if (
+      response.status === 401 &&
+      code === "SESSION_EXPIRED" &&
+      !path.startsWith("/auth/")
+    ) {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    }
+    throw new ApiError(response.status, code);
+  }
+  return response;
+}
