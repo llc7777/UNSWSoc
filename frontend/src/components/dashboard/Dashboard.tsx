@@ -10,6 +10,7 @@ import { Table } from "@/components/shared/Table";
 import { TextTile } from "@/components/shared/TextTile";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { idleMinutes, minutesLabel } from "@/lib/session";
 import type { ApplicationResponse, ApplicationStatus } from "@/lib/types";
 
 type Load =
@@ -48,6 +49,9 @@ export function Dashboard() {
     return null;
   }
 
+  // The real limit from the backend. A backend that does not send it used the 30 minute default.
+  const sessionMinutes = idleMinutes(me.sessionTimeoutSeconds) ?? 30;
+
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -71,7 +75,8 @@ export function Dashboard() {
             </Button>
           </div>
           <TextTile>
-            Session: you will be signed out after 30 minutes of inactivity.
+            Session: you will be signed out after {minutesLabel(sessionMinutes)} of
+            inactivity.
           </TextTile>
         </div>
       </div>

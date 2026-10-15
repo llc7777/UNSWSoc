@@ -9,6 +9,7 @@ import { Header } from "@/components/shared/Header";
 import { ProfileMenu } from "@/components/shared/ProfileMenu";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { headerRoleFor, roleLabelFor, useAuth } from "@/lib/auth";
+import { idleMinutes } from "@/lib/session";
 import type { RoleName } from "@/lib/types";
 
 type AppShellProps = {
@@ -52,9 +53,7 @@ export function AppShell({ children, allow }: AppShellProps) {
   }
 
   const roleLabel = roleLabelFor(me.roles);
-  const sessionMinutes = me.sessionTimeoutSeconds
-    ? Math.round(me.sessionTimeoutSeconds / 60)
-    : undefined;
+  const sessionMinutes = idleMinutes(me.sessionTimeoutSeconds);
 
   return (
     <div className="flex min-h-screen flex-col">

@@ -11,15 +11,12 @@ import {
   lastApiContact,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { idleMinutes, minutesLabel } from "@/lib/session";
 
 // Looks a little after the limit, so the server has certainly expired the session by then
 const CHECK_MARGIN_MS = 2000;
 // After a failed check (network blip), look again soon
 const RETRY_MS = 15_000;
-
-function sessionLength(minutes: number) {
-  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
-}
 
 /**
  * Storyboard 6, inactivity timeout. Shows "Session expired" and sends the student back to the landing
@@ -46,7 +43,7 @@ export function SessionExpiredDialog() {
   useEffect(() => {
     if (!signedIn) return;
     function onExpired() {
-      setMinutes(timeout ? Math.round(timeout / 60) : undefined);
+      setMinutes(idleMinutes(timeout));
       setOpen(true);
     }
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
@@ -82,7 +79,7 @@ export function SessionExpiredDialog() {
         if (cancelled) return;
         if (error instanceof ApiError && error.status === 401) {
           if (error.code === "SESSION_EXPIRED") {
-            setMinutes(Math.round(seconds / 60));
+            setMinutes(idleMinutes(seconds));
             setOpen(true);
           } else {
             // Signed out somewhere else: forget the user, and the shell sends them away
@@ -126,7 +123,7 @@ export function SessionExpiredDialog() {
       description={
         minutes === undefined
           ? "You were signed out after a period of inactivity. Sign in again to continue."
-          : `You were signed out after ${sessionLength(minutes)} of inactivity. Sign in again to continue.`
+          : `You were signed out after ${minutesLabel(minutes)} of inactivity. Sign in again to continue.`
       }
       actions={
         <>
