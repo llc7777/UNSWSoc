@@ -46,12 +46,16 @@ function backend({
   members = [CHRIS] as unknown[],
   decision,
   membersAfter,
+  memberRefreshFailures = 0,
+  memberRefreshStatus = 503,
   listStatus = 200,
 }: {
   applications?: unknown;
   members?: unknown[];
   decision?: Response;
   membersAfter?: unknown[];
+  memberRefreshFailures?: number;
+  memberRefreshStatus?: number;
   listStatus?: number;
 }) {
   let decided = false;
@@ -59,8 +63,11 @@ function backend({
     const url = String(input);
     if (url === "/api/executive/societies") return json(MINE);
     if (url === `${BASE}/applications`) return json(applications, listStatus);
-    if (url === `${BASE}/members`)
+    if (url === `${BASE}/members`) {
+      if (decided && memberRefreshFailures-- > 0)
+        return json({}, memberRefreshStatus);
       return json(decided && membersAfter ? membersAfter : members);
+    }
     if (init?.method === "POST") {
       decided = true;
       return decision ?? new Response(null, { status: 500 });
@@ -170,6 +177,66 @@ test("rejecting keeps the row below the table with a Rejected badge", async () =
   expect(within(list).getByText("Rejected")).toBeDefined();
   expect(screen.getByRole("button", { name: "Approve Alex N." })).toBeDefined();
 });
+
+test.each([503, 409])(
+  "approval stays successful when member refresh returns %s, and retry only refreshes",
+  async (memberRefreshStatus) => {
+    backend({
+      members: [],
+      decision: json({ expiresAt: "2026-12-31T12:59:59Z" }),
+      membersAfter: [{ ...CHRIS, displayName: ALEX.displayName }],
+      memberRefreshFailures: 1,
+      memberRefreshStatus,
+    });
+    render(<ApplicationsReview societyId={SOCIETY} />);
+
+    await confirm("Approve", ALEX.displayName);
+
+    expect(
+      await screen.findByText(
+        "Approval saved. The member list could not be refreshed.",
+      ),
+    ).toBeDefined();
+    expect(
+      screen.getByText(
+        "Alex N. approved · membership Active until 31 Dec 2026",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText(/Unable to approve/)).toBeNull();
+    expect(screen.queryByText(/already decided/)).toBeNull();
+    expect(screen.queryByText("No members yet")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh members" }));
+
+    expect(await screen.findByText(ALEX.displayName)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Refresh members" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Applications/ }));
+    expect(screen.queryByRole("button", { name: "Approve Alex N." })).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve Jamie P." })).toBeDefined();
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
+  },
+);
+
+test.each(["{not json", '{"expiresAt":"invalid"}', "{}"])(
+  "approval stays successful when its response details cannot be used: %s",
+  async (body) => {
+    backend({
+      decision: new Response(body, { status: 200 }),
+      membersAfter: [{ ...CHRIS, displayName: ALEX.displayName }],
+    });
+    render(<ApplicationsReview societyId={SOCIETY} />);
+
+    await confirm("Approve", ALEX.displayName);
+
+    expect(
+      await screen.findByText("Alex N. approved · membership Active"),
+    ).toBeDefined();
+    expect(await screen.findByText(ALEX.displayName)).toBeDefined();
+    expect(screen.queryByText(/Unable to approve/)).toBeNull();
+  },
+);
 
 test("an application another executive already decided is removed with a warning", async () => {
   backend({ applications: [ALEX], decision: json({}, 409) });
