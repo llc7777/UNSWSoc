@@ -48,6 +48,12 @@ unswsoc:
     credworks:
       management-url: ${VC_MANAGEMENT_URL:}
       management-token: ${VC_MANAGEMENT_TOKEN:}
+      trust:
+        institution-id: ${VC_INSTITUTION_ID:}
+        issuer-did: ${VC_ISSUER_DID:}
+        verifier-did: ${VC_VERIFIER_DID:}
+        issuer-key-thumbprint: ${VC_ISSUER_KEY_THUMBPRINT:}
+        verifier-key-thumbprint: ${VC_VERIFIER_KEY_THUMBPRINT:}
 
 ---
 spring:

@@ -10,6 +10,12 @@ class VcPlatformConfigTest {
 
 	private final ApplicationContextRunner runner = new ApplicationContextRunner()
 			.withUserConfiguration(VcPlatformConfig.class);
+	private final ApplicationContextRunner trusted = runner.withPropertyValues(
+			"unswsoc.vc.credworks.trust.institution-id=unsw",
+			"unswsoc.vc.credworks.trust.issuer-did=did:web:issuer.test",
+			"unswsoc.vc.credworks.trust.verifier-did=did:web:verifier.test",
+			"unswsoc.vc.credworks.trust.issuer-key-thumbprint=" + "i".repeat(43),
+			"unswsoc.vc.credworks.trust.verifier-key-thumbprint=" + "v".repeat(43));
 
 	@Test
 	void testModeIsTheDefault() {
@@ -20,7 +26,7 @@ class VcPlatformConfigTest {
 	@Test
 	void simulatedWalletIsOpenOnlyInTestMode() {
 		runner.run(context -> assertThat(context).hasSingleBean(WebSecurityCustomizer.class));
-		runner.withPropertyValues(
+		trusted.withPropertyValues(
 						"unswsoc.vc.mode=credworks",
 						"unswsoc.vc.credworks.management-url=http://127.0.0.1:3081",
 						"unswsoc.vc.credworks.management-token=test-token")
@@ -29,7 +35,7 @@ class VcPlatformConfigTest {
 
 	@Test
 	void credWorksModeUsesTheRealClient() {
-		runner.withPropertyValues(
+		trusted.withPropertyValues(
 						"unswsoc.vc.mode=credworks",
 						"unswsoc.vc.credworks.management-url=http://127.0.0.1:3081",
 						"unswsoc.vc.credworks.management-token=test-token")
@@ -40,6 +46,23 @@ class VcPlatformConfigTest {
 	@Test
 	void credWorksModeRefusesToStartWithoutConnectionSettings() {
 		runner.withPropertyValues("unswsoc.vc.mode=credworks")
+				.run(context -> assertThat(context).hasFailed());
+	}
+
+	@Test
+	void credWorksModeRefusesToStartWithoutTrustSettings() {
+		runner.withPropertyValues("unswsoc.vc.mode=credworks",
+				"unswsoc.vc.credworks.management-url=http://127.0.0.1:3081",
+				"unswsoc.vc.credworks.management-token=test-token")
+				.run(context -> assertThat(context).hasFailed());
+	}
+
+	@Test
+	void invalidKeyPinPreventsStartup() {
+		trusted.withPropertyValues("unswsoc.vc.mode=credworks",
+				"unswsoc.vc.credworks.management-url=http://127.0.0.1:3081",
+				"unswsoc.vc.credworks.management-token=test-token",
+				"unswsoc.vc.credworks.trust.issuer-key-thumbprint=invalid")
 				.run(context -> assertThat(context).hasFailed());
 	}
 }

@@ -19,7 +19,7 @@ import org.springframework.web.client.RestClient;
  * "credworks" (a real CredWorks partner runtime).
  */
 @Configuration
-@EnableConfigurationProperties(CredWorksProperties.class)
+@EnableConfigurationProperties({CredWorksProperties.class, CredWorksTrust.class})
 class VcPlatformConfig {
 
 	private static final Logger log = LoggerFactory.getLogger(VcPlatformConfig.class);
@@ -43,11 +43,12 @@ class VcPlatformConfig {
 
 	@Bean
 	@ConditionalOnProperty(name = "unswsoc.vc.mode", havingValue = "credworks")
-	CredWorksVcPlatformClient credWorksVcPlatformClient(CredWorksProperties properties) {
+	CredWorksVcPlatformClient credWorksVcPlatformClient(CredWorksProperties properties, CredWorksTrust trust) {
 		if (!StringUtils.hasText(properties.managementUrl()) || !StringUtils.hasText(properties.managementToken())) {
 			throw new IllegalStateException(
 					"unswsoc.vc.mode=credworks needs VC_MANAGEMENT_URL and VC_MANAGEMENT_TOKEN to be set");
 		}
+		trust.requireConfigured();
 		HttpClient httpClient = HttpClient.newBuilder().connectTimeout(properties.timeout()).build();
 		JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
 		requestFactory.setReadTimeout(properties.timeout());
@@ -56,6 +57,6 @@ class VcPlatformConfig {
 				.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + properties.managementToken())
 				.requestFactory(requestFactory)
 				.build();
-		return new CredWorksVcPlatformClient(http, Clock.systemUTC());
+		return new CredWorksVcPlatformClient(http, Clock.systemUTC(), trust);
 	}
 }

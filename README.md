@@ -250,6 +250,30 @@ erDiagram
     credential_verification_results o|..o{ vote_ballots : verification_result_id
 ```
 
+## Real CredWorks sign-in
+
+Set `VC_MODE=credworks`, `VC_MANAGEMENT_URL` and `VC_MANAGEMENT_TOKEN` only after
+registering the runtime. Also set `VC_INSTITUTION_ID`, `VC_ISSUER_DID`,
+`VC_VERIFIER_DID`, `VC_ISSUER_KEY_THUMBPRINT` and `VC_VERIFIER_KEY_THUMBPRINT` from
+the accepted issuer and registered verifier configuration. Key thumbprints are
+43-character base64url SHA-256 JWK thumbprints. Missing trust settings prevent
+real mode from starting; simulated mode does not require them.
+
+The portal checks the exact Education credential type, definition and version,
+request profile, disclosure paths, key pins and evidence delivery deadline before
+returning verified claims. Evidence stays in memory and is never persisted or
+logged. The account namespace belongs to this one pinned issuer and institution.
+Do not switch to another issuer or institution against an existing account database
+without an account migration. Supporting multiple issuers requires issuer-scoped
+account keys first.
+
+Before enabling real sign-in, complete a live wallet test on the agreed Android
+release: approve sign-in and confirm account continuity; decline a request; test
+expiry, replay and runtime unavailability; then return from the wallet near the
+displayed deadline. Unit tests use mocked runtime responses and do not establish
+physical wallet compatibility. Keep management tokens, capabilities, credential
+payloads and student IDs out of test logs and screenshots.
+
 ## PostgreSQL schema
 
 | Table | Column | SQL type | Nullable | Key / reference |
