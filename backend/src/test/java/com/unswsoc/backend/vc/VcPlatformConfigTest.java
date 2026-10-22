@@ -18,6 +18,26 @@ class VcPlatformConfigTest {
 	}
 
 	@Test
+	void simulatedModeProvidesTheMembershipIssuer() {
+		runner.run(context -> {
+			assertThat(context).hasSingleBean(MembershipCredentialIssuer.class);
+			assertThat(context.getBean(MembershipCredentialIssuer.class)).isInstanceOf(SimulatedMembershipCredentialIssuer.class);
+		});
+	}
+
+	@Test
+	void realModeNeverProvidesSimulatedMembershipIssuance() {
+		runner.withPropertyValues("unswsoc.vc.mode=credworks",
+				"unswsoc.vc.credworks.management-url=http://127.0.0.1:3081",
+				"unswsoc.vc.credworks.management-token=test-token")
+				.run(context -> {
+					assertThat(context).hasSingleBean(MembershipCredentialIssuer.class);
+					assertThat(context.getBean(MembershipCredentialIssuer.class)).isInstanceOf(UnavailableMembershipCredentialIssuer.class);
+					assertThat(context).doesNotHaveBean(SimulatedMembershipCredentialIssuer.class);
+				});
+	}
+
+	@Test
 	void simulatedWalletIsOpenOnlyInTestMode() {
 		runner.run(context -> assertThat(context).hasSingleBean(WebSecurityCustomizer.class));
 		runner.withPropertyValues(

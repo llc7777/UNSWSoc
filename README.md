@@ -382,6 +382,47 @@ npm test
 npm run build
 ```
 
+## Membership credential issuance contract (H18CBANANA-12)
+
+`MembershipCredentialIssuer` is the backend boundary for starting a membership
+credential offer and reading its issuance status. It complements `VcPlatformClient`,
+which verifies presentations. This first slice defines the contract and simulator;
+approval still creates the local membership only. No real issuance request or
+public wallet endpoint is introduced here.
+
+Build `MembershipIssuanceRequest` from an authorized approved membership, its
+society, an operator-approved credential configuration and an independently
+authorized wallet key thumbprint. It contains membership and society IDs, validity
+dates and an offer deadline, without a zID, name or email. Use Unix-second precision.
+The configured CredWorks subject definition must be agreed before the real adapter
+maps these domain fields into `claims`; this does not register a membership schema.
+CredWorks offer creation also requires an exact configuration ID, recipient JWK
+thumbprint, credential validity and an offer deadline no more than ten minutes away.
+
+Generate an operation ID on the server once per deliberate issuance attempt and
+reuse the identical request on retries. The simulator returns the same offer for
+concurrent or later duplicates and rejects changed input under the same ID. Failed
+or expired operations are not silently replaced. Polling is repeatable and returns
+`PENDING`, `ISSUED`, `FAILED` or `EXPIRED`. An offer is not a credential, and `ISSUED`
+records issuance, not proof of wallet storage or current membership eligibility.
+
+In simulated mode, `completeIssuance(id, true/false)` supplies the wallet outcome;
+`setAvailable(false)` simulates an outage. Every offer and result is marked
+simulated, and the handoff uses `unswsoc-simulated-issuance:`. Nothing contacts a
+real wallet. Request and handoff string representations are redacted. The simulator
+keeps at most 1,000 operations in memory, including retry history, and refuses new
+operations at capacity rather than losing duplicate protection. Restarting resets
+test state. This is not durable production idempotency.
+
+Real mode uses `UnavailableMembershipCredentialIssuer` until the real adapter is
+implemented. It always throws rather than issuing simulated success. The next slice
+must authorize and bind the holder, persist issuance attempts and correlations,
+map the approved membership definition, and reconcile uncertain remote outcomes.
+The runtime offer endpoint does not document an idempotency key, so local retry
+behaviour alone cannot guarantee duplicate-free real issuance. Keep approval and
+issuance status separate: an issuer outage must not undo an approved membership.
+The real adapter and that approval integration require further commits.
+
 ## GitLab CI
 
 Existing merge request, default-branch, and dev-branch pipelines run backend checks against a fresh CI database. To block failed pipelines from merging, a Maintainer must enable **Settings > Merge requests > Merge checks > Pipelines must succeed** and leave skipped pipelines excluded from success. A compatible Linux container runner is required.
