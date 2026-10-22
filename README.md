@@ -274,6 +274,18 @@ displayed deadline. Unit tests use mocked runtime responses and do not establish
 physical wallet compatibility. Keep management tokens, capabilities, credential
 payloads and student IDs out of test logs and screenshots.
 
+Real sign-in starts reuse the browser's active request. Expired requests can be
+replaced, but the runtime exposes no cancellation endpoint, so abandoned and
+ambiguous starts continue to count against admission capacity through expiry and
+a retention interval. Real mode defaults to 32 outstanding allocations, 12 new
+starts per rolling minute and a five-second browser cooldown. Configure
+`unswsoc.auth.sign-in.max-outstanding`, `starts-per-minute`, `browser-cooldown`
+and `retention` in the backend configuration after confirming runtime limits with
+the client. The retention default is ten minutes. Admission and runtime failures
+return retryable HTTP 429 or 503 responses with `Retry-After`, without invalidating
+an existing authenticated session. The limits are local to one backend process;
+multiple replicas require shared admission state or equivalent gateway limits.
+
 ## PostgreSQL schema
 
 | Table | Column | SQL type | Nullable | Key / reference |

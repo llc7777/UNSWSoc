@@ -1,11 +1,14 @@
 package com.unswsoc.backend.vc;
 
+import com.unswsoc.backend.service.SignInAdmission;
+import com.unswsoc.backend.service.SignInAdmissionProperties;
 import java.net.http.HttpClient;
 import java.time.Clock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
@@ -19,10 +22,16 @@ import org.springframework.web.client.RestClient;
  * "credworks" (a real CredWorks partner runtime).
  */
 @Configuration
-@EnableConfigurationProperties({CredWorksProperties.class, CredWorksTrust.class})
+@EnableConfigurationProperties({CredWorksProperties.class, CredWorksTrust.class, SignInAdmissionProperties.class})
 class VcPlatformConfig {
 
 	private static final Logger log = LoggerFactory.getLogger(VcPlatformConfig.class);
+
+	@Bean
+	SignInAdmission signInAdmission(SignInAdmissionProperties properties,
+			@Value("${unswsoc.vc.mode:simulated}") String mode) {
+		return new SignInAdmission(Clock.systemUTC(), properties, "credworks".equals(mode));
+	}
 
 	@Bean
 	@ConditionalOnProperty(name = "unswsoc.vc.mode", havingValue = "simulated", matchIfMissing = true)
