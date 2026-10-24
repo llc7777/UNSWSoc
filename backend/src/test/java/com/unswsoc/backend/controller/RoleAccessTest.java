@@ -14,6 +14,7 @@ import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
+import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
@@ -183,6 +184,65 @@ class RoleAccessTest {
 
 		call("/admin/probe").andExpect(status().isForbidden());
 		assertThat(probes.runs()).isEqualTo(1);
+	}
+
+	@Test
+	void suspendedStudentLosesTheSessionWithADistinctError() throws Exception {
+		mvc.perform(get("/auth/me").session(session)).andExpect(status().isOk());
+
+		suspend();
+
+		mvc.perform(get("/auth/me").session(session))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+		assertThat(session.isInvalid()).isTrue();
+	}
+
+	@Test
+	void suspendedExecutiveKeepsNoAccessInTheExistingSession() throws Exception {
+		assign(RoleName.EXECUTIVE, society());
+		call("/executive/probe").andExpect(status().isOk());
+
+		suspend();
+
+		call("/executive/probe").andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+		assertThat(probes.runs()).isEqualTo(1);
+	}
+
+	@Test
+	void suspendedAdminKeepsNoAccessInTheExistingSession() throws Exception {
+		assign(RoleName.ADMIN, null);
+		call("/admin/probe").andExpect(status().isOk());
+		call("/probe/admin-annotation").andExpect(status().isOk());
+
+		suspend();
+
+		call("/admin/probe").andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+		call("/probe/admin-annotation").andExpect(status().isUnauthorized());
+		assertThat(probes.runs()).isEqualTo(2);
+	}
+
+	@Test
+	void suspendedAdminIsRefusedAtSignIn() throws Exception {
+		assign(RoleName.ADMIN, null);
+		suspend();
+
+		var fresh = new MockHttpSession();
+		String body = mvc.perform(post("/auth/signin/start").session(fresh).with(csrf()))
+				.andReturn().getResponse().getContentAsString();
+		String requestId = JsonPath.read(body, "$.requestId");
+		wallet.present(requestId, SimulatedOutcome.VALID, user.getStudentId());
+		mvc.perform(post("/auth/signin/result").session(fresh).with(csrf())
+				.contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"" + requestId + "\"}"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+	}
+
+	private void suspend() {
+		user.setStatus(UserStatus.SUSPENDED);
+		users.save(user);
 	}
 
 	private ResultActions call(String url) throws Exception {

@@ -109,6 +109,10 @@ public class AuthService {
 		}
 
 		UserService.Account account = users.findOrCreateAccount(studentId);
+		if (!account.active()) {
+			// A suspended account gets no session and no new verification record.
+			throw refuse(RefusalReason.ACCOUNT_SUSPENDED, "ACCOUNT_SUSPENDED", session);
+		}
 		Set<RoleName> roles = users.rolesOf(account.userId()).orElseThrow();
 		Instant verifiedAt = users.recordSignInVerification(account.userId());
 		session.removeAttribute(PENDING_REQUEST);

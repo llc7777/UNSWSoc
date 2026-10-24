@@ -162,7 +162,7 @@ class AuthServiceTest {
 		when(vc.fetchResult(REQUEST_ID)).thenReturn(
 				PresentationResult.valid(new VerifiedClaims("unsw", studentId), true));
 		UUID userId = UUID.randomUUID();
-		when(users.findOrCreateAccount(studentId)).thenReturn(new UserService.Account(userId, created, studentId));
+		when(users.findOrCreateAccount(studentId)).thenReturn(new UserService.Account(userId, created, studentId, true));
 		when(users.rolesOf(userId)).thenReturn(Optional.of(Set.of(RoleName.STUDENT)));
 		when(users.recordSignInVerification(userId)).thenReturn(VERIFIED_AT);
 		return userId;

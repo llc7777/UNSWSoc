@@ -36,6 +36,10 @@ public class JsonAuthHandlers implements AuthenticationEntryPoint, AccessDeniedH
 			throws IOException {
 		// The browser sent a session cookie the server no longer knows: it timed out (or was signed out).
 		// That is a different message from never having signed in (Storyboard 6).
+		if (req.getAttribute(RoleRefreshFilter.SUSPENDED) != null) {
+			write(res, ApiError.of(401, "ACCOUNT_SUSPENDED", "This account has been suspended. Contact an administrator."));
+			return;
+		}
 		boolean expired = req.getRequestedSessionId() != null && !req.isRequestedSessionIdValid();
 		write(res, expired
 				? ApiError.of(401, "SESSION_EXPIRED", "Your session has expired. Sign in again to continue.")
