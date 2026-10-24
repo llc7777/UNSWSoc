@@ -258,6 +258,29 @@ class RoleAccessTest {
 		assertThat(probes.runs()).isZero();
 	}
 
+	@Test
+	void reinstatingAnAccountDoesNotRevivePreviouslyEndedSession() throws Exception {
+		assign(RoleName.ADMIN, null);
+		suspend();
+		call("/admin/probe").andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+
+		// Another request on the same dead session is still refused, and so is one after reinstatement
+		call("/admin/probe").andExpect(status().isUnauthorized());
+		user.setStatus(UserStatus.ACTIVE);
+		users.save(user);
+		call("/admin/probe").andExpect(status().isUnauthorized());
+		assertThat(probes.runs()).isZero();
+	}
+
+	@Test
+	void suspendedSessionCallingAPublicEndpointIsEndedWithoutAnError() throws Exception {
+		suspend();
+
+		mvc.perform(post("/auth/signin/start").session(session).with(csrf())).andExpect(status().isOk());
+		mvc.perform(get("/auth/me").session(session)).andExpect(status().isUnauthorized());
+	}
+
 	private void suspend() {
 		user.setStatus(UserStatus.SUSPENDED);
 		users.save(user);
