@@ -154,8 +154,43 @@ class AuthServiceTest {
 		when(vc.fetchResult(REQUEST_ID)).thenReturn(
 				PresentationResult.valid(new VerifiedClaims("unsw", studentId), true));
 
-		assertRefused(RefusalReason.UNVERIFIABLE);
+		assertRefused(RefusalReason.STUDENT_ID_MISSING);
 		assertThat(session.isInvalid()).isTrue();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"1234567", "z123456", "z12345a7", "z 123456", "zz234567", "x1234567", "z１２３４５６７"})
+	void malformedStudentIdIsRefusedAndCreatesNothing(String studentId) {
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(
+				PresentationResult.valid(new VerifiedClaims("unsw", studentId), true));
+
+		assertRefused(RefusalReason.STUDENT_ID_INVALID);
+		assertThat(session.isInvalid()).isTrue();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"z12345678", "z1234567890123456789012", "z1234567 z1234567"})
+	void overlengthStudentIdIsRefusedBeforeItCanReachTheDatabase(String studentId) {
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(
+				PresentationResult.valid(new VerifiedClaims("unsw", studentId), true));
+
+		assertRefused(RefusalReason.STUDENT_ID_TOO_LONG);
+		assertThat(session.isInvalid()).isTrue();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"Z1234567", " z1234567", "z1234567 ", "\tZ1234567\n"})
+	void equivalentStudentIdVariantsAreLookedUpAsTheSameCanonicalId(String disclosed) {
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(
+				PresentationResult.valid(new VerifiedClaims("unsw", disclosed), true));
+		UUID userId = UUID.randomUUID();
+		when(users.findOrCreateAccount("z1234567"))
+				.thenReturn(new UserService.Account(userId, false, "z1234567", true));
+		when(users.rolesOf(userId)).thenReturn(Optional.of(Set.of(RoleName.STUDENT)));
+		when(users.recordSignInVerification(userId)).thenReturn(VERIFIED_AT);
+
+		assertThat(service.completeSignIn(REQUEST_ID, req, res).orElseThrow().studentId()).isEqualTo("z1234567");
+		verify(users).findOrCreateAccount("z1234567");
 	}
 
 	private UUID validResultFor(String studentId, boolean created) {

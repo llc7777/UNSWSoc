@@ -17,6 +17,7 @@ import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.vc.SimulatedOutcome;
 import com.unswsoc.backend.vc.SimulatedVcPlatformClient;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -44,6 +45,7 @@ class SignInRefusalTest {
 	@Autowired UserRepository users;
 	@Autowired CredentialVerificationResultRepository verifications;
 	@Autowired SimulatedVcPlatformClient wallet;
+	@Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
 	@ParameterizedTest(name = "{0} -> {1}")
 	@CsvSource({
@@ -125,6 +127,73 @@ class SignInRefusalTest {
 			assertThat(v.getVerificationStatus()).isEqualTo(VerificationStatus.VALID);
 		});
 		assertThat(output.getOut()).doesNotContain(zid);
+	}
+
+	@ParameterizedTest(name = "[{index}] {1}")
+	@CsvSource(delimiter = '|', value = {
+		"1234567|STUDENT_ID_INVALID",
+		"z12345a|STUDENT_ID_INVALID",
+		"z 234567|STUDENT_ID_INVALID",
+		"z12345678|STUDENT_ID_TOO_LONG",
+		"z1234567890123456789012345|STUDENT_ID_TOO_LONG",
+	})
+	void malformedOrOverlengthStudentIdIsRefusedWithItsOwnCodeAndNothingIsStored(
+			String disclosed, String code, CapturedOutput output) throws Exception {
+		long usersBefore = users.count();
+		var session = new MockHttpSession();
+		String requestId = start(session);
+		wallet.present(requestId, SimulatedOutcome.VALID, disclosed);
+
+		result(session, requestId)
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value(code))
+				.andExpect(jsonPath("$.message").isNotEmpty());
+
+		assertThat(session.isInvalid()).isTrue();
+		assertThat(users.count()).isEqualTo(usersBefore);
+		assertThat(output.getOut()).contains("event=signin_refused reason=" + code).doesNotContain(disclosed);
+	}
+
+	@Test
+	void equivalentStudentIdVariantsSignInToTheSameSingleAccount() throws Exception {
+		String zid = randomZid();
+		long usersBefore = users.count();
+
+		signIn(zid).andExpect(jsonPath("$.firstSignIn").value(true)).andExpect(jsonPath("$.studentId").value(zid));
+		signIn(zid.toUpperCase()).andExpect(jsonPath("$.firstSignIn").value(false))
+				.andExpect(jsonPath("$.studentId").value(zid));
+		signIn("  " + zid + "\t").andExpect(jsonPath("$.firstSignIn").value(false))
+				.andExpect(jsonPath("$.studentId").value(zid));
+
+		assertThat(users.count()).isEqualTo(usersBefore + 1);
+		assertThat(users.findByStudentId(zid)).isPresent();
+	}
+
+	@Test
+	void firstSignInWithAnUppercaseOrPaddedIdStoresTheCanonicalForm() throws Exception {
+		String zid = randomZid();
+
+		signIn(" " + zid.toUpperCase() + " ").andExpect(jsonPath("$.studentId").value(zid));
+
+		assertThat(users.findByStudentId(zid).orElseThrow().getStudentId()).isEqualTo(zid);
+	}
+
+	@Test
+	void databaseRejectsAStudentIdThatBypassesTheServiceLayer() {
+		// ddl-auto=update does not add a check constraint to a users table that already exists, so a stale
+		// local schema is skipped here until versioned migrations land.
+		Integer present = jdbc.queryForObject(
+				"select count(*) from pg_constraint where conname = 'ck_users_student_id_format'", Integer.class);
+		org.junit.jupiter.api.Assumptions.assumeTrue(present != null && present == 1,
+				"schema predates ck_users_student_id_format");
+
+		for (String bad : new String[] {"Z1234567", "z123456", "z12345678", " z1234567"}) {
+			org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+					"insert into users (id, display_name, email, student_id, status, created_at, updated_at) "
+							+ "values (gen_random_uuid(), 'x', ?, ?, 'ACTIVE', now(), now())",
+					UUID.randomUUID() + "@unsw.invalid", bad))
+					.isInstanceOf(org.springframework.dao.DataAccessException.class);
+		}
 	}
 
 	@Test

@@ -40,6 +40,21 @@ const details: Record<string, RefusalDetails> = {
   },
   ISSUER_UNTRUSTED: couldNotVerify,
   CREDENTIAL_INVALID: couldNotVerify,
+  STUDENT_ID_MISSING: {
+    icon: "warning",
+    title: "No student number in your credential",
+    notes: [NO_SESSION, NO_ACCOUNT],
+  },
+  STUDENT_ID_INVALID: {
+    icon: "error",
+    title: "Student number not recognised",
+    notes: [NO_SESSION, NO_ACCOUNT],
+  },
+  STUDENT_ID_TOO_LONG: {
+    icon: "error",
+    title: "Student number too long",
+    notes: [NO_SESSION, NO_ACCOUNT],
+  },
   ACCOUNT_SUSPENDED: {
     icon: "error",
     title: "Account suspended",

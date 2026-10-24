@@ -12,6 +12,7 @@ import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import com.unswsoc.backend.vc.StudentId;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
@@ -62,7 +63,9 @@ public class UserService {
 	 * call is its own transaction, so the loser can roll back and read the winner's row. Only the
 	 * winner reports created = true.
 	 */
-	public Account findOrCreateAccount(String studentId) {
+	public Account findOrCreateAccount(String disclosedStudentId) {
+		// Idempotent, so callers that already standardised it (AuthService) pay nothing for the safety.
+		String studentId = StudentId.parse(disclosedStudentId);
 		Optional<User> existing = users.findByStudentId(studentId);
 		User user;
 		boolean created;

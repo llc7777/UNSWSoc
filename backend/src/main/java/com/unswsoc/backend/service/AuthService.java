@@ -10,6 +10,7 @@ import com.unswsoc.backend.vc.PresentationProfile;
 import com.unswsoc.backend.vc.PresentationRequest;
 import com.unswsoc.backend.vc.PresentationResult;
 import com.unswsoc.backend.vc.PresentationStatus;
+import com.unswsoc.backend.vc.StudentId;
 import com.unswsoc.backend.vc.VcPlatformClient;
 import com.unswsoc.backend.vc.VcPlatformException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -102,10 +103,13 @@ public class AuthService {
 			throw refuse(RefusalReason.from(result.status()), result.reasonCode(), session);
 		}
 
-		String studentId = result.claims().studentId();
-		if (studentId == null || studentId.isBlank()) {
-			// VALID but the student ID was not disclosed: nothing to build an account on.
-			throw refuse(RefusalReason.UNVERIFIABLE, "STUDENT_ID_MISSING", session);
+		String studentId;
+		try {
+			// Standardised before any lookup, so case and whitespace variants are one student.
+			studentId = StudentId.parse(result.claims().studentId());
+		} catch (StudentId.InvalidException e) {
+			// VALID but the disclosed ID cannot be an account key. The value itself is never logged.
+			throw refuse(RefusalReason.from(e.problem()), "STUDENT_ID_" + e.problem(), session);
 		}
 
 		UserService.Account account = users.findOrCreateAccount(studentId);

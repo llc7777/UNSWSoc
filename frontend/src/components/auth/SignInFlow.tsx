@@ -29,6 +29,12 @@ const REFUSALS: Record<string, string> = {
   CREDENTIAL_REVOKED: "Your student credential has been revoked.",
   CREDENTIAL_INVALID: "Your credential could not be verified.",
   ISSUER_UNTRUSTED: "Your credential could not be verified.",
+  STUDENT_ID_MISSING:
+    "Your credential did not share a student number, so we can't sign you in. Check your wallet's sharing settings and try again.",
+  STUDENT_ID_INVALID:
+    "The student number in your credential isn't a valid zID (a z followed by 7 digits). Contact your university if it looks wrong.",
+  STUDENT_ID_TOO_LONG:
+    "The student number in your credential is too long to be a zID. Contact your university if it looks wrong.",
   ACCOUNT_SUSPENDED:
     "This account has been suspended. Contact an administrator.",
   REQUEST_TIMED_OUT: "The sign-in request expired. Start again.",

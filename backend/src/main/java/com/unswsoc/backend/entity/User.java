@@ -15,12 +15,17 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import com.unswsoc.backend.vc.StudentId;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.Check;
 
 @Entity
 @Table(name = "users", uniqueConstraints = @UniqueConstraint(name = "uk_user_email", columnNames = "email"))
+// Same shape as StudentId, so a row that bypasses the service layer still cannot hold a bad zID.
+@Check(name = "ck_users_student_id_format",
+		constraints = "student_id IS NULL OR student_id ~ '^" + StudentId.PATTERN + "$'")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User {
@@ -35,8 +40,11 @@ public class User {
 	@Column(nullable = false, length = 254)
 	private String email;
 
-	/** The zID disclosed by EDU_VC at sign-in. Null for users who have not signed in that way. */
-	@Column(name = "student_id", unique = true, length = 20)
+	/**
+	 * The zID disclosed by EDU_VC at sign-in, always in canonical form (StudentId). Null for users who have
+	 * not signed in that way.
+	 */
+	@Column(name = "student_id", unique = true, length = StudentId.LENGTH)
 	private String studentId;
 
 	@Enumerated(EnumType.STRING)
@@ -66,23 +74,18 @@ public class User {
 	 * unique per user, and ".invalid" can never be delivered to.
 	 */
 	public static User forStudentId(String studentId) {
-		if (studentId == null || studentId.isBlank()) {
-			throw new IllegalArgumentException("studentId must not be blank");
-		}
 		User user = new User("UNSW student", UUID.randomUUID() + "@unsw.invalid", UserStatus.ACTIVE);
-		user.studentId = studentId;
+		user.studentId = StudentId.parse(studentId);
 		return user;
 	}
 
 	/** Links an account that was created another way (the demo seed data) to the zID it signs in with. */
 	public void linkStudentId(String studentId) {
-		if (studentId == null || studentId.isBlank()) {
-			throw new IllegalArgumentException("studentId must not be blank");
-		}
+		String canonical = StudentId.parse(studentId);
 		if (this.studentId != null) {
 			throw new IllegalStateException("This account already has a student ID");
 		}
-		this.studentId = studentId;
+		this.studentId = canonical;
 	}
 
 	public void setStatus(UserStatus status) {

@@ -89,6 +89,22 @@ test.each([
     ["No session created"],
   ],
   ["REQUEST_TIMED_OUT", "Sign-in request expired", ["No session created"]],
+  ["ACCOUNT_SUSPENDED", "Account suspended", ["No session created"]],
+  [
+    "STUDENT_ID_MISSING",
+    "No student number in your credential",
+    ["No session created", "No account created"],
+  ],
+  [
+    "STUDENT_ID_INVALID",
+    "Student number not recognised",
+    ["No session created", "No account created"],
+  ],
+  [
+    "STUDENT_ID_TOO_LONG",
+    "Student number too long",
+    ["No session created", "No account created"],
+  ],
 ])("refusal %s", async (code, title, notes) => {
   backendRefusing(code);
   renderSignIn();
@@ -107,6 +123,26 @@ test.each([
   );
   expect(screen.getByText("Simulated · test mode")).toBeDefined();
   expect(replace).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["STUDENT_ID_MISSING", "did not share a student number"],
+  ["STUDENT_ID_INVALID", "isn't a valid zID"],
+  ["STUDENT_ID_TOO_LONG", "too long to be a zID"],
+])("student ID refusal %s explains what was wrong", async (code, fragment) => {
+  backendRefusing(code);
+  renderSignIn();
+
+  const heading = await screen.findByRole(
+    "heading",
+    { name: /student number/i },
+    { timeout: 4000 },
+  );
+  expect(heading.parentElement?.textContent).toContain(fragment);
+  // Each code has its own message, never the generic fallback
+  expect(heading.parentElement?.textContent).not.toContain(
+    "Your credential could not be verified.",
+  );
 });
 
 test("an unknown refusal code is never shown as a success", async () => {

@@ -1,10 +1,12 @@
 package com.unswsoc.backend.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.unswsoc.backend.entity.CredentialVerificationResult;
@@ -20,6 +22,9 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -79,6 +84,52 @@ class UserServiceAccountTest {
 		hasStudentRole();
 
 		assertThat(service.findOrCreateAccount(ZID).created()).isFalse();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"Z1234567", " z1234567 ", "\tZ1234567\n"})
+	void equivalentVariantsAreLookedUpAndStoredAsTheCanonicalId(String variant) {
+		when(users.findByStudentId(ZID)).thenReturn(Optional.of(User.forStudentId(ZID)));
+		hasStudentRole();
+
+		var account = service.findOrCreateAccount(variant);
+
+		assertThat(account.created()).isFalse();
+		assertThat(account.studentId()).isEqualTo(ZID);
+		verify(users).findByStudentId(ZID);
+		verify(users, never()).saveAndFlush(any());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"Z1234567", " z1234567 "})
+	void newAccountForAVariantIsStoredCanonically(String variant) {
+		when(users.findByStudentId(ZID)).thenReturn(Optional.empty());
+		when(users.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+		hasStudentRole();
+
+		assertThat(service.findOrCreateAccount(variant).studentId()).isEqualTo(ZID);
+	}
+
+	@ParameterizedTest
+	@NullAndEmptySource
+	@ValueSource(strings = {" ", "z1", "z12345678", "not-a-zid"})
+	void malformedIdNeverReachesTheRepository(String bad) {
+		assertThatThrownBy(() -> service.findOrCreateAccount(bad)).isInstanceOf(IllegalArgumentException.class);
+
+		verifyNoInteractions(users);
+	}
+
+	@Test
+	void userEntityRefusesAnythingButACanonicalZid() {
+		assertThat(User.forStudentId(" Z1234567 ").getStudentId()).isEqualTo(ZID);
+		assertThatThrownBy(() -> User.forStudentId("z12345678")).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> User.forStudentId(" ")).isInstanceOf(IllegalArgumentException.class);
+
+		User unlinked = new User("Alice", "alice@example.test", com.unswsoc.backend.entity.UserStatus.ACTIVE);
+		assertThatThrownBy(() -> unlinked.linkStudentId("bad")).isInstanceOf(IllegalArgumentException.class);
+		assertThat(unlinked.getStudentId()).isNull();
+		unlinked.linkStudentId("Z7654321");
+		assertThat(unlinked.getStudentId()).isEqualTo("z7654321");
 	}
 
 	private void hasStudentRole() {
