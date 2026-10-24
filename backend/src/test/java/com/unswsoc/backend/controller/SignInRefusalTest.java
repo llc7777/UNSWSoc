@@ -170,6 +170,38 @@ class SignInRefusalTest {
 	}
 
 	@Test
+	void simultaneousFirstSignInsWithDifferentSpellingsOfOneIdMakeOneAccount() throws Exception {
+		String zid = randomZid();
+		long usersBefore = users.count();
+		String[] spellings = {zid, zid.toUpperCase(), " " + zid, zid + " ", "\t" + zid.toUpperCase()};
+		var start = new java.util.concurrent.CountDownLatch(1);
+		var pool = java.util.concurrent.Executors.newFixedThreadPool(spellings.length);
+		try {
+			var attempts = new java.util.ArrayList<java.util.concurrent.Future<Boolean>>();
+			for (String spelling : spellings) {
+				attempts.add(pool.submit(() -> {
+					start.await();
+					var result = signIn(spelling).andReturn().getResponse().getContentAsString();
+					return (Boolean) JsonPath.read(result, "$.firstSignIn");
+				}));
+			}
+			start.countDown();
+			int created = 0;
+			for (var attempt : attempts) {
+				if (attempt.get(30, java.util.concurrent.TimeUnit.SECONDS)) {
+					created++;
+				}
+			}
+
+			assertThat(created).as("exactly one sign-in reports the new account").isEqualTo(1);
+			assertThat(users.count()).isEqualTo(usersBefore + 1);
+			assertThat(users.findByStudentId(zid)).isPresent();
+		} finally {
+			pool.shutdownNow();
+		}
+	}
+
+	@Test
 	void firstSignInWithAnUppercaseOrPaddedIdStoresTheCanonicalForm() throws Exception {
 		String zid = randomZid();
 

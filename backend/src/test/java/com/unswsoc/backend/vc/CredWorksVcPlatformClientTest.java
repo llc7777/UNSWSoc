@@ -177,6 +177,40 @@ class CredWorksVcPlatformClientTest {
 	}
 
 	@Test
+	void awkwardStudentIdsAreHandedOnUntouchedForAuthServiceToJudge() {
+		// The client does not standardise or judge the value. StudentId does that once, in AuthService.
+		for (String disclosed : new String[] {"\"  Z1234567 \"", "\"\"", "\"   \"", "\"z1234567890\"", "1234567"}) {
+			String requestId = startSignIn();
+			server.expect(requestTo(RESULT_URL)).andRespond(withSuccess("""
+					{"status":"verified","interaction_id":"%s",
+					 "claims":{"enrolled":true,"institution_id":"unsw","student_id":%s}}
+					""".formatted(requestId, disclosed), MediaType.APPLICATION_JSON));
+
+			PresentationResult result = client.fetchResult(requestId);
+
+			assertThat(result.isValid()).as(disclosed).isTrue();
+			assertThat(result.claims().studentId()).isEqualTo(disclosed.replace("\"", ""));
+			server.reset();
+		}
+	}
+
+	@Test
+	void studentIdOfTheWrongJsonTypeIsAFailureNotAnAccount() {
+		for (String disclosed : new String[] {"{\"zid\":\"z1234567\"}", "[\"z1234567\"]"}) {
+			String requestId = startSignIn();
+			server.expect(requestTo(RESULT_URL)).andRespond(withSuccess("""
+					{"status":"verified","interaction_id":"%s",
+					 "claims":{"enrolled":true,"institution_id":"unsw","student_id":%s}}
+					""".formatted(requestId, disclosed), MediaType.APPLICATION_JSON));
+
+			PresentationResult result = client.fetchResult(requestId);
+
+			assertThat(result.isValid()).as(disclosed).isFalse();
+			server.reset();
+		}
+	}
+
+	@Test
 	void unenrolledStudentIsRefused() {
 		String requestId = startSignIn();
 		server.expect(requestTo(RESULT_URL)).andRespond(withSuccess("""

@@ -44,6 +44,34 @@ class StudentIdTest {
 				.hasMessageNotContaining("9999");
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = {
+		"z1234567'; drop table users;--", "z123\n4567", "z1234567\r\nz7654321", "z1234567\u0000", "\u0000z1234567",
+		"ｚ1234567", "Ｚ1234567", "z١٢٣٤٥٦٧", "z123​4567",
+		"<script>", "null", "undefined", "z-1234567", "z+123456", "z1234.67", "z1_34567", "z0x12345", "z１２３４５６７",
+	})
+	void hostileOrLookalikeInputIsNeverAccepted(String raw) {
+		assertThatThrownBy(() -> StudentId.parse(raw)).isInstanceOf(StudentId.InvalidException.class);
+	}
+
+	@Test
+	void enormousInputIsRejectedQuicklyAsTooLong() {
+		String huge = "z" + "1".repeat(5_000_000);
+
+		assertThat(org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+				java.time.Duration.ofSeconds(2),
+				() -> org.junit.jupiter.api.Assertions.assertThrows(StudentId.InvalidException.class,
+						() -> StudentId.parse(huge)).problem()))
+				.isEqualTo(StudentId.Problem.TOO_LONG);
+	}
+
+	@Test
+	void everySevenDigitSuffixIsAccepted() {
+		for (String id : new String[] {"z0000000", "z9999999", "z0123456"}) {
+			assertThat(StudentId.parse(id)).isEqualTo(id);
+		}
+	}
+
 	@Test
 	void nonBreakingSpaceIsNotWhitespaceSoItIsRejectedRatherThanGuessedAt() {
 		assertThatThrownBy(() -> StudentId.parse(" z1234567")).isInstanceOf(StudentId.InvalidException.class);
