@@ -240,6 +240,24 @@ class RoleAccessTest {
 				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
 	}
 
+	@Test
+	void suspendedExecutiveIsRefusedAtSignIn() throws Exception {
+		assign(RoleName.EXECUTIVE, society());
+		suspend();
+
+		var fresh = new MockHttpSession();
+		String body = mvc.perform(post("/auth/signin/start").session(fresh).with(csrf()))
+				.andReturn().getResponse().getContentAsString();
+		String requestId = JsonPath.read(body, "$.requestId");
+		wallet.present(requestId, SimulatedOutcome.VALID, user.getStudentId());
+		mvc.perform(post("/auth/signin/result").session(fresh).with(csrf())
+				.contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"" + requestId + "\"}"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+		call("/executive/probe").andExpect(status().isUnauthorized());
+		assertThat(probes.runs()).isZero();
+	}
+
 	private void suspend() {
 		user.setStatus(UserStatus.SUSPENDED);
 		users.save(user);
