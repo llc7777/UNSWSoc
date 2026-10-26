@@ -23,6 +23,7 @@ import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.MembershipIssuanceJobRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
@@ -82,6 +83,9 @@ class MembershipReviewConcurrencyTests {
 	@Autowired
 	private MembershipApplicationRepository applications;
 
+	@Autowired
+	private MembershipIssuanceJobRepository issuanceJobs;
+
 	private Society society;
 	private User firstExec;
 	private User secondExec;
@@ -103,6 +107,8 @@ class MembershipReviewConcurrencyTests {
 
 	@AfterEach
 	void cleanUp() {
+		memberships.findAllBySocietyId(society.getId()).forEach(membership ->
+				issuanceJobs.deleteAll(issuanceJobs.findAllByMembershipIdOrderByQueuedAtAsc(membership.getId())));
 		memberships.deleteAll(memberships.findAllBySocietyId(society.getId()));
 		applications.deleteAll(applications.findAllBySocietyId(society.getId()));
 		roleAssignments.deleteAll(roleAssignments.findAllByUserId(firstExec.getId()));
@@ -129,6 +135,22 @@ class MembershipReviewConcurrencyTests {
 		MembershipApplication saved = applications.findById(application.getId()).orElseThrow();
 		assertThat(saved.getStatus()).isEqualTo(ApplicationStatus.APPROVED);
 		assertThat(memberships.findByUserIdAndSocietyId(applicant.getId(), society.getId())).isPresent();
+		assertThat(issuanceJobs.findByApplicationId(application.getId())).isPresent();
+	}
+
+	@Test
+	void rollbackRemovesBothApprovalAndIssuanceIntent() {
+		TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+		transaction.executeWithoutResult(status -> {
+			reviews.approve(firstExec.getId(), society.getId(), application.getId());
+			issuanceJobs.flush();
+			assertThat(issuanceJobs.findByApplicationId(application.getId())).isPresent();
+			status.setRollbackOnly();
+		});
+
+		assertThat(applications.findById(application.getId()).orElseThrow().getStatus()).isEqualTo(ApplicationStatus.PENDING);
+		assertThat(memberships.findByUserIdAndSocietyId(applicant.getId(), society.getId())).isEmpty();
+		assertThat(issuanceJobs.findByApplicationId(application.getId())).isEmpty();
 	}
 
 	private static void pause(Duration duration) {

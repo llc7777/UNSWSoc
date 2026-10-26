@@ -387,8 +387,8 @@ npm run build
 `MembershipCredentialIssuer` is the backend boundary for starting a membership
 credential offer and reading its issuance status. It complements `VcPlatformClient`,
 which verifies presentations. This first slice defines the contract and simulator;
-approval still creates the local membership only. No real issuance request or
-public wallet endpoint is introduced here.
+approval now creates the local membership and a durable issuance preparation job.
+No real issuance request or public wallet endpoint is introduced here.
 
 Build `MembershipIssuanceRequest` from an authorized approved membership, its
 society, an operator-approved credential configuration and an independently
@@ -421,7 +421,31 @@ map the approved membership definition, and reconcile uncertain remote outcomes.
 The runtime offer endpoint does not document an idempotency key, so local retry
 behaviour alone cannot guarantee duplicate-free real issuance. Keep approval and
 issuance status separate: an issuer outage must not undo an approved membership.
-The real adapter and that approval integration require further commits.
+
+### Approval-to-issuance preparation
+
+Approval writes one `membership_issuance_jobs` row in the same database transaction
+as the membership. The approved application has a unique job, whose server-generated
+ID is the future issuance operation ID. Concurrent decisions are serialized by the
+existing application row lock. Rejection and unauthorized decisions create no job;
+rollback removes both approval and its intent. Renewal creates a new job for its new
+application and preserves previous jobs' validity snapshots.
+
+The job starts at `WAITING_FOR_HOLDER`, not `PENDING` or `ISSUED`. Approval does not
+call the wallet service, require an Android device, or invent a recipient key. A
+wallet outage therefore cannot undo approval. The table contains relational IDs,
+state and dates only, not wallet links, credentials, zIDs or holder keys. Development
+uses the existing Hibernate schema update. For production schema validation, apply
+`backend/db/membership-issuance-jobs.sql` once before starting the updated backend.
+Existing approvals are not automatically backfilled.
+
+There is deliberately no dispatcher or public queue/status endpoint yet. Before
+dispatching, the next slice must independently authorize the holder and configured
+schema, recheck that the membership is still active and matches this exact term,
+persist the immutable outgoing request, and track ambiguous remote outcomes. Old
+queued terms must never issue a credential for a renewed or revoked membership.
+The real adapter, authorized wallet handoff and recovery worker require further
+commits. This story is not complete until real issuance is wired and verified.
 
 ## GitLab CI
 
