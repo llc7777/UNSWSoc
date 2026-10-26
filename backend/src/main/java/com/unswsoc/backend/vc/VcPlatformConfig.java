@@ -26,18 +26,6 @@ class VcPlatformConfig {
 
 	@Bean
 	@ConditionalOnProperty(name = "unswsoc.vc.mode", havingValue = "simulated", matchIfMissing = true)
-	SimulatedMembershipCredentialIssuer simulatedMembershipCredentialIssuer() {
-		return new SimulatedMembershipCredentialIssuer(Clock.systemUTC());
-	}
-
-	@Bean
-	@ConditionalOnProperty(name = "unswsoc.vc.mode", havingValue = "credworks")
-	MembershipCredentialIssuer unavailableMembershipCredentialIssuer() {
-		return new UnavailableMembershipCredentialIssuer();
-	}
-
-	@Bean
-	@ConditionalOnProperty(name = "unswsoc.vc.mode", havingValue = "simulated", matchIfMissing = true)
 	SimulatedVcPlatformClient simulatedVcPlatformClient() {
 		log.warn("EDU_VC test mode is on: every credential check is simulated");
 		return new SimulatedVcPlatformClient(Clock.systemUTC());
