@@ -21,7 +21,14 @@ import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.vc.SimulatedOutcome;
 import com.unswsoc.backend.vc.SimulatedVcPlatformClient;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
@@ -279,6 +286,36 @@ class RoleAccessTest {
 
 		mvc.perform(post("/auth/signin/start").session(session).with(csrf())).andExpect(status().isOk());
 		mvc.perform(get("/auth/me").session(session)).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void concurrentRequestsOnASuspendedSessionAllGetTheSameRefusal() throws Exception {
+		assign(RoleName.ADMIN, null);
+		suspend();
+
+		int callers = 8;
+		var ready = new CountDownLatch(callers);
+		var go = new CountDownLatch(1);
+		ExecutorService pool = Executors.newFixedThreadPool(callers);
+		try {
+			List<Future<Integer>> statuses = new ArrayList<>();
+			for (int i = 0; i < callers; i++) {
+				statuses.add(pool.submit(() -> {
+					ready.countDown();
+					go.await();
+					return call("/admin/probe").andReturn().getResponse().getStatus();
+				}));
+			}
+			ready.await();
+			go.countDown();
+			for (Future<Integer> status : statuses) {
+				assertThat(status.get(10, TimeUnit.SECONDS)).isEqualTo(401);
+			}
+		} finally {
+			pool.shutdownNow();
+		}
+		assertThat(session.isInvalid()).isTrue();
+		assertThat(probes.runs()).isZero();
 	}
 
 	private void suspend() {
