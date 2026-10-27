@@ -53,10 +53,22 @@ public class RoleRefreshFilter extends OncePerRequestFilter {
 				SecurityContextHolder.clearContext();
 				HttpSession session = request.getSession(false);
 				if (session != null) {
-					session.invalidate();
+					endSession(session);
 				}
 			}
 		}
 		chain.doFilter(request, response);
+	}
+
+	/**
+	 * Concurrent requests on one suspended session each get here; the first ends it and the rest find it
+	 * already ended, which is the outcome they wanted, so it is not an error.
+	 */
+	private static void endSession(HttpSession session) {
+		try {
+			session.invalidate();
+		} catch (IllegalStateException alreadyInvalidated) {
+			// another request ended this session first
+		}
 	}
 }
