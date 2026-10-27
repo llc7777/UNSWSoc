@@ -18,6 +18,10 @@ backend-check:
       alias: db
       variables:
         HEALTHCHECK_TCP_PORT: "5432"
+    - name: redis:8-alpine
+      alias: redis
+      variables:
+        HEALTHCHECK_TCP_PORT: "6379"
   variables:
     GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
     DB_HOST: db
@@ -26,6 +30,12 @@ backend-check:
     POSTGRES_USER: unswsoc_ci
     # Disposable credentials for this job's database service.
     POSTGRES_PASSWORD: unswsoc_ci_only
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+    REDIS_PASSWORD: ""
+    SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+    APP_SEED_ENABLED: "false"
+    VC_MODE: simulated
   cache:
     key:
       prefix: gradle

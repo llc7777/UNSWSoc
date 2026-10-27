@@ -17,8 +17,27 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     show-sql: true
+
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+    clean-disabled: true
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      connect-timeout: 3s
+      timeout: 3s
+
+  session:
+    redis:
+      namespace: ${SPRING_SESSION_REDIS_NAMESPACE:unswsoc:http-session}
+      flush-mode: immediate
+      save-mode: on-set-attribute
 
 server:
   port: ${SERVER_PORT:${BACKEND_PORT:8080}}
@@ -27,6 +46,7 @@ server:
       # Idle sessions expire; each request resets the clock.
       timeout: ${SESSION_TIMEOUT:30m}
       cookie:
+        name: ${SESSION_COOKIE_NAME:JSESSIONID}
         http-only: true
         # Secure cookies are only sent over HTTPS. Set SESSION_COOKIE_SECURE=false for plain
         # http://localhost in a browser that does not treat localhost as secure (e.g. Safari).
@@ -34,6 +54,8 @@ server:
         same-site: lax
 
 app:
+  database:
+    adopt-legacy: ${APP_DB_ADOPT_LEGACY:false}
   seed:
     enabled: ${APP_SEED_ENABLED:false}
 
@@ -43,6 +65,7 @@ logging:
 
 unswsoc:
   vc:
+    redis-namespace: ${VC_REDIS_NAMESPACE:unswsoc:vc}
     # EDU_VC client: "simulated" (test mode, default) or "credworks" (real CredWorks runtime)
     mode: ${VC_MODE:simulated}
     credworks:

@@ -18,10 +18,17 @@ import com.unswsoc.backend.vc.PresentationStatus;
 import com.unswsoc.backend.vc.VcPlatformClient;
 import com.unswsoc.backend.vc.VcPlatformException;
 import com.unswsoc.backend.vc.VerifiedClaims;
+import com.unswsoc.backend.vc.SimulatedVcPlatformClient;
+import com.unswsoc.backend.vc.SimulatedOutcome;
+import com.unswsoc.backend.vc.TestVcRequestStore;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -82,6 +89,58 @@ class AuthServiceTest {
 
 		verifyNoInteractions(users, contexts, csrf);
 		assertThat(session.getAttribute(AuthService.PENDING_REQUEST)).isEqualTo(REQUEST_ID);
+	}
+
+	@Test
+	void competingPollCannotInvalidateTheWinningBrowserSession() {
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(
+				PresentationResult.refused(PresentationStatus.INVALID, "REQUEST_NOT_FOUND", true));
+
+		assertRefused(RefusalReason.INVALID);
+
+		assertThat(session.isInvalid()).isFalse();
+		verifyNoInteractions(users, contexts, csrf);
+	}
+
+	@Test
+	void anotherInstanceCannotFinalizeOrInvalidateAnInFlightSuccessfulSignIn() throws Exception {
+		var requests = new TestVcRequestStore();
+		var firstClient = new SimulatedVcPlatformClient(Clock.systemUTC(), requests);
+		var secondClient = new SimulatedVcPlatformClient(Clock.systemUTC(), requests);
+		var firstService = new AuthService(firstClient, users, contexts, csrf);
+		var secondService = new AuthService(secondClient, users, contexts, csrf);
+		String id = firstService.startSignIn(req).requestId();
+		firstClient.present(id, SimulatedOutcome.VALID, "z1234567");
+		UUID userId = UUID.randomUUID();
+		CountDownLatch accountStarted = new CountDownLatch(1);
+		CountDownLatch releaseAccount = new CountDownLatch(1);
+		when(users.findOrCreateAccount("z1234567")).thenAnswer(invocation -> {
+			accountStarted.countDown();
+			if (!releaseAccount.await(5, TimeUnit.SECONDS)) {
+				throw new IllegalStateException("Test account was not released");
+			}
+			return new UserService.Account(userId, true, "z1234567", true);
+		});
+		when(users.rolesOf(userId)).thenReturn(Optional.of(Set.of(RoleName.STUDENT)));
+		when(users.recordSignInVerification(userId)).thenReturn(VERIFIED_AT);
+
+		try (var workers = Executors.newSingleThreadExecutor()) {
+			var winner = workers.submit(() -> firstService.completeSignIn(id, req, res));
+			try {
+				assertThat(accountStarted.await(5, TimeUnit.SECONDS)).isTrue();
+				var competingRequest = new MockHttpServletRequest();
+				competingRequest.setSession(session);
+				assertThatThrownBy(() -> secondService.completeSignIn(id, competingRequest, new MockHttpServletResponse()))
+						.isInstanceOf(SignInRefusedException.class);
+				assertThat(session.isInvalid()).isFalse();
+			} finally {
+				releaseAccount.countDown();
+			}
+			assertThat(winner.get(5, TimeUnit.SECONDS)).isPresent();
+		}
+		verify(users).recordSignInVerification(userId);
+		verify(contexts).saveContext(any(), any(), any());
+		assertThat(session.isInvalid()).isFalse();
 	}
 
 	@Test
