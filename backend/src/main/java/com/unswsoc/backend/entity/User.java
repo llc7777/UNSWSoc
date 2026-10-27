@@ -19,13 +19,9 @@ import com.unswsoc.backend.vc.StudentId;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import org.hibernate.annotations.Check;
 
 @Entity
 @Table(name = "users", uniqueConstraints = @UniqueConstraint(name = "uk_user_email", columnNames = "email"))
-// Same shape as StudentId, so a row that bypasses the service layer still cannot hold a bad zID.
-@Check(name = "ck_users_student_id_format",
-		constraints = "student_id IS NULL OR student_id ~ '^" + StudentId.PATTERN + "$'")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User {

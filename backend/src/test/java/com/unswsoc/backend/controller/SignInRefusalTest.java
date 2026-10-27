@@ -141,7 +141,7 @@ class SignInRefusalTest {
 	void malformedOrOverlengthStudentIdIsRefusedWithItsOwnCodeAndNothingIsStored(
 			String disclosed, String code, CapturedOutput output) throws Exception {
 		long usersBefore = users.count();
-		var session = new MockHttpSession();
+		var session = new RedisTestBrowser(mvc, sessions);
 		String requestId = start(session);
 		wallet.present(requestId, SimulatedOutcome.VALID, disclosed);
 
@@ -213,13 +213,7 @@ class SignInRefusalTest {
 
 	@Test
 	void databaseRejectsAStudentIdThatBypassesTheServiceLayer() {
-		// ddl-auto=update does not add a check constraint to a users table that already exists, so a stale
-		// local schema is skipped here until versioned migrations land.
-		Integer present = jdbc.queryForObject(
-				"select count(*) from pg_constraint where conname = 'ck_users_student_id_format'", Integer.class);
-		org.junit.jupiter.api.Assumptions.assumeTrue(present != null && present == 1,
-				"schema predates ck_users_student_id_format");
-
+		// ck_users_student_id_format comes from migration V3.
 		for (String bad : new String[] {"Z1234567", "z123456", "z12345678", " z1234567"}) {
 			org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
 					"insert into users (id, display_name, email, student_id, status, created_at, updated_at) "

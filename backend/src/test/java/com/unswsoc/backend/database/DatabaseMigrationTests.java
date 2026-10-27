@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -16,6 +17,7 @@ import java.util.UUID;
 import javax.sql.DataSource;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -39,7 +41,7 @@ class DatabaseMigrationTests {
 		withIsolatedSchema((schema, connection) -> {
 			Flyway flyway = flyway(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(2, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 			assertEquals(14, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
@@ -47,7 +49,7 @@ class DatabaseMigrationTests {
 			validateWithHibernate(schema);
 			assertEquals("validate", environment.getProperty("spring.jpa.hibernate.ddl-auto"));
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(2, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 		});
 	}
 
@@ -91,7 +93,59 @@ class DatabaseMigrationTests {
 			assertCurrentPendingIndex(connection);
 			validateWithHibernate(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(2, count(connection, "SELECT count(*) FROM flyway_schema_history"));
+			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history"));
+		});
+	}
+
+	@Test
+	void studentIdMigrationStandardisesExistingIdsAndEnforcesTheFormat() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			migrateTo(schema, "2");
+			insertUser(connection, " Z1234567\t");
+			insertUser(connection, "z7654321");
+			insertUser(connection, null);
+			flyway(schema).migrate();
+
+			assertEquals(1, count(connection, "SELECT count(*) FROM users WHERE student_id = 'z1234567'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM users WHERE student_id = 'z7654321'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM users WHERE student_id IS NULL"));
+			assertEquals(8, count(connection, "SELECT character_maximum_length FROM information_schema.columns "
+					+ "WHERE table_schema = '" + schema + "' AND table_name = 'users' AND column_name = 'student_id'"));
+			for (String bad : new String[] {"Z1234567", " z1234567", "z123456", "z12345678", "z123456a", "", "abc"}) {
+				SQLException refused = assertThrows(SQLException.class, () -> insertUser(connection, bad), bad);
+				// 23514 is the check constraint; 22001 is the shorter column. Either way nothing is stored.
+				assertTrue(refused.getSQLState().equals("23514") || refused.getSQLState().equals("22001"), bad);
+			}
+			validateWithHibernate(schema);
+		});
+	}
+
+	@Test
+	void studentIdMigrationRefusesRowsItCouldNotStandardiseAndChangesNothing() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			migrateTo(schema, "2");
+			insertUser(connection, "Z1234567");
+			insertUser(connection, "not-a-zid");
+
+			assertThrows(FlywayException.class, () -> flyway(schema).migrate());
+
+			assertEquals(1, count(connection, "SELECT count(*) FROM users WHERE student_id = 'Z1234567'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM users WHERE student_id = 'not-a-zid'"));
+			assertEquals(0, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE version = '3' AND success"));
+		});
+	}
+
+	@Test
+	void studentIdMigrationRefusesIdsThatOnlyDifferInCaseOrWhitespace() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			migrateTo(schema, "2");
+			insertUser(connection, "z1234567");
+			insertUser(connection, " Z1234567");
+
+			assertThrows(FlywayException.class, () -> flyway(schema).migrate());
+
+			assertEquals(2, count(connection, "SELECT count(*) FROM users"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM users WHERE student_id = ' Z1234567'"));
 		});
 	}
 
@@ -226,6 +280,22 @@ class DatabaseMigrationTests {
 		}
 		assertEquals(0, count(connection, "SELECT count(*) FROM pg_constraint WHERE conrelid = "
 				+ "'membership_applications'::regclass AND conname = 'uk_application_applicant_society'"));
+	}
+
+	private void migrateTo(String schema, String version) {
+		Flyway.configure().configuration(flyway(schema).getConfiguration()).target(version).load().migrate();
+	}
+
+	private static void insertUser(Connection connection, String studentId) throws SQLException {
+		try (PreparedStatement insert = connection.prepareStatement("INSERT INTO users(id,display_name,email,student_id,"
+				+ "status,created_at,updated_at) VALUES (?,?,?,?,'ACTIVE',now(),now())")) {
+			UUID id = UUID.randomUUID();
+			insert.setObject(1, id);
+			insert.setString(2, "Student");
+			insert.setString(3, id + "@unsw.invalid");
+			insert.setString(4, studentId);
+			insert.executeUpdate();
+		}
 	}
 
 	private Flyway flyway(String schema) {

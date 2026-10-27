@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
  * The one definition of a student ID (UNSW zID): a lowercase "z" and seven digits. Whatever a wallet
  * discloses is parsed here before any account lookup, so "Z1234567" and " z1234567 " are the same
  * student and nothing malformed reaches the users table. The accepted shape is also enforced by the
- * check constraint on users.student_id (see User).
+ * check constraint ck_users_student_id_format (migration V3), which must be changed together with this.
  */
 public final class StudentId {
 
