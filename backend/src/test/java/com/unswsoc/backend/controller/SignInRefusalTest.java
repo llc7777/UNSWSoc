@@ -28,7 +28,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockHttpSession;
+import org.springframework.session.SessionRepository;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -42,6 +42,7 @@ class SignInRefusalTest {
 	private static final String SENTINEL_ZID = "z9999123";
 
 	@Autowired MockMvc mvc;
+	@Autowired SessionRepository<?> sessions;
 	@Autowired UserRepository users;
 	@Autowired CredentialVerificationResultRepository verifications;
 	@Autowired SimulatedVcPlatformClient wallet;
@@ -60,7 +61,7 @@ class SignInRefusalTest {
 	void refusalCreatesNoSessionOrAccount(SimulatedOutcome outcome, String code, String vcCode, CapturedOutput output)
 			throws Exception {
 		long usersBefore = users.count();
-		var session = new MockHttpSession();
+		var session = new RedisTestBrowser(mvc, sessions);
 		String requestId = start(session);
 		wallet.present(requestId, outcome, SENTINEL_ZID);
 
@@ -87,14 +88,14 @@ class SignInRefusalTest {
 	void validCredentialSignsInAndCannotBeReplayed() throws Exception {
 		// Unique per run: the database outlives a single test run.
 		String zid = randomZid();
-		var session = new MockHttpSession();
+		var session = new RedisTestBrowser(mvc, sessions);
 		String requestId = start(session);
 
 		result(session, requestId).andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("PENDING"));
 
 		wallet.present(requestId, SimulatedOutcome.VALID, zid);
 		result(session, requestId).andExpect(status().isOk()).andExpect(jsonPath("$.roles[0]").value("STUDENT"));
-		mvc.perform(get("/auth/me").session(session)).andExpect(status().isOk());
+		session.perform(get("/auth/me")).andExpect(status().isOk());
 		var created = users.findByStudentId(zid).orElseThrow();
 		// Names are shown to other users, so nothing about the account may be derived from the zID.
 		assertThat(created.getDisplayName()).doesNotContainIgnoringCase(zid);
@@ -236,7 +237,7 @@ class SignInRefusalTest {
 		setStatus(user, UserStatus.SUSPENDED);
 		long verificationsBefore = verifications.findAllByUserId(user.getId()).size();
 
-		var session = new MockHttpSession();
+		var session = new RedisTestBrowser(mvc, sessions);
 		String requestId = start(session);
 		wallet.present(requestId, SimulatedOutcome.VALID, zid);
 		result(session, requestId)
@@ -258,11 +259,11 @@ class SignInRefusalTest {
 
 	@Test
 	void requestStartedInAnotherBrowserIsRefused(CapturedOutput output) throws Exception {
-		var victim = new MockHttpSession();
+		var victim = new RedisTestBrowser(mvc, sessions);
 		String requestId = start(victim);
 		wallet.present(requestId, SimulatedOutcome.VALID, SENTINEL_ZID);
 
-		result(new MockHttpSession(), requestId)
+		result(new RedisTestBrowser(mvc, sessions), requestId)
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("CREDENTIAL_INVALID"));
 
@@ -275,14 +276,14 @@ class SignInRefusalTest {
 	}
 
 	private ResultActions signIn(String zid) throws Exception {
-		var session = new MockHttpSession();
+		var session = new RedisTestBrowser(mvc, sessions);
 		String requestId = start(session);
 		wallet.present(requestId, SimulatedOutcome.VALID, zid);
 		return result(session, requestId).andExpect(status().isOk());
 	}
 
-	private String start(MockHttpSession session) throws Exception {
-		String body = mvc.perform(post("/auth/signin/start").session(session).with(csrf()))
+	private String start(RedisTestBrowser session) throws Exception {
+		String body = session.perform(post("/auth/signin/start").with(csrf()))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.walletUri").isNotEmpty())
 				.andExpect(jsonPath("$.requestedClaims").isArray())
@@ -291,8 +292,8 @@ class SignInRefusalTest {
 		return JsonPath.read(body, "$.requestId");
 	}
 
-	private ResultActions result(MockHttpSession session, String requestId) throws Exception {
-		return mvc.perform(post("/auth/signin/result").session(session).with(csrf())
+	private ResultActions result(RedisTestBrowser session, String requestId) throws Exception {
+		return session.perform(post("/auth/signin/result").with(csrf())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"requestId\":\"" + requestId + "\"}"));
 	}

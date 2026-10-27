@@ -9,6 +9,7 @@ import org.springframework.security.config.annotation.web.configuration.WebSecur
 class VcPlatformConfigTest {
 
 	private final ApplicationContextRunner runner = new ApplicationContextRunner()
+			.withBean(VcRequestStore.class, TestVcRequestStore::new)
 			.withUserConfiguration(VcPlatformConfig.class);
 
 	@Test
