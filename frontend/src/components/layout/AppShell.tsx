@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { AccountSuspendedDialog } from "@/components/auth/AccountSuspendedDialog";
 import { SessionExpiredDialog } from "@/components/auth/SessionExpiredDialog";
 import { AccessDenied } from "@/components/layout/AccessDenied";
 import { Footer } from "@/components/shared/Footer";
@@ -87,7 +86,6 @@ export function AppShell({ children, allow }: AppShellProps) {
       </div>
       <Footer />
       <SessionExpiredDialog />
-      <AccountSuspendedDialog />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Jost } from "next/font/google";
+import { AccountSuspendedDialog } from "@/components/auth/AccountSuspendedDialog";
 import { AuthProvider } from "@/lib/auth";
 import "./globals.css";
 
@@ -17,7 +18,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${jost.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          {children}
+          <AccountSuspendedDialog />
+        </AuthProvider>
       </body>
     </html>
   );

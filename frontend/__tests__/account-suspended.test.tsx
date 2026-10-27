@@ -92,17 +92,21 @@ test("tells a signed-in student their account was suspended", async () => {
   expect(await screen.findByText("Account suspended")).toBeDefined();
 });
 
-test("Close forgets the user and goes to the landing page", async () => {
+test("forgets the user at once and keeps the message up, until Close goes to the landing page", async () => {
   renderDialog({ userId: "u", roles: ["STUDENT"] });
   await screen.findByText("signed in");
-  announce();
-  await screen.findByText("Account suspended");
+  // From now on the server no longer knows this session
   fetchMock.mockImplementation(async () => apiError(401, "ACCOUNT_SUSPENDED"));
+
+  announce();
+
+  expect(await screen.findByText("signed out")).toBeDefined();
+  expect(screen.getByText("Account suspended")).toBeDefined();
+  expect(replace).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
   await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
-  expect(await screen.findByText("signed out")).toBeDefined();
   expect(screen.queryByText("Account suspended")).toBeNull();
 });
 
