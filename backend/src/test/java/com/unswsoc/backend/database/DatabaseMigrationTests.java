@@ -1,0 +1,279 @@
+package com.unswsoc.backend.database;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.Map;
+import java.util.UUID;
+
+import javax.sql.DataSource;
+
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.env.Environment;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
+import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
+
+// Catalog checks hold a separate connection while Flyway acquires its migration connections.
+@SpringBootTest(properties = {"app.seed.enabled=false", "spring.datasource.hikari.maximum-pool-size=6"})
+class DatabaseMigrationTests {
+
+	@Autowired
+	private DataSource dataSource;
+	@Autowired
+	private Environment environment;
+
+	@Test
+	void freshDatabaseMigratesThenValidatesWithoutHibernateSchemaWrites() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway flyway = flyway(schema);
+			LegacySchemaAdoption.migrate(flyway, false);
+			assertEquals(2, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(14, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
+					+ schema + "' AND table_name <> 'flyway_schema_history'"));
+			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
+			assertCurrentPendingIndex(connection);
+			validateWithHibernate(schema);
+			assertEquals("validate", environment.getProperty("spring.jpa.hibernate.ddl-auto"));
+			LegacySchemaAdoption.migrate(flyway, false);
+			assertEquals(2, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+		});
+	}
+
+	@Test
+	void legacyUpgradePreservesRowsAndIdsAndAllowsReapplication() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			UUID applicant = UUID.randomUUID();
+			UUID reviewer = UUID.randomUUID();
+			UUID society = UUID.randomUUID();
+			UUID application = UUID.randomUUID();
+			execute(connection, "INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES ('"
+					+ applicant + "','Existing student','legacy.student@example.test','ACTIVE',now(),now()), ('"
+					+ reviewer + "','Existing executive','legacy.executive@example.test','ACTIVE',now(),now())");
+			execute(connection, "INSERT INTO societies(id,slug,name,description,status,created_at,updated_at) VALUES ('"
+					+ society + "','legacy-chess','Existing chess','Existing description','APPROVED',now(),now())");
+			execute(connection, "INSERT INTO roles(name) VALUES ('STUDENT'),('EXECUTIVE'),('ADMIN')");
+			execute(connection, "INSERT INTO role_assignments(id,user_id,role_name,society_id) VALUES ('"
+					+ UUID.randomUUID() + "','" + reviewer + "','EXECUTIVE','" + society + "')");
+			execute(connection, "INSERT INTO memberships(id,user_id,society_id,status,joined_at) VALUES ('"
+					+ UUID.randomUUID() + "','" + reviewer + "','" + society + "','ACTIVE',now())");
+			execute(connection, "INSERT INTO membership_applications(id,applicant_id,society_id,status,applied_at,"
+					+ "reviewed_at,reviewed_by_id) VALUES ('" + application + "','" + applicant + "','" + society
+					+ "','REJECTED',now(),now(),'" + reviewer + "')");
+			Flyway flyway = flyway(schema);
+			assertThrows(IllegalStateException.class, () -> LegacySchemaAdoption.migrate(flyway, false));
+			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+			LegacySchemaAdoption.migrate(flyway, true);
+			assertEquals(2, count(connection, "SELECT count(*) FROM users"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM societies WHERE id = '" + society + "'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM memberships"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM role_assignments WHERE user_id = '" + reviewer + "'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM membership_applications WHERE id = '" + application + "'"));
+			assertDoesNotThrow(() -> execute(connection, pendingApplication(applicant, society)));
+			SQLException duplicate = assertThrows(SQLException.class,
+					() -> execute(connection, pendingApplication(applicant, society)));
+			assertEquals("23505", duplicate.getSQLState());
+			assertDoesNotThrow(() -> execute(connection, "UPDATE societies SET status = 'REJECTED' WHERE id = '" + society + "'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE type = 'BASELINE' AND version = '1'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE type = 'SQL' AND version = '2' AND success"));
+			assertCurrentPendingIndex(connection);
+			validateWithHibernate(schema);
+			LegacySchemaAdoption.migrate(flyway, false);
+			assertEquals(2, count(connection, "SELECT count(*) FROM flyway_schema_history"));
+		});
+	}
+
+	@Test
+	void unknownTablesAreRefusedBeforeAnyBaselineIsWritten() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			execute(connection, "CREATE TABLE unknown_customer_records(id UUID PRIMARY KEY)");
+			IllegalStateException error = assertThrows(IllegalStateException.class,
+					() -> LegacySchemaAdoption.migrate(flyway(schema), true));
+			assertTrue(error.getMessage().contains("Legacy schema adoption refused"));
+			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+		});
+	}
+
+	@Test
+	void incompatibleColumnsAreRefusedBeforeAnyBaselineIsWritten() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			execute(connection, "ALTER TABLE users ALTER COLUMN email TYPE VARCHAR(300)");
+			assertThrows(IllegalStateException.class, () -> LegacySchemaAdoption.migrate(flyway(schema), true));
+			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+		});
+	}
+
+	@Test
+	void changedCheckRulesAreRefusedBeforeAnyBaselineIsWritten() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			execute(connection, "ALTER TABLE events DROP CONSTRAINT ck_event_dates");
+			execute(connection, "ALTER TABLE events ADD CHECK (ends_at >= starts_at)");
+			assertThrows(IllegalStateException.class, () -> LegacySchemaAdoption.migrate(flyway(schema), true));
+			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+		});
+	}
+
+	@Test
+	void separateBallotForeignKeysCannotReplaceTheRequiredCompositeKey() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			execute(connection, "ALTER TABLE vote_ballots DROP CONSTRAINT fk_vote_ballot_option");
+			execute(connection, "ALTER TABLE vote_ballots ADD FOREIGN KEY(option_id) REFERENCES vote_options(id)");
+			assertThrows(IllegalStateException.class, () -> LegacySchemaAdoption.migrate(flyway(schema), true));
+			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+		});
+	}
+
+	@Test
+	void additionalRoleIndexKeyCannotWeakenRoleScopeUniqueness() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			execute(connection, "ALTER TABLE role_assignments ADD COLUMN title VARCHAR(50)");
+			execute(connection, "DROP INDEX uk_role_assignment_scope");
+			execute(connection, "CREATE UNIQUE INDEX uk_role_assignment_scope ON role_assignments "
+					+ "(user_id, role_name, society_id, title) NULLS NOT DISTINCT");
+			assertThrows(IllegalStateException.class, () -> LegacySchemaAdoption.migrate(flyway(schema), true));
+			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+		});
+	}
+
+	@Test
+	void partialRoleIndexCannotReplaceGlobalAndSocietyScopeUniqueness() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			execute(connection, "DROP INDEX uk_role_assignment_scope");
+			execute(connection, "CREATE UNIQUE INDEX uk_role_assignment_scope ON role_assignments "
+					+ "(user_id, role_name, society_id) NULLS NOT DISTINCT WHERE role_name = 'EXECUTIVE'");
+			assertThrows(IllegalStateException.class, () -> LegacySchemaAdoption.migrate(flyway(schema), true));
+			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+		});
+	}
+
+	@Test
+	void regroupedBooleanCheckIsNotMistakenForKnownRoleScopeRule() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			execute(connection, "ALTER TABLE role_assignments DROP CONSTRAINT ck_role_assignment_scope");
+			execute(connection, "ALTER TABLE role_assignments ADD CONSTRAINT ck_role_assignment_scope CHECK "
+					+ "(role_name = 'EXECUTIVE' AND (society_id IS NOT NULL OR role_name IN ('STUDENT','ADMIN')) "
+					+ "AND society_id IS NULL)");
+			assertThrows(IllegalStateException.class, () -> LegacySchemaAdoption.migrate(flyway(schema), true));
+			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+		});
+	}
+
+	@Test
+	void unknownNonemptyDatabaseIsNeverAutomaticallyBaselined() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			execute(connection, "CREATE TABLE unrelated_records(id UUID PRIMARY KEY)");
+			assertThrows(IllegalStateException.class, () -> LegacySchemaAdoption.migrate(flyway(schema), false));
+			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+		});
+	}
+
+	private void createLegacySchema(Connection connection) throws SQLException {
+		ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/V1__initial_schema.sql"));
+		execute(connection, "DROP TABLE membership_issuance_jobs");
+		execute(connection, "ALTER TABLE users DROP COLUMN student_id");
+		execute(connection, "ALTER TABLE societies DROP COLUMN category, DROP COLUMN requested_by_id, "
+				+ "DROP COLUMN reviewed_by_id, DROP COLUMN rejection_reason");
+		execute(connection, "ALTER TABLE role_assignments DROP COLUMN title");
+		execute(connection, "ALTER TABLE societies DROP CONSTRAINT ck_society_status");
+		execute(connection, "ALTER TABLE societies ADD CONSTRAINT societies_status_check "
+				+ "CHECK (status IN ('PENDING','APPROVED','SUSPENDED'))");
+		execute(connection, "DROP INDEX uk_application_pending");
+		execute(connection, "ALTER TABLE membership_applications ADD CONSTRAINT uk_application_applicant_society "
+				+ "UNIQUE (applicant_id,society_id)");
+	}
+
+	private void validateWithHibernate(String schema) {
+		LocalContainerEntityManagerFactoryBean factory = new LocalContainerEntityManagerFactoryBean();
+		factory.setDataSource(dataSource);
+		factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
+		factory.setPackagesToScan("com.unswsoc.backend.entity");
+		factory.setPersistenceUnitName("migration-validation-" + schema);
+		factory.setJpaPropertyMap(Map.of("hibernate.hbm2ddl.auto", "validate", "hibernate.default_schema", schema,
+				"hibernate.physical_naming_strategy", "org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy"));
+		try {
+			assertDoesNotThrow(factory::afterPropertiesSet);
+		} finally {
+			factory.destroy();
+		}
+	}
+
+	private void assertCurrentPendingIndex(Connection connection) throws SQLException {
+		try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+				"SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'uk_application_pending'")) {
+			assertTrue(result.next());
+			assertTrue(result.getString(1).contains("UNIQUE INDEX"));
+			assertTrue(result.getString(1).contains("WHERE"));
+			assertTrue(result.getString(1).contains("PENDING"));
+		}
+		assertEquals(0, count(connection, "SELECT count(*) FROM pg_constraint WHERE conrelid = "
+				+ "'membership_applications'::regclass AND conname = 'uk_application_applicant_society'"));
+	}
+
+	private Flyway flyway(String schema) {
+		return Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
+				.locations("classpath:db/migration").baselineOnMigrate(false).cleanDisabled(true).load();
+	}
+
+	private void withIsolatedSchema(SchemaTest test) throws Exception {
+		// Random test-only schemas never touch application rows or the public schema.
+		String schema = "migration_test_" + UUID.randomUUID().toString().replace("-", "");
+		try (Connection connection = dataSource.getConnection()) {
+			execute(connection, "CREATE SCHEMA " + schema);
+			try {
+				connection.setSchema(schema);
+				test.run(schema, connection);
+			} finally {
+				connection.setSchema("public");
+				execute(connection, "DROP SCHEMA " + schema + " CASCADE");
+			}
+		}
+	}
+
+	private static String pendingApplication(UUID applicant, UUID society) {
+		return "INSERT INTO membership_applications(id,applicant_id,society_id,status,applied_at) VALUES ('"
+				+ UUID.randomUUID() + "','" + applicant + "','" + society + "','PENDING',now())";
+	}
+
+	private static boolean tableExists(Connection connection, String schema, String table) throws SQLException {
+		try (ResultSet result = connection.getMetaData().getTables(null, schema, table, new String[] {"TABLE"})) {
+			return result.next();
+		}
+	}
+
+	private static int count(Connection connection, String sql) throws SQLException {
+		try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(sql)) {
+			result.next();
+			return result.getInt(1);
+		}
+	}
+
+	private static void execute(Connection connection, String sql) throws SQLException {
+		try (Statement statement = connection.createStatement()) {
+			statement.execute(sql);
+		}
+	}
+
+	@FunctionalInterface
+	private interface SchemaTest {
+		void run(String schema, Connection connection) throws Exception;
+	}
+}
