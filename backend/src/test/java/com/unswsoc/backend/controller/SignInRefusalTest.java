@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.unswsoc.backend.config.RequestIdFilter;
+import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.entity.VerificationPurpose;
 import com.unswsoc.backend.entity.VerificationStatus;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
@@ -124,6 +125,34 @@ class SignInRefusalTest {
 			assertThat(v.getVerificationStatus()).isEqualTo(VerificationStatus.VALID);
 		});
 		assertThat(output.getOut()).doesNotContain(zid);
+	}
+
+	@Test
+	void suspendedAccountIsRefusedAtSignInWithNoSession() throws Exception {
+		String zid = randomZid();
+		signIn(zid);
+		var user = users.findByStudentId(zid).orElseThrow();
+		setStatus(user, UserStatus.SUSPENDED);
+		long verificationsBefore = verifications.findAllByUserId(user.getId()).size();
+
+		var session = new MockHttpSession();
+		String requestId = start(session);
+		wallet.present(requestId, SimulatedOutcome.VALID, zid);
+		result(session, requestId)
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+
+		assertThat(session.isInvalid()).isTrue();
+		assertThat(verifications.findAllByUserId(user.getId())).hasSize((int) verificationsBefore);
+
+		// Reinstated: the same student can sign in again
+		setStatus(user, UserStatus.ACTIVE);
+		signIn(zid);
+	}
+
+	private void setStatus(com.unswsoc.backend.entity.User user, UserStatus status) {
+		user.setStatus(status);
+		users.save(user);
 	}
 
 	@Test
