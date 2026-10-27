@@ -13,6 +13,7 @@ import com.unswsoc.backend.dto.ExecutiveSocietyResponse;
 import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipApplication;
+import com.unswsoc.backend.entity.MembershipIssuanceJob;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
@@ -20,6 +21,7 @@ import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
 import com.unswsoc.backend.exception.ApplicationNotFoundException;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.MembershipIssuanceJobRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import org.springframework.security.access.AccessDeniedException;
@@ -37,14 +39,17 @@ public class MembershipReviewService {
 	private final MembershipRepository memberships;
 	private final RoleAssignmentRepository roleAssignments;
 	private final UserRepository users;
+	private final MembershipIssuanceJobRepository issuanceJobs;
 	private final Clock clock;
 
 	public MembershipReviewService(MembershipApplicationRepository applications, MembershipRepository memberships,
-			RoleAssignmentRepository roleAssignments, UserRepository users, Clock clock) {
+			RoleAssignmentRepository roleAssignments, UserRepository users,
+			MembershipIssuanceJobRepository issuanceJobs, Clock clock) {
 		this.applications = applications;
 		this.memberships = memberships;
 		this.roleAssignments = roleAssignments;
 		this.users = users;
+		this.issuanceJobs = issuanceJobs;
 		this.clock = clock;
 	}
 
@@ -82,13 +87,16 @@ public class MembershipReviewService {
 		application.approve(users.getReferenceById(executiveId), now);
 
 		Instant expiresAt = endOfYear(now);
-		return memberships.findByUserIdAndSocietyId(application.getApplicant().getId(), societyId)
+		Membership membership = memberships.findByUserIdAndSocietyId(application.getApplicant().getId(), societyId)
 				.map(returning -> {
 					returning.renew(now, expiresAt);
 					return returning;
 				})
 				.orElseGet(() -> memberships.save(new Membership(
 						application.getApplicant(), application.getSociety(), MembershipStatus.ACTIVE, now, expiresAt)));
+		// Commit the intent with approval. No remote issuer call can roll back the membership.
+		issuanceJobs.save(new MembershipIssuanceJob(application, membership, now));
+		return membership;
 	}
 
 	@Transactional
