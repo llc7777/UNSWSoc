@@ -289,4 +289,21 @@ class VoteServiceTests {
 
 		assertEquals("robotics-vote", votes.findById(vote.voteId()).orElseThrow().getSlug());
 	}
+
+	@Test
+	void slugMakesRoomForLongSuffixes() {
+		String base = "robotics-" + "a".repeat(120);
+
+		assertEquals(100, VoteService.fit(base, "-1000").length());
+		assertTrue(VoteService.fit(base, "-1000").endsWith("a-1000"));
+		assertEquals(100, VoteService.fit(base, "-2").length());
+		assertEquals("robotics-short-2", VoteService.fit("robotics-short", "-2"));
+	}
+
+	@Test
+	void slugNeverEndsInADoubleDashWhenCut() {
+		String base = "a".repeat(94) + "-" + "b".repeat(20);
+
+		assertEquals("a".repeat(94) + "-1000", VoteService.fit(base, "-1000"));
+	}
 }
