@@ -13,6 +13,8 @@ import com.unswsoc.backend.dto.ExecutiveSocietyResponse;
 import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipApplication;
+import com.unswsoc.backend.entity.MembershipIssuanceJob;
+import com.unswsoc.backend.entity.MembershipIssuanceJobStatus;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.Role;
 import com.unswsoc.backend.entity.RoleAssignment;
@@ -25,6 +27,7 @@ import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
 import com.unswsoc.backend.exception.ApplicationNotFoundException;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.MembershipIssuanceJobRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
@@ -39,6 +42,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.dao.DataIntegrityViolationException;
+import jakarta.persistence.EntityManager;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -78,6 +83,12 @@ class MembershipReviewTests {
 
 	@Autowired
 	private MembershipApplicationRepository applications;
+
+	@Autowired
+	private MembershipIssuanceJobRepository issuanceJobs;
+
+	@Autowired
+	private EntityManager entityManager;
 
 	private Society society;
 	private Society otherSociety;
@@ -173,6 +184,79 @@ class MembershipReviewTests {
 	}
 
 	@Test
+	void approvalPersistsIssuanceIntentWithoutAnyIssuerOrWalletBean() {
+		MembershipApplication application = apply(applicant, society, NOW.minusSeconds(3600));
+		Membership membership = reviews.approve(exec.getId(), society.getId(), application.getId());
+		entityManager.flush();
+		entityManager.clear();
+
+		MembershipIssuanceJob job = issuanceJobs.findByApplicationId(application.getId()).orElseThrow();
+		assertThat(job.getId()).isNotNull();
+		assertThat(job.getMembership().getId()).isEqualTo(membership.getId());
+		assertThat(job.getStatus()).isEqualTo(MembershipIssuanceJobStatus.WAITING_FOR_HOLDER);
+		assertThat(job.getQueuedAt()).isEqualTo(NOW);
+		assertThat(job.getValidFrom()).isEqualTo(NOW);
+		assertThat(job.getValidUntil()).isEqualTo(END_OF_YEAR);
+		assertThat(memberships.findById(membership.getId()).orElseThrow().getStatus()).isEqualTo(MembershipStatus.ACTIVE);
+	}
+
+	@Test
+	void duplicateApprovalDoesNotCreateAnotherIssuanceOperation() {
+		MembershipApplication application = apply(applicant, society, NOW.minusSeconds(3600));
+		Membership membership = reviews.approve(exec.getId(), society.getId(), application.getId());
+		UUID operationId = issuanceJobs.findByApplicationId(application.getId()).orElseThrow().getId();
+
+		assertThatThrownBy(() -> reviews.approve(exec.getId(), society.getId(), application.getId()))
+				.isInstanceOf(ApplicationAlreadyDecidedException.class);
+		assertThat(issuanceJobs.findAllByMembershipIdOrderByQueuedAtAsc(membership.getId()))
+				.extracting(MembershipIssuanceJob::getId).containsExactly(operationId);
+	}
+
+	@Test
+	void databasePreventsTwoJobsForTheSameApprovedApplication() {
+		MembershipApplication application = apply(applicant, society, NOW.minusSeconds(3600));
+		Membership membership = reviews.approve(exec.getId(), society.getId(), application.getId());
+		issuanceJobs.flush();
+
+		assertThatThrownBy(() -> issuanceJobs.saveAndFlush(new MembershipIssuanceJob(application, membership, NOW)))
+				.isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	@Test
+	void laterMembershipChangesDoNotRewriteTheQueuedTerm() {
+		MembershipApplication application = apply(applicant, society, NOW.minusSeconds(3600));
+		Membership membership = reviews.approve(exec.getId(), society.getId(), application.getId());
+		membership.renew(NOW.plusSeconds(86400), END_OF_YEAR.plusSeconds(86400));
+		entityManager.flush();
+		entityManager.clear();
+
+		MembershipIssuanceJob job = issuanceJobs.findByApplicationId(application.getId()).orElseThrow();
+		assertThat(job.getValidFrom()).isEqualTo(NOW);
+		assertThat(job.getValidUntil()).isEqualTo(END_OF_YEAR);
+	}
+
+	@Test
+	void unapprovedOrMismatchedMembershipCannotBecomeAnIssuanceJob() {
+		MembershipApplication application = apply(applicant, society, NOW.minusSeconds(3600));
+		Membership membership = memberships.save(new Membership(applicant, society, MembershipStatus.ACTIVE, NOW, END_OF_YEAR));
+		assertThatThrownBy(() -> new MembershipIssuanceJob(application, membership, NOW))
+				.isInstanceOf(IllegalArgumentException.class);
+		application.approve(exec, NOW);
+		Membership unrelated = memberships.save(new Membership(user("Other Member"), society,
+				MembershipStatus.ACTIVE, NOW, END_OF_YEAR));
+		assertThatThrownBy(() -> new MembershipIssuanceJob(application, unrelated, NOW))
+				.isInstanceOf(IllegalArgumentException.class);
+		Membership expired = new Membership(applicant, society, MembershipStatus.EXPIRED, NOW, END_OF_YEAR);
+		assertThatThrownBy(() -> new MembershipIssuanceJob(application, expired, NOW))
+				.isInstanceOf(IllegalArgumentException.class);
+		Membership elsewhere = new Membership(applicant, otherSociety, MembershipStatus.ACTIVE, NOW, END_OF_YEAR);
+		assertThatThrownBy(() -> new MembershipIssuanceJob(application, elsewhere, NOW))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> new MembershipIssuanceJob(application, membership, END_OF_YEAR))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
 	void approvingAReturningMemberRenewsTheirExistingMembership() {
 		Membership lapsed = memberships.save(new Membership(applicant, society, MembershipStatus.EXPIRED,
 				NOW.minus(Duration.ofDays(400)), NOW.minus(Duration.ofDays(35))));
@@ -185,6 +269,33 @@ class MembershipReviewTests {
 		assertThat(renewed.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
 		assertThat(renewed.getJoinedAt()).isEqualTo(NOW);
 		assertThat(renewed.getExpiresAt()).isEqualTo(END_OF_YEAR);
+		assertThat(issuanceJobs.findByApplicationId(application.getId()).orElseThrow().getMembership().getId())
+				.isEqualTo(lapsed.getId());
+	}
+
+	@Test
+	void renewalQueuesANewOperationAndPreservesThePreviousTerm() {
+		Instant previousStart = NOW.minus(Duration.ofDays(400));
+		Instant previousEnd = NOW.minus(Duration.ofDays(35));
+		Membership membership = memberships.save(new Membership(applicant, society,
+				MembershipStatus.ACTIVE, previousStart, previousEnd));
+		MembershipApplication previous = applications.save(new MembershipApplication(applicant, society,
+				ApplicationStatus.APPROVED, previousStart.minusSeconds(3600), previousStart, exec));
+		MembershipIssuanceJob previousJob = issuanceJobs.save(new MembershipIssuanceJob(previous, membership, previousStart));
+		MembershipApplication current = apply(applicant, society, NOW.minusSeconds(3600));
+
+		reviews.approve(exec.getId(), society.getId(), current.getId());
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(issuanceJobs.findAllByMembershipIdOrderByQueuedAtAsc(membership.getId())).hasSize(2);
+		MembershipIssuanceJob oldJob = issuanceJobs.findById(previousJob.getId()).orElseThrow();
+		assertThat(oldJob.getValidFrom()).isEqualTo(previousStart);
+		assertThat(oldJob.getValidUntil()).isEqualTo(previousEnd);
+		MembershipIssuanceJob newJob = issuanceJobs.findByApplicationId(current.getId()).orElseThrow();
+		assertThat(newJob.getId()).isNotEqualTo(oldJob.getId());
+		assertThat(newJob.getValidFrom()).isEqualTo(NOW);
+		assertThat(newJob.getValidUntil()).isEqualTo(END_OF_YEAR);
 	}
 
 	@Test
@@ -197,6 +308,7 @@ class MembershipReviewTests {
 		assertThat(application.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
 		assertThat(application.getReviewedBy().getId()).isEqualTo(exec.getId());
 		assertThat(memberships.findByUserIdAndSocietyId(applicant.getId(), society.getId())).isEmpty();
+		assertThat(issuanceJobs.findByApplicationId(application.getId())).isEmpty();
 	}
 
 	@Test
@@ -210,6 +322,7 @@ class MembershipReviewTests {
 		assertThatThrownBy(() -> reviews.reject(otherExec.getId(), society.getId(), application.getId()))
 				.isInstanceOf(AccessDeniedException.class);
 		assertThat(application.getStatus()).isEqualTo(ApplicationStatus.PENDING);
+		assertThat(issuanceJobs.findByApplicationId(application.getId())).isEmpty();
 	}
 
 	@Test

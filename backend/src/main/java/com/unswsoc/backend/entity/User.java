@@ -85,6 +85,10 @@ public class User {
 		this.studentId = studentId;
 	}
 
+	public void setStatus(UserStatus status) {
+		this.status = Objects.requireNonNull(status, "status is required");
+	}
+
 	@PrePersist
 	private void onCreate() {
 		Instant now = Instant.now();
