@@ -121,6 +121,115 @@ class DatabaseMigrationTests {
 		});
 	}
 
+	@ParameterizedTest
+	@MethodSource("incompatibleStudentIdIndexes")
+	void incompatibleStudentIdIndexesAreRefusedBeforeBaselineWithoutChangingRows(String definition) throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			execute(connection, "ALTER TABLE users ADD COLUMN student_id VARCHAR(20)");
+			execute(connection, studentAccount(UUID.randomUUID(), "first@example.test", "z1000001"));
+			execute(connection, studentAccount(UUID.randomUUID(), "second@example.test", "z1000002"));
+			execute(connection, definition);
+			String before = userRowsFingerprint(connection);
+
+			IllegalStateException error = assertThrows(IllegalStateException.class,
+					() -> LegacySchemaAdoption.migrate(flyway(schema), true));
+
+			assertTrue(error.getMessage().contains("Incompatible uk_user_student_id"));
+			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+			assertEquals(before, userRowsFingerprint(connection));
+		});
+	}
+
+	private static Stream<String> incompatibleStudentIdIndexes() {
+		return Stream.of(
+				"CREATE INDEX uk_user_student_id ON users(student_id)",
+				"CREATE UNIQUE INDEX uk_user_student_id ON users(email)",
+				"CREATE UNIQUE INDEX uk_user_student_id ON societies(slug)",
+				"CREATE UNIQUE INDEX uk_user_student_id ON users(student_id,email)",
+				"CREATE UNIQUE INDEX uk_user_student_id ON users(student_id) WHERE status = 'ACTIVE'",
+				"CREATE UNIQUE INDEX uk_user_student_id ON users(lower(student_id))",
+				"CREATE UNIQUE INDEX uk_user_student_id ON users(student_id) INCLUDE(email)",
+				"CREATE UNIQUE INDEX uk_user_student_id ON users(student_id) NULLS NOT DISTINCT",
+				"ALTER TABLE users ADD CONSTRAINT uk_user_student_id UNIQUE(student_id) DEFERRABLE INITIALLY DEFERRED",
+				"CREATE SEQUENCE uk_user_student_id");
+	}
+
+	@Test
+	void invalidStudentIdIndexIsRefusedBeforeBaselineWithoutChangingRows() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			execute(connection, "ALTER TABLE users ADD COLUMN student_id VARCHAR(20)");
+			execute(connection, studentAccount(UUID.randomUUID(), "first@example.test", "z1000001"));
+			execute(connection, studentAccount(UUID.randomUUID(), "second@example.test", "z1000001"));
+			// A failed concurrent build leaves the real PostgreSQL invalid-index state behind.
+			SQLException duplicate = assertThrows(SQLException.class,
+					() -> execute(connection, "CREATE UNIQUE INDEX CONCURRENTLY uk_user_student_id ON users(student_id)"));
+			assertEquals("23505", duplicate.getSQLState());
+			assertEquals(1, count(connection, "SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+					+ "WHERE i.indrelid = 'users'::regclass AND c.relname = 'uk_user_student_id' AND NOT i.indisvalid"));
+			String before = userRowsFingerprint(connection);
+
+			IllegalStateException error = assertThrows(IllegalStateException.class,
+					() -> LegacySchemaAdoption.migrate(flyway(schema), true));
+
+			assertTrue(error.getMessage().contains("Incompatible uk_user_student_id"));
+			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+			assertEquals(before, userRowsFingerprint(connection));
+		});
+	}
+
+	@Test
+	void duplicateStudentIdsWithoutAnIndexAreRefusedBeforeBaselineWithoutChangingRows() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			execute(connection, "ALTER TABLE users ADD COLUMN student_id VARCHAR(20)");
+			execute(connection, studentAccount(UUID.randomUUID(), "first@example.test", "z1000001"));
+			execute(connection, studentAccount(UUID.randomUUID(), "second@example.test", "z1000001"));
+			String before = userRowsFingerprint(connection);
+
+			IllegalStateException error = assertThrows(IllegalStateException.class,
+					() -> LegacySchemaAdoption.migrate(flyway(schema), true));
+
+			assertTrue(error.getMessage().contains("Duplicate users.student_id"));
+			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+			assertEquals(before, userRowsFingerprint(connection));
+		});
+	}
+
+	@ParameterizedTest
+	@MethodSource("compatibleStudentIdSchemas")
+	void supportedStudentIdSchemasAdoptAndPreventDuplicateAccounts(String preparation) throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			if (!preparation.isEmpty()) {
+				execute(connection, preparation);
+				execute(connection, studentAccount(UUID.randomUUID(), "existing@example.test", "z1000001"));
+			}
+			String before = userRowsFingerprint(connection);
+
+			LegacySchemaAdoption.migrate(flyway(schema), true);
+
+			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE type = 'BASELINE'"));
+			// Missing columns legitimately change row JSON, so compare existing student rows only.
+			if (!preparation.isEmpty()) {
+				assertEquals(before, userRowsFingerprint(connection));
+			}
+			execute(connection, studentAccount(UUID.randomUUID(), "new@example.test", "z1000002"));
+			SQLException duplicate = assertThrows(SQLException.class,
+					() -> execute(connection, studentAccount(UUID.randomUUID(), "duplicate@example.test", "z1000002")));
+			assertEquals("23505", duplicate.getSQLState());
+			assertDoesNotThrow(() -> execute(connection, studentAccount(UUID.randomUUID(), "unlinked1@example.test", null)));
+			assertDoesNotThrow(() -> execute(connection, studentAccount(UUID.randomUUID(), "unlinked2@example.test", null)));
+		});
+	}
+
+	private static Stream<String> compatibleStudentIdSchemas() {
+		return Stream.of("", "ALTER TABLE users ADD COLUMN student_id VARCHAR(20)",
+				"ALTER TABLE users ADD COLUMN student_id VARCHAR(20); "
+						+ "CREATE UNIQUE INDEX uk_user_student_id ON users(student_id)");
+	}
+
 	@Test
 	void changedCheckRulesAreRefusedBeforeAnyBaselineIsWritten() throws Exception {
 		withIsolatedSchema((schema, connection) -> {
@@ -309,6 +418,20 @@ class DatabaseMigrationTests {
 	private static String pendingApplication(UUID applicant, UUID society) {
 		return "INSERT INTO membership_applications(id,applicant_id,society_id,status,applied_at) VALUES ('"
 				+ UUID.randomUUID() + "','" + applicant + "','" + society + "','PENDING',now())";
+	}
+
+	private static String studentAccount(UUID id, String email, String studentId) {
+		String value = studentId == null ? "NULL" : "'" + studentId + "'";
+		return "INSERT INTO users(id,display_name,email,student_id,status,created_at,updated_at) VALUES ('"
+				+ id + "','Existing student','" + email + "'," + value + ",'ACTIVE',now(),now())";
+	}
+
+	private static String userRowsFingerprint(Connection connection) throws SQLException {
+		try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+				"SELECT md5(string_agg(row_to_json(u)::text, '' ORDER BY id)) FROM users u")) {
+			result.next();
+			return result.getString(1);
+		}
 	}
 
 	private static boolean tableExists(Connection connection, String schema, String table) throws SQLException {

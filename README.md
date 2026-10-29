@@ -159,6 +159,8 @@ explicit operator operation, not part of a mock reset or ordinary persistent sta
 3. Set `APP_DB_ADOPT_LEGACY=true` in private `.env` and rerun the same persistent
    startup command. Preflight accepts only the known 13 application tables plus
    optional `membership_issuance_jobs`, expected columns/types, keys and constraints.
+   An existing `uk_user_student_id` must be a valid unique index on `users.student_id`;
+   incompatible indexes and duplicate nonnull student IDs are refused before baseline.
    Unknown or incompatible schemas fail rather than receiving an automatic baseline.
 4. After successful preflight, adoption records baseline version 1 and applies V2.
    Verify existing account/society/application IDs and counts, migration history,
@@ -186,6 +188,13 @@ A request's profile, remote session/capability and deadline are shared across ba
 instances; Spring Session Redis also preserves the browser-to-request binding and
 signed-in session when a backend restarts. Separate namespaces isolate session data
 from VC state and isolate the two modes. Logout invalidates the shared browser session.
+
+Spring Boot binds session settings under `spring.session.data.redis`, including the
+configured namespace and immediate flush mode. After upgrading from an older build
+that used the default `spring:session` namespace, sign in again; old keys expire normally.
+Redis also coordinates presentation allocation and cooldown per browser session.
+Concurrent starts across instances reuse one presentation, and polling checks its
+shared browser binding instead of a potentially stale HTTP session wrapper.
 
 Lua scripts claim a request atomically before a destructive provider call:
 `PENDING -> PROCESSING -> COMPLETED`. A nonfinal provider result releases the claim
@@ -463,8 +472,9 @@ starts per rolling minute and a five-second browser cooldown. Configure
 and `retention` in the backend configuration after confirming runtime limits with
 the client. The retention default is ten minutes. Admission and runtime failures
 return retryable HTTP 429 or 503 responses with `Retry-After`, without invalidating
-an existing authenticated session. The limits are local to one backend process;
-multiple replicas require shared admission state or equivalent gateway limits.
+an existing authenticated session. Browser cooldown and request reuse are shared in
+Redis. Overall outstanding-allocation and per-minute limits remain local to one backend
+process; multiple replicas require shared admission state or equivalent gateway limits.
 
 ## PostgreSQL schema
 

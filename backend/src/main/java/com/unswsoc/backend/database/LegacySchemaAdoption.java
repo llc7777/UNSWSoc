@@ -92,6 +92,7 @@ public final class LegacySchemaAdoption {
 			}
 		}
 		verifyUnique(connection, schema, "users", Set.of("email"));
+		verifyStudentIdIndex(connection, schema);
 		verifyUnique(connection, schema, "societies", Set.of("slug"));
 		verifyUnique(connection, schema, "memberships", Set.of("user_id", "society_id"));
 		verifyUnique(connection, schema, "events", Set.of("slug"));
@@ -349,6 +350,37 @@ public final class LegacySchemaAdoption {
 		}
 		if (!indexes.containsValue(wanted)) {
 			throw unsupported("Missing unique key on " + table + " " + wanted);
+		}
+	}
+
+	private static void verifyStudentIdIndex(Connection connection, String schema) throws SQLException {
+		// V2's IF NOT EXISTS checks the name only, so an incompatible relation must fail before baseline.
+		try (PreparedStatement statement = connection.prepareStatement("""
+				SELECT i.indisunique AND i.indisvalid AND i.indisready AND i.indislive AND i.indimmediate
+				  AND NOT i.indnullsnotdistinct AND i.indpred IS NULL AND i.indexprs IS NULL
+				  AND i.indnkeyatts = 1 AND i.indnatts = 1 AND i.indkey[0] = a.attnum
+				  AND t.relname = 'users' AND t.relnamespace = n.oid AS compatible
+				FROM pg_class named JOIN pg_namespace n ON n.oid = named.relnamespace
+				LEFT JOIN pg_index i ON i.indexrelid = named.oid
+				LEFT JOIN pg_class t ON t.oid = i.indrelid
+				LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attname = 'student_id' AND NOT a.attisdropped
+				WHERE n.nspname = ? AND named.relname = 'uk_user_student_id'
+				""")) {
+			statement.setString(1, schema);
+			try (ResultSet result = statement.executeQuery()) {
+				if (result.next() && !result.getBoolean("compatible")) {
+					throw unsupported("Incompatible uk_user_student_id; expected a valid unique index on users.student_id");
+				}
+			}
+		}
+		if (columns(connection, schema, "users").containsKey("student_id")) {
+			try (java.sql.Statement statement = connection.createStatement();
+					ResultSet result = statement.executeQuery("SELECT 1 FROM " + quote(schema) + ".users "
+							+ "WHERE student_id IS NOT NULL GROUP BY student_id HAVING count(*) > 1 LIMIT 1")) {
+				if (result.next()) {
+					throw unsupported("Duplicate users.student_id values prevent the required unique index");
+				}
+			}
 		}
 	}
 

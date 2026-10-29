@@ -34,10 +34,11 @@ spring:
       timeout: 3s
 
   session:
-    redis:
-      namespace: ${SPRING_SESSION_REDIS_NAMESPACE:unswsoc:http-session}
-      flush-mode: immediate
-      save-mode: on-set-attribute
+    data:
+      redis:
+        namespace: ${SPRING_SESSION_REDIS_NAMESPACE:unswsoc:http-session}
+        flush-mode: immediate
+        save-mode: on-set-attribute
 
 server:
   port: ${SERVER_PORT:${BACKEND_PORT:8080}}

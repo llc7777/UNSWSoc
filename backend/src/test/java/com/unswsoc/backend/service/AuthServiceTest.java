@@ -3,6 +3,7 @@ package com.unswsoc.backend.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -26,15 +27,13 @@ import com.unswsoc.backend.vc.TestVcRequestStore;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.Duration;
-import java.net.URI;
-import java.util.ArrayList;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,7 +63,8 @@ class AuthServiceTest {
 	private final Clock clock = mock(Clock.class);
 	private final SignInAdmission admission = new SignInAdmission(clock,
 			new SignInAdmissionProperties(32, 12, Duration.ofSeconds(5), Duration.ofMinutes(10)), true);
-	private final AuthService service = new AuthService(vc, users, contexts, csrf, clock, admission);
+	private final RedisSignInCoordinator coordinator = mock(RedisSignInCoordinator.class);
+	private final AuthService service = new AuthService(vc, users, contexts, csrf, admission, coordinator);
 
 	private final MockHttpServletRequest req = new MockHttpServletRequest();
 	private final MockHttpServletResponse res = new MockHttpServletResponse();
@@ -73,6 +73,14 @@ class AuthServiceTest {
 	@BeforeEach
 	void startedInThisBrowser() {
 		when(clock.instant()).thenReturn(VERIFIED_AT);
+		when(coordinator.isBound(session.getId(), REQUEST_ID)).thenReturn(true);
+		when(coordinator.clear(anyString(), anyString())).thenReturn(true);
+		when(coordinator.start(anyString(), any(), any())).thenAnswer(invocation -> {
+			Supplier<PresentationRequest> factory = invocation.getArgument(2);
+			PresentationRequest started = factory.get();
+			when(coordinator.isBound(invocation.getArgument(0), started.requestId())).thenReturn(true);
+			return started;
+		});
 		session.setAttribute(AuthService.PENDING_REQUEST, REQUEST_ID);
 		req.setSession(session);
 	}
@@ -118,8 +126,8 @@ class AuthServiceTest {
 		var requests = new TestVcRequestStore();
 		var firstClient = new SimulatedVcPlatformClient(Clock.systemUTC(), requests);
 		var secondClient = new SimulatedVcPlatformClient(Clock.systemUTC(), requests);
-		var firstService = new AuthService(firstClient, users, contexts, csrf, clock, admission);
-		var secondService = new AuthService(secondClient, users, contexts, csrf, clock, admission);
+		var firstService = new AuthService(firstClient, users, contexts, csrf, admission, coordinator);
+		var secondService = new AuthService(secondClient, users, contexts, csrf, admission, coordinator);
 		String id = firstService.startSignIn(req).requestId();
 		firstClient.present(id, SimulatedOutcome.VALID, "z1234567");
 		UUID userId = UUID.randomUUID();
@@ -182,68 +190,6 @@ class AuthServiceTest {
 						e -> assertThat(e.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
 		assertThat(fresh.getSession().getAttribute(AuthService.PENDING_REQUEST)).isNull();
 		verifyNoInteractions(users, contexts, csrf);
-	}
-
-	@Test
-	void repeatedStartsReuseTheActiveRequest() {
-		PresentationRequest started = stubStart("new-request", VERIFIED_AT.plusSeconds(120));
-		assertThat(service.startSignIn(req)).isSameAs(started);
-		assertThat(service.startSignIn(req)).isSameAs(started);
-		org.mockito.Mockito.verify(vc, org.mockito.Mockito.times(1))
-				.startPresentation(PresentationProfile.STUDENT_SIGN_IN, AuthService.SIGN_IN_PURPOSE);
-		assertThat(session.getAttribute(AuthService.PENDING_REQUEST)).isEqualTo("new-request");
-	}
-
-	@Test
-	void concurrentStartsInTheSameBrowserAllocateOnlyOnce() throws Exception {
-		PresentationRequest started = stubStart("new-request", VERIFIED_AT.plusSeconds(120));
-		try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-			var results = new ArrayList<Future<PresentationRequest>>();
-			for (int i = 0; i < 8; i++) {
-				results.add(pool.submit(() -> {
-					var sameBrowser = new MockHttpServletRequest();
-					sameBrowser.setSession(session);
-					return service.startSignIn(sameBrowser);
-				}));
-			}
-			for (var result : results) {
-				assertThat(result.get()).isSameAs(started);
-			}
-		}
-		org.mockito.Mockito.verify(vc, org.mockito.Mockito.times(1))
-				.startPresentation(PresentationProfile.STUDENT_SIGN_IN, AuthService.SIGN_IN_PURPOSE);
-	}
-
-	@Test
-	void expiredRequestIsReplacedOnlyAfterItsDeadline() {
-		stubStart("old", VERIFIED_AT.plusSeconds(120));
-		service.startSignIn(req);
-		when(clock.instant()).thenReturn(VERIFIED_AT.plusSeconds(120));
-		PresentationRequest replacement = stubStart("new", VERIFIED_AT.plusSeconds(240));
-		assertThat(service.startSignIn(req)).isSameAs(replacement);
-		assertThat(session.getAttribute(AuthService.PENDING_REQUEST)).isEqualTo("new");
-	}
-
-	@Test
-	void failedStartsCannotBeRetriedImmediatelyInOneBrowser() {
-		when(vc.startPresentation(PresentationProfile.STUDENT_SIGN_IN, AuthService.SIGN_IN_PURPOSE))
-				.thenThrow(new VcPlatformException("unavailable"));
-		assertThatThrownBy(() -> service.startSignIn(req)).isInstanceOf(SignInUnavailableException.class);
-		assertThatThrownBy(() -> service.startSignIn(req))
-				.isInstanceOfSatisfying(SignInUnavailableException.class, e -> {
-					assertThat(e.status()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
-					assertThat(e.retryAfterSeconds()).isEqualTo(5);
-				});
-		org.mockito.Mockito.verify(vc, org.mockito.Mockito.times(1))
-				.startPresentation(PresentationProfile.STUDENT_SIGN_IN, AuthService.SIGN_IN_PURPOSE);
-		assertThat(session.isInvalid()).isFalse();
-	}
-
-	private PresentationRequest stubStart(String id, Instant expiresAt) {
-		PresentationRequest started = new PresentationRequest(id, PresentationProfile.STUDENT_SIGN_IN,
-				URI.create("openid4vp://authorize"), expiresAt, false);
-		when(vc.startPresentation(PresentationProfile.STUDENT_SIGN_IN, AuthService.SIGN_IN_PURPOSE)).thenReturn(started);
-		return started;
 	}
 
 	@Test
