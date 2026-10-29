@@ -447,6 +447,19 @@ queued terms must never issue a credential for a renewed or revoked membership.
 The real adapter, authorized wallet handoff and recovery worker require further
 commits. This story is not complete until real issuance is wired and verified.
 
+## Git workflow
+
+`dev` is the integration branch. Create feature and fix branches from the latest
+`origin/dev`, include the Jira key in their names and commits, and target their MRs
+at `dev`. Every merge needs peer review and passing CI.
+
+`main` is reserved for demo releases through a reviewed MR from `dev` to `main`.
+If changes have landed only on `main`, restore them to `dev` through an integration
+MR without rewriting history. Do not push directly to either shared branch.
+
+The `merge-request-target` CI job rejects feature and fix MRs targeting `main`.
+A Maintainer must enable **Pipelines must succeed** for this to block merges.
+
 ## GitLab CI
 
 Existing merge request, default-branch, and dev-branch pipelines run backend checks against a fresh CI database. To block failed pipelines from merging, a Maintainer must enable **Settings > Merge requests > Merge checks > Pipelines must succeed** and leave skipped pipelines excluded from success. A compatible Linux container runner is required.
