@@ -483,6 +483,30 @@ queued terms must never issue a credential for a renewed or revoked membership.
 The real adapter, authorized wallet handoff and recovery worker require further
 commits. This story is not complete until real issuance is wired and verified.
 
+### Rechecking a queued job's membership eligibility
+
+`MembershipIssuanceEligibilityService.check(jobId)` is an internal, read-only
+pre-dispatch check. It compares the job's approved validity snapshot with the
+current membership and returns `ELIGIBLE` or a specific refusal reason. Only a
+waiting job with an approved application, the matching student and society, an
+active membership and an exactly matching term can be eligible. Its term must
+have started and must not have reached its expiry. Suspended accounts and
+societies that are no longer approved are refused too.
+
+The repository reads scalar values in one database statement rather than trusting
+a previously loaded JPA entity. Repeated checks therefore observe changes visible
+to the current transaction even when managed entities are stale. The clock is
+sampled after the query, and timestamp comparisons retain stored precision. A
+missing job is ineligible; a database failure propagates and must never be treated
+as permission to issue. Checking does not update the job, membership or approval.
+
+This result is a point-in-time membership check, not holder authorization, a job
+claim, an issuance result or a reservation. It must not be cached as permission
+for later dispatch. A future dispatcher must use it at dispatch time and coordinate
+concurrent renewal/revocation with its claim and send workflow. There is still no
+dispatcher or public eligibility/status endpoint, and no real issuer call is made.
+No database migration is needed for this check.
+
 ## Git workflow
 
 `dev` is the integration branch. Create feature and fix branches from the latest
