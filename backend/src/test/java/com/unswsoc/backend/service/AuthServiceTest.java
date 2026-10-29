@@ -59,13 +59,14 @@ class AuthServiceTest {
 
 	private final VcPlatformClient vc = mock(VcPlatformClient.class);
 	private final UserService users = mock(UserService.class);
+	private final CredentialCheckLog checkLog = mock(CredentialCheckLog.class);
 	private final SecurityContextRepository contexts = mock(SecurityContextRepository.class);
 	private final SessionAuthenticationStrategy csrf = mock(SessionAuthenticationStrategy.class);
 	private final Clock clock = mock(Clock.class);
 	private final SignInAdmission admission = new SignInAdmission(clock,
 			new SignInAdmissionProperties(32, 12, Duration.ofSeconds(5), Duration.ofMinutes(10)), true);
 	private final RedisSignInCoordinator coordinator = mock(RedisSignInCoordinator.class);
-	private final AuthService service = new AuthService(vc, users, contexts, csrf, admission, coordinator);
+	private final AuthService service = new AuthService(vc, users, checkLog, contexts, csrf, admission, coordinator);
 
 	private final MockHttpServletRequest req = new MockHttpServletRequest();
 	private final MockHttpServletResponse res = new MockHttpServletResponse();
@@ -127,8 +128,8 @@ class AuthServiceTest {
 		var requests = new TestVcRequestStore();
 		var firstClient = new SimulatedVcPlatformClient(Clock.systemUTC(), requests);
 		var secondClient = new SimulatedVcPlatformClient(Clock.systemUTC(), requests);
-		var firstService = new AuthService(firstClient, users, contexts, csrf, admission, coordinator);
-		var secondService = new AuthService(secondClient, users, contexts, csrf, admission, coordinator);
+		var firstService = new AuthService(firstClient, users, checkLog, contexts, csrf, admission, coordinator);
+		var secondService = new AuthService(secondClient, users, checkLog, contexts, csrf, admission, coordinator);
 		String id = firstService.startSignIn(req).requestId();
 		firstClient.present(id, SimulatedOutcome.VALID, "z1234567");
 		UUID userId = UUID.randomUUID();
