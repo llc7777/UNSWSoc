@@ -250,6 +250,42 @@ erDiagram
     credential_verification_results o|..o{ vote_ballots : verification_result_id
 ```
 
+## Real CredWorks sign-in
+
+Set `VC_MODE=credworks`, `VC_MANAGEMENT_URL` and `VC_MANAGEMENT_TOKEN` only after
+registering the runtime. Also set `VC_INSTITUTION_ID`, `VC_ISSUER_DID`,
+`VC_VERIFIER_DID`, `VC_ISSUER_KEY_THUMBPRINT` and `VC_VERIFIER_KEY_THUMBPRINT` from
+the accepted issuer and registered verifier configuration. Key thumbprints are
+43-character base64url SHA-256 JWK thumbprints. Missing trust settings prevent
+real mode from starting; simulated mode does not require them.
+
+The portal checks the exact Education credential type, definition and version,
+request profile, disclosure paths, key pins and evidence delivery deadline before
+returning verified claims. Evidence stays in memory and is never persisted or
+logged. The account namespace belongs to this one pinned issuer and institution.
+Do not switch to another issuer or institution against an existing account database
+without an account migration. Supporting multiple issuers requires issuer-scoped
+account keys first.
+
+Before enabling real sign-in, complete a live wallet test on the agreed Android
+release: approve sign-in and confirm account continuity; decline a request; test
+expiry, replay and runtime unavailability; then return from the wallet near the
+displayed deadline. Unit tests use mocked runtime responses and do not establish
+physical wallet compatibility. Keep management tokens, capabilities, credential
+payloads and student IDs out of test logs and screenshots.
+
+Real sign-in starts reuse the browser's active request. Expired requests can be
+replaced, but the runtime exposes no cancellation endpoint, so abandoned and
+ambiguous starts continue to count against admission capacity through expiry and
+a retention interval. Real mode defaults to 32 outstanding allocations, 12 new
+starts per rolling minute and a five-second browser cooldown. Configure
+`unswsoc.auth.sign-in.max-outstanding`, `starts-per-minute`, `browser-cooldown`
+and `retention` in the backend configuration after confirming runtime limits with
+the client. The retention default is ten minutes. Admission and runtime failures
+return retryable HTTP 429 or 503 responses with `Retry-After`, without invalidating
+an existing authenticated session. The limits are local to one backend process;
+multiple replicas require shared admission state or equivalent gateway limits.
+
 ## PostgreSQL schema
 
 | Table | Column | SQL type | Nullable | Key / reference |
@@ -470,6 +506,19 @@ for later dispatch. A future dispatcher must use it at dispatch time and coordin
 concurrent renewal/revocation with its claim and send workflow. There is still no
 dispatcher or public eligibility/status endpoint, and no real issuer call is made.
 No database migration is needed for this check.
+
+## Git workflow
+
+`dev` is the integration branch. Create feature and fix branches from the latest
+`origin/dev`, include the Jira key in their names and commits, and target their MRs
+at `dev`. Every merge needs peer review and passing CI.
+
+`main` is reserved for demo releases through a reviewed MR from `dev` to `main`.
+If changes have landed only on `main`, restore them to `dev` through an integration
+MR without rewriting history. Do not push directly to either shared branch.
+
+The `merge-request-target` CI job rejects feature and fix MRs targeting `main`.
+A Maintainer must enable **Pipelines must succeed** for this to block merges.
 
 ## GitLab CI
 

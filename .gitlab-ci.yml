@@ -10,6 +10,14 @@ stages:
 default:
   interruptible: true
 
+merge-request-target:
+  stage: verify
+  image: node:24-bookworm-slim
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  script:
+    - sh scripts/check-mr-target.sh
+
 backend-check:
   stage: verify
   image: eclipse-temurin:21-jdk

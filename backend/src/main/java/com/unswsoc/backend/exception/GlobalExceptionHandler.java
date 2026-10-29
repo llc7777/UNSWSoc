@@ -13,6 +13,13 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+	@ExceptionHandler(SignInUnavailableException.class)
+	ResponseEntity<ApiError> unavailable(SignInUnavailableException e) {
+		return ResponseEntity.status(e.status())
+				.header("Retry-After", Long.toString(e.retryAfterSeconds()))
+				.body(ApiError.of(e.status().value(), "SIGN_IN_UNAVAILABLE", e.getMessage()));
+	}
+
 	@ExceptionHandler(SignInRefusedException.class)
 	ResponseEntity<ApiError> refused(SignInRefusedException e) {
 		var reason = e.reason();
