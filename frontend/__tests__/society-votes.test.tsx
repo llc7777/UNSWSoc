@@ -17,7 +17,12 @@ const DAY = 24 * 60 * 60 * 1000;
 const iso = (offsetDays: number) =>
   new Date(Date.now() + offsetDays * DAY).toISOString();
 
-function vote(title: string, opensIn: number, closesIn: number) {
+function vote(
+  title: string,
+  opensIn: number,
+  closesIn: number,
+  ballotCount = 0,
+) {
   return {
     voteId: title,
     societyId: SOCIETY,
@@ -31,6 +36,7 @@ function vote(title: string, opensIn: number, closesIn: number) {
       { optionId: `${title}-1`, label: "Yes", position: 1 },
       { optionId: `${title}-2`, label: "No", position: 2 },
     ],
+    ballotCount,
   };
 }
 
@@ -47,15 +53,19 @@ function backend({
   votes = [] as unknown[],
   mine = MINE as unknown[],
   created,
+  updated,
 }: {
   votes?: unknown[];
   mine?: unknown[];
   created?: Response;
+  updated?: Response;
 }) {
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     if (init?.method === "POST")
       return created ?? new Response(null, { status: 500 });
+    if (init?.method === "PUT")
+      return updated ?? new Response(null, { status: 500 });
     if (url === "/api/executive/societies") return json(mine);
     if (url === VOTES) return json(votes);
     return new Response(null, { status: 404 });
@@ -174,4 +184,58 @@ test("a refused vote keeps the form open with a reason", async () => {
     await screen.findByText(/The vote wasn't saved. Check that it closes/),
   ).toBeDefined();
   expect(screen.getByRole("form")).toBeDefined();
+});
+
+test("a vote with ballots is locked and can't be edited", async () => {
+  backend({ votes: [vote("President", -1, 1, 3)] });
+
+  render(<SocietyVotes societyId={SOCIETY} />);
+
+  expect(await screen.findByText("Locked · 3 votes cast")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Edit President" })).toBeNull();
+});
+
+test("editing a vote fills the form and sends a PUT for that vote", async () => {
+  const original = vote("President", 1, 3);
+  backend({
+    votes: [original],
+    updated: json({ ...original, title: "President 2027" }),
+  });
+  render(<SocietyVotes societyId={SOCIETY} />);
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Edit President" }),
+  );
+  expect((screen.getByLabelText("Question") as HTMLInputElement).value).toBe(
+    "President",
+  );
+  expect((screen.getByLabelText("Option 2") as HTMLInputElement).value).toBe(
+    "No",
+  );
+  fill("Question", "President 2027");
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  expect(await screen.findByText('"President 2027" saved')).toBeDefined();
+  const [url, init] = fetchMock.mock.calls.find(
+    ([, init]) => init?.method === "PUT",
+  )!;
+  expect(url).toBe(`${VOTES}/President`);
+  expect(JSON.parse(String(init?.body)).title).toBe("President 2027");
+});
+
+test("an edit that loses the race to the first ballot explains why", async () => {
+  backend({
+    votes: [vote("President", 1, 3)],
+    updated: new Response(null, { status: 409 }),
+  });
+  render(<SocietyVotes societyId={SOCIETY} />);
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Edit President" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  expect(
+    await screen.findByText(/Someone has already voted, so this vote can't/),
+  ).toBeDefined();
 });

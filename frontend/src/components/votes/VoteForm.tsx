@@ -15,6 +15,13 @@ type Errors = Partial<Record<Field, string>>;
 // datetime-local gives "2026-11-02T18:00" in the browser's time zone, the backend wants an instant
 const toInstant = (value: string) => new Date(value).toISOString();
 
+// The reverse, so an existing vote's times show in the browser's time zone when editing
+function toLocalInput(instant: string) {
+  const date = new Date(instant);
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
 function check(
   title: string,
   opensAt: string,
@@ -39,22 +46,41 @@ function check(
   return { errors, labels };
 }
 
-/** The create-a-vote form on an executive's Votes page. */
-export function CreateVoteForm({
+function saveProblem(error: unknown) {
+  if (error instanceof ApiError && error.status === 409)
+    return "Someone has already voted, so this vote can't be changed any more.";
+  if (error instanceof ApiError && error.status === 400)
+    return "The vote wasn't saved. Check that it closes in the future and the options are different.";
+  return "The vote wasn't saved. Try again.";
+}
+
+/** Creates a vote, or edits one when `vote` is given, on an executive's Votes page. */
+export function VoteForm({
   societyId,
-  onCreated,
+  vote,
+  onSaved,
   onCancel,
 }: {
   societyId: string;
-  onCreated: (vote: VoteResponse) => void;
+  vote?: VoteResponse;
+  onSaved: (vote: VoteResponse) => void;
   onCancel: () => void;
 }) {
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [opensAt, setOpensAt] = useState("");
-  const [closesAt, setClosesAt] = useState("");
-  const [cutoff, setCutoff] = useState("");
-  const [options, setOptions] = useState(["", ""]);
+  const editing = vote !== undefined;
+  const [title, setTitle] = useState(vote?.title ?? "");
+  const [description, setDescription] = useState(vote?.description ?? "");
+  const [opensAt, setOpensAt] = useState(
+    vote ? toLocalInput(vote.opensAt) : "",
+  );
+  const [closesAt, setClosesAt] = useState(
+    vote ? toLocalInput(vote.closesAt) : "",
+  );
+  const [cutoff, setCutoff] = useState(
+    vote ? toLocalInput(vote.eligibilityCutoff) : "",
+  );
+  const [options, setOptions] = useState(
+    vote ? vote.options.map((o) => o.label) : ["", ""],
+  );
   const [errors, setErrors] = useState<Errors>({});
   const [problem, setProblem] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -85,21 +111,20 @@ export function CreateVoteForm({
     };
     setSaving(true);
     try {
+      const votes = `/societies/${encodeURIComponent(societyId)}/votes`;
       const response = await apiFetch(
-        `/societies/${encodeURIComponent(societyId)}/votes`,
+        vote !== undefined
+          ? `${votes}/${encodeURIComponent(vote.voteId)}`
+          : votes,
         {
-          method: "POST",
+          method: vote !== undefined ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         },
       );
-      onCreated((await response.json()) as VoteResponse);
+      onSaved((await response.json()) as VoteResponse);
     } catch (error) {
-      setProblem(
-        error instanceof ApiError && error.status === 400
-          ? "The vote wasn't saved. Check that it closes in the future and the options are different."
-          : "The vote wasn't saved. Try again.",
-      );
+      setProblem(saveProblem(error));
     } finally {
       setSaving(false);
     }
@@ -109,10 +134,10 @@ export function CreateVoteForm({
     <form
       onSubmit={submit}
       noValidate
-      aria-label="Create a vote"
+      aria-label={editing ? "Edit vote" : "Create a vote"}
       className="flex max-w-3xl flex-col gap-6 rounded-lg border border-border-grey p-6"
     >
-      <h2 className="text-title-3">New vote</h2>
+      <h2 className="text-title-3">{editing ? "Edit vote" : "New vote"}</h2>
       {problem !== undefined && <AlertBanner variant="error" title={problem} />}
       <TextField
         label="Question"
@@ -193,7 +218,7 @@ export function CreateVoteForm({
       </fieldset>
       <div className="flex gap-3">
         <Button type="submit" disabled={saving}>
-          {saving ? "Creating…" : "Create vote"}
+          {saving ? "Saving…" : editing ? "Save changes" : "Create vote"}
         </Button>
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel

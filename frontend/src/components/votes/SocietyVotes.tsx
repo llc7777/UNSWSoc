@@ -10,23 +10,17 @@ import { Table } from "@/components/shared/Table";
 import { Toast } from "@/components/shared/Toast";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { ExecutiveSocietyResponse, VoteResponse } from "@/lib/types";
-import { CreateVoteForm } from "./CreateVoteForm";
+import { VoteBadge, formatDateTime } from "./VoteBadge";
+import { VoteForm } from "./VoteForm";
 
 type Load =
   | { state: "loading" }
   | { state: "error"; status: number }
   | { state: "ready"; societyName: string; votes: VoteResponse[] };
 
-const dateTimeFormat = new Intl.DateTimeFormat("en-AU", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone: "Australia/Sydney",
-});
-const formatDateTime = (value: string) =>
-  dateTimeFormat.format(new Date(value));
+// Which form is open: none, a new vote, or the vote being edited
+type Editing =
+  { mode: "none" } | { mode: "create" } | { mode: "edit"; vote: VoteResponse };
 
 const json = <T,>(path: string) =>
   apiFetch(path).then((r) => r.json() as Promise<T>);
@@ -34,24 +28,16 @@ const json = <T,>(path: string) =>
 const newestFirst = (a: VoteResponse, b: VoteResponse) =>
   b.opensAt.localeCompare(a.opensAt);
 
-// The backend stores OPEN for every live vote, so upcoming and closed come from the times
-function VoteBadge({ vote, now }: { vote: VoteResponse; now: number }) {
-  if (vote.status === "CANCELLED")
-    return <StatusBadge variant="neutral">Cancelled</StatusBadge>;
-  if (now < Date.parse(vote.opensAt))
-    return <StatusBadge variant="info">Upcoming</StatusBadge>;
-  if (now < Date.parse(vote.closesAt))
-    return <StatusBadge variant="active">Open</StatusBadge>;
-  return <StatusBadge variant="neutral">Closed</StatusBadge>;
-}
+const ballotsCast = (count: number) =>
+  count === 1 ? "1 vote cast" : `${count} votes cast`;
 
-/** H18CBANANA-26: a society's executives create votes for AGM elections and motions. */
+/** H18CBANANA-26: a society's executives create and edit votes for AGM elections and motions. */
 export function SocietyVotes({ societyId }: { societyId: string }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [creating, setCreating] = useState(false);
-  const [created, setCreated] = useState<string>();
+  const [editing, setEditing] = useState<Editing>({ mode: "none" });
+  const [saved, setSaved] = useState<string>();
   const [now, setNow] = useState(() => Date.now());
-  const dismissCreated = useCallback(() => setCreated(undefined), []);
+  const dismissSaved = useCallback(() => setSaved(undefined), []);
   const base = `/societies/${encodeURIComponent(societyId)}`;
 
   useEffect(() => {
@@ -81,15 +67,22 @@ export function SocietyVotes({ societyId }: { societyId: string }) {
     };
   }, [base, societyId]);
 
-  function add(vote: VoteResponse) {
+  function save(vote: VoteResponse) {
+    const created = editing.mode === "create";
     setLoad((current) =>
       current.state === "ready"
-        ? { ...current, votes: [vote, ...current.votes].sort(newestFirst) }
+        ? {
+            ...current,
+            votes: [
+              vote,
+              ...current.votes.filter((v) => v.voteId !== vote.voteId),
+            ].sort(newestFirst),
+          }
         : current,
     );
     setNow(Date.now());
-    setCreating(false);
-    setCreated(`"${vote.title}" created`);
+    setEditing({ mode: "none" });
+    setSaved(created ? `"${vote.title}" created` : `"${vote.title}" saved`);
   }
 
   if (load.state === "loading") {
@@ -133,9 +126,9 @@ export function SocietyVotes({ societyId }: { societyId: string }) {
 
   return (
     <div className="flex flex-col gap-10">
-      {created !== undefined && (
-        <Toast variant="success" onDismiss={dismissCreated}>
-          {created}
+      {saved !== undefined && (
+        <Toast variant="success" onDismiss={dismissSaved}>
+          {saved}
         </Toast>
       )}
       <PageHeading
@@ -146,16 +139,21 @@ export function SocietyVotes({ societyId }: { societyId: string }) {
           label: "Applications and members",
         }}
       />
-      {creating ? (
-        <CreateVoteForm
-          societyId={societyId}
-          onCreated={add}
-          onCancel={() => setCreating(false)}
-        />
-      ) : (
-        <Button className="self-start" onClick={() => setCreating(true)}>
+      {editing.mode === "none" ? (
+        <Button
+          className="self-start"
+          onClick={() => setEditing({ mode: "create" })}
+        >
           Create vote
         </Button>
+      ) : (
+        <VoteForm
+          key={editing.mode === "edit" ? editing.vote.voteId : "new"}
+          societyId={societyId}
+          vote={editing.mode === "edit" ? editing.vote : undefined}
+          onSaved={save}
+          onCancel={() => setEditing({ mode: "none" })}
+        />
       )}
       {load.votes.length === 0 ? (
         <StatusPanel icon="info" title="No votes yet">
@@ -170,6 +168,7 @@ export function SocietyVotes({ societyId }: { societyId: string }) {
             { header: "Closes" },
             { header: "Options" },
             { header: "Status" },
+            { header: "Actions" },
           ]}
           rows={load.votes.map((vote) => ({
             id: vote.voteId,
@@ -183,6 +182,20 @@ export function SocietyVotes({ societyId }: { societyId: string }) {
               </span>,
               vote.options.map((o) => o.label).join(", "),
               <VoteBadge key="status" vote={vote} now={now} />,
+              vote.ballotCount > 0 ? (
+                <StatusBadge key="actions" variant="neutral">
+                  Locked · {ballotsCast(vote.ballotCount)}
+                </StatusBadge>
+              ) : (
+                <Button
+                  key="actions"
+                  variant="outline"
+                  aria-label={`Edit ${vote.title}`}
+                  onClick={() => setEditing({ mode: "edit", vote })}
+                >
+                  Edit
+                </Button>
+              ),
             ],
           }))}
         />

@@ -9,6 +9,7 @@ import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
+import { MemberVotes } from "@/components/votes/MemberVotes";
 import { ApiError, apiFetch } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
 import type { ApplicationResponse, SocietyDetailResponse } from "@/lib/types";
@@ -173,6 +174,7 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
               ))}
             </div>
           )}
+          <MemberVotes societyId={society.id} />
         </div>
 
         <div className="flex flex-col gap-4">

@@ -164,6 +164,9 @@ export type CreateVoteRequest = {
   options: string[];
 };
 
+/** Body of PUT /societies/{societyId}/votes/{voteId}, only allowed before anyone has voted */
+export type UpdateVoteRequest = CreateVoteRequest;
+
 export type VoteStatus = "DRAFT" | "OPEN" | "CLOSED" | "CANCELLED";
 
 export type VoteOptionResponse = {
@@ -183,6 +186,7 @@ export type VoteResponse = {
   eligibilityCutoff: string;
   status: VoteStatus;
   options: VoteOptionResponse[];
+  ballotCount: number;
 };
 
 /** One item in GET /executive/societies: a society the signed-in user runs, with its pending count */
