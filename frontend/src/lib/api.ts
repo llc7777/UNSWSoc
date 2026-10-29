@@ -13,6 +13,9 @@ export class ApiError extends Error {
 /** Sent on window when a signed-in page's request finds that its session has expired. */
 export const SESSION_EXPIRED_EVENT = "session-expired";
 
+/** Sent on window when a signed-in page's request finds that the account has been suspended. */
+export const ACCOUNT_SUSPENDED_EVENT = "account-suspended";
+
 // When this page last got an answer from the backend. The backend restarts a session's idle clock on
 // every request, so this is what a client-side expiry check measures from.
 let lastBackendContact = Date.now();
@@ -68,6 +71,14 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
       !path.startsWith("/auth/")
     ) {
       window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    }
+    // The same /auth/* exemption: a refused sign-in also answers ACCOUNT_SUSPENDED
+    if (
+      response.status === 401 &&
+      code === "ACCOUNT_SUSPENDED" &&
+      !path.startsWith("/auth/")
+    ) {
+      window.dispatchEvent(new Event(ACCOUNT_SUSPENDED_EVENT));
     }
     throw new ApiError(response.status, code);
   }

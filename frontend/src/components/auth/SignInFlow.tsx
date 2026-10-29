@@ -29,6 +29,8 @@ const REFUSALS: Record<string, string> = {
   CREDENTIAL_REVOKED: "Your student credential has been revoked.",
   CREDENTIAL_INVALID: "Your credential could not be verified.",
   ISSUER_UNTRUSTED: "Your credential could not be verified.",
+  ACCOUNT_SUSPENDED:
+    "This account has been suspended. Contact an administrator.",
   REQUEST_TIMED_OUT: "The sign-in request expired. Start again.",
   CREDENTIAL_UNVERIFIABLE:
     "Credentials can't be verified right now. Try again soon.",
