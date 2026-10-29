@@ -154,6 +154,20 @@ export type MemberResponse = {
   status: MembershipStatus;
 };
 
+/** One item in GET /societies/{societyId}/executives; `you` marks the signed-in user's own role */
+export type SocietyExecutiveResponse = {
+  assignmentId: string;
+  displayName: string;
+  title: string;
+  you: boolean;
+};
+
+/** Body of POST /societies/{societyId}/executives (president only) */
+export type AssignExecutiveRequest = {
+  membershipId: string;
+  title: string;
+};
+
 /** One item in GET /executive/societies: a society the signed-in user runs, with its pending count */
 export type ExecutiveSocietyResponse = {
   societyId: string;
