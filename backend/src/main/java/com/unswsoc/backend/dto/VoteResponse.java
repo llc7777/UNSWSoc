@@ -17,11 +17,12 @@ public record VoteResponse(
 		Instant closesAt,
 		Instant eligibilityCutoff,
 		VoteStatus status,
-		List<VoteOptionResponse> options) {
+		List<VoteOptionResponse> options,
+		long ballotCount) {
 
-	public static VoteResponse from(Vote vote, List<VoteOption> options) {
+	public static VoteResponse from(Vote vote, List<VoteOption> options, long ballotCount) {
 		return new VoteResponse(vote.getId(), vote.getSociety().getId(), vote.getTitle(), vote.getDescription(),
 				vote.getOpensAt(), vote.getClosesAt(), vote.getEligibilityCutoff(), vote.getStatus(),
-				options.stream().map(VoteOptionResponse::from).toList());
+				options.stream().map(VoteOptionResponse::from).toList(), ballotCount);
 	}
 }

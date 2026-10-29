@@ -10,8 +10,11 @@ import java.util.List;
 import java.util.UUID;
 
 import com.unswsoc.backend.dto.CreateVoteRequest;
+import com.unswsoc.backend.dto.UpdateVoteRequest;
 import com.unswsoc.backend.dto.VoteOptionResponse;
 import com.unswsoc.backend.dto.VoteResponse;
+import com.unswsoc.backend.entity.Membership;
+import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.Role;
 import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
@@ -19,14 +22,22 @@ import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
+import com.unswsoc.backend.entity.VoteBallot;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.InvalidVoteException;
 import com.unswsoc.backend.exception.NotSocietyExecutiveException;
+import com.unswsoc.backend.exception.NotSocietyMemberException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
+import com.unswsoc.backend.exception.VoteLockedException;
+import com.unswsoc.backend.exception.VoteNotFoundException;
+import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import com.unswsoc.backend.repository.VoteBallotRepository;
+import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,6 +69,18 @@ class VoteServiceTests {
 	@Autowired
 	private RoleAssignmentRepository assignments;
 
+	@Autowired
+	private MembershipRepository memberships;
+
+	@Autowired
+	private VoteRepository votes;
+
+	@Autowired
+	private VoteOptionRepository options;
+
+	@Autowired
+	private VoteBallotRepository ballots;
+
 	private Society robotics;
 	private User executive;
 	private User student;
@@ -77,6 +100,15 @@ class VoteServiceTests {
 
 	private CreateVoteRequest presidentVote() {
 		return request("Who should be president?", OPENS, CLOSES, NOW, List.of(" Ada ", "Grace"));
+	}
+
+	private UpdateVoteRequest revised(List<String> labels) {
+		return new UpdateVoteRequest("Who should be president in 2027?", "Revised", OPENS, CLOSES, NOW, labels);
+	}
+
+	private void castBallot(VoteResponse vote, User voter) {
+		ballots.save(new VoteBallot(options.findById(vote.options().get(0).optionId()).orElseThrow(), voter, null,
+				NOW));
 	}
 
 	@Test
@@ -142,7 +174,7 @@ class VoteServiceTests {
 		VoteResponse first = service.create(executive.getId(), robotics.getId(), presidentVote());
 		VoteResponse second = service.create(executive.getId(), robotics.getId(), presidentVote());
 
-		assertEquals(2, service.list(robotics.getId()).size());
+		assertEquals(2, service.list(executive.getId(), robotics.getId()).size());
 		assertNotEquals(first.voteId(), second.voteId());
 	}
 
@@ -153,6 +185,84 @@ class VoteServiceTests {
 				request("Later motion", OPENS.plus(1, ChronoUnit.DAYS), CLOSES, NOW, List.of("Yes", "No")));
 
 		assertEquals(List.of("Later motion", "Who should be president?"),
-				service.list(robotics.getId()).stream().map(VoteResponse::title).toList());
+				service.list(executive.getId(), robotics.getId()).stream().map(VoteResponse::title).toList());
+	}
+
+	@Test
+	void executiveEditsVoteAndReplacesOptions() {
+		VoteResponse vote = service.create(executive.getId(), robotics.getId(), presidentVote());
+
+		VoteResponse edited = service.update(executive.getId(), robotics.getId(), vote.voteId(),
+				revised(List.of("Grace", "Linus", "Ada")));
+
+		assertEquals("Who should be president in 2027?", edited.title());
+		assertEquals(List.of("Grace", "Linus", "Ada"), edited.options().stream().map(VoteOptionResponse::label).toList());
+		assertEquals(3, options.findAllByVoteIdOrderByPositionAsc(vote.voteId()).size());
+	}
+
+	@Test
+	void voteIsLockedOnceSomeoneHasVoted() {
+		VoteResponse vote = service.create(executive.getId(), robotics.getId(), presidentVote());
+		castBallot(vote, student);
+
+		assertThrows(VoteLockedException.class, () -> service.update(executive.getId(), robotics.getId(),
+				vote.voteId(), revised(List.of("Grace", "Linus"))));
+		assertEquals("Who should be president?", votes.findById(vote.voteId()).orElseThrow().getTitle());
+	}
+
+	@Test
+	void studentCannotEditVote() {
+		VoteResponse vote = service.create(executive.getId(), robotics.getId(), presidentVote());
+
+		assertThrows(NotSocietyExecutiveException.class, () -> service.update(student.getId(), robotics.getId(),
+				vote.voteId(), revised(List.of("Grace", "Linus"))));
+	}
+
+	@Test
+	void voteFromAnotherSocietyIsNotFound() {
+		Society chess = societies.save(new Society("chess", "Chess Club", "We play chess", SocietyStatus.APPROVED));
+		Role role = roles.findById(RoleName.EXECUTIVE).orElseThrow();
+		assignments.save(new RoleAssignment(executive, role, chess));
+		VoteResponse chessVote = service.create(executive.getId(), chess.getId(), presidentVote());
+
+		assertThrows(VoteNotFoundException.class, () -> service.update(executive.getId(), robotics.getId(),
+				chessVote.voteId(), revised(List.of("Grace", "Linus"))));
+	}
+
+	@Test
+	void editKeepsTheSameRules() {
+		VoteResponse vote = service.create(executive.getId(), robotics.getId(), presidentVote());
+
+		assertThrows(InvalidVoteException.class, () -> service.update(executive.getId(), robotics.getId(),
+				vote.voteId(), revised(List.of("Grace", "grace"))));
+	}
+
+	@Test
+	void activeMemberSeesVotesWithBallotCounts() {
+		VoteResponse vote = service.create(executive.getId(), robotics.getId(), presidentVote());
+		memberships.save(new Membership(student, robotics, MembershipStatus.ACTIVE, NOW.minus(30, ChronoUnit.DAYS),
+				NOW.plus(30, ChronoUnit.DAYS)));
+		castBallot(vote, student);
+
+		List<VoteResponse> seen = service.list(student.getId(), robotics.getId());
+
+		assertEquals(1, seen.size());
+		assertEquals(1, seen.get(0).ballotCount());
+	}
+
+	@Test
+	void nonMemberCannotSeeVotes() {
+		service.create(executive.getId(), robotics.getId(), presidentVote());
+
+		assertThrows(NotSocietyMemberException.class, () -> service.list(student.getId(), robotics.getId()));
+	}
+
+	@Test
+	void revokedMemberCannotSeeVotes() {
+		service.create(executive.getId(), robotics.getId(), presidentVote());
+		memberships.save(new Membership(student, robotics, MembershipStatus.REVOKED, NOW.minus(30, ChronoUnit.DAYS),
+				NOW.plus(30, ChronoUnit.DAYS)));
+
+		assertThrows(NotSocietyMemberException.class, () -> service.list(student.getId(), robotics.getId()));
 	}
 }

@@ -76,6 +76,18 @@ public class Vote {
 		validateDates();
 	}
 
+	public void revise(String title, String description, Instant opensAt, Instant closesAt, Instant eligibilityCutoff) {
+		this.title = Objects.requireNonNull(title, "title is required");
+		this.description = Objects.requireNonNull(description, "description is required");
+		this.opensAt = Objects.requireNonNull(opensAt, "opensAt is required");
+		this.closesAt = Objects.requireNonNull(closesAt, "closesAt is required");
+		this.eligibilityCutoff = Objects.requireNonNull(eligibilityCutoff, "eligibilityCutoff is required");
+		if (title.isBlank()) {
+			throw new IllegalArgumentException("title must not be blank");
+		}
+		validateDates();
+	}
+
 	@PrePersist
 	@PreUpdate
 	private void validateDates() {
