@@ -14,8 +14,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import org.flywaydb.core.Flyway;
 
@@ -184,18 +182,83 @@ public final class LegacySchemaAdoption {
 	}
 
 	private static String normalizeCheck(String sql) {
-		String normalized = sql.toUpperCase(java.util.Locale.ROOT).replaceAll("\\s+", "")
+		StringBuilder normalized = new StringBuilder();
+		int syntaxStart = 0;
+		int position = 0;
+		while (position < sql.length()) {
+			if (sql.charAt(position) != '\'') {
+				position++;
+				continue;
+			}
+			normalized.append(normalizeSyntax(sql.substring(syntaxStart, position)));
+			int end = quotedLiteralEnd(sql, position);
+			// Literal case, whitespace, casts and escaped quotes are data, not SQL formatting.
+			normalized.append(sql, position, end);
+			position = end;
+			syntaxStart = end;
+		}
+		normalized.append(normalizeSyntax(sql.substring(syntaxStart)));
+		return sortEnumArrays(normalized.toString());
+	}
+
+	private static String normalizeSyntax(String syntax) {
+		return syntax.toUpperCase(java.util.Locale.ROOT).replaceAll("\\s+", "")
 				.replace("::CHARACTERVARYING", "").replace("::TEXT[]", "").replace("::TEXT", "")
 				.replace("\"", "");
-		// PostgreSQL renders IN as ANY(ARRAY[...]); only enum ordering is insignificant.
-		Matcher matcher = Pattern.compile("'[^']*'(?:,'[^']*')+").matcher(normalized);
-		StringBuilder result = new StringBuilder();
-		while (matcher.find()) {
-			String[] values = matcher.group().split(",");
-			Arrays.sort(values);
-			matcher.appendReplacement(result, Matcher.quoteReplacement(String.join(",", values)));
+	}
+
+	private static int quotedLiteralEnd(String sql, int start) {
+		boolean escaped = start > 0 && (sql.charAt(start - 1) == 'E' || sql.charAt(start - 1) == 'e')
+				&& (start < 2 || !Character.isJavaIdentifierPart(sql.charAt(start - 2)));
+		int position = start + 1;
+		while (position < sql.length()) {
+			char current = sql.charAt(position++);
+			if (escaped && current == '\\') {
+				position++;
+			} else if (current == '\'') {
+				if (position < sql.length() && sql.charAt(position) == '\'') {
+					position++;
+				} else {
+					return position;
+				}
+			}
 		}
-		matcher.appendTail(result);
+		throw unsupported("Unterminated CHECK string literal");
+	}
+
+	private static String sortEnumArrays(String sql) {
+		StringBuilder result = new StringBuilder();
+		int position = 0;
+		while (position < sql.length()) {
+			if (sql.charAt(position) == '\'') {
+				int end = quotedLiteralEnd(sql, position);
+				result.append(sql, position, end);
+				position = end;
+				continue;
+			}
+			// PostgreSQL renders IN as ANY(ARRAY[...]); only whole enum values may be reordered.
+			if (sql.startsWith("ARRAY[", position)) {
+				List<String> values = new ArrayList<>();
+				int cursor = position + "ARRAY[".length();
+				while (cursor < sql.length() && sql.charAt(cursor) == '\'') {
+					int end = quotedLiteralEnd(sql, cursor);
+					values.add(sql.substring(cursor, end));
+					cursor = end;
+					if (cursor < sql.length() && sql.charAt(cursor) == ',') {
+						cursor++;
+					} else {
+						break;
+					}
+				}
+				if (values.size() > 1 && cursor < sql.length() && sql.charAt(cursor) == ']') {
+					values.sort(String::compareTo);
+					result.append("ARRAY[").append(String.join(",", values)).append(']');
+					position = cursor + 1;
+					continue;
+				}
+			}
+			result.append(sql.charAt(position++));
+		}
 		return result.toString();
 	}
 

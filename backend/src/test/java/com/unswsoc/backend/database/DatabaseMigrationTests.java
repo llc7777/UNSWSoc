@@ -12,11 +12,15 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import javax.sql.DataSource;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
@@ -125,6 +129,60 @@ class DatabaseMigrationTests {
 			execute(connection, "ALTER TABLE events ADD CHECK (ends_at >= starts_at)");
 			assertThrows(IllegalStateException.class, () -> LegacySchemaAdoption.migrate(flyway(schema), true));
 			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+		});
+	}
+
+	@ParameterizedTest
+	@MethodSource("incompatibleUserStatusLiterals")
+	void changedStatusLiteralsAreRefusedWithoutBaselineOrDataChanges(String values, String storedLiteral,
+			String storedValue) throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			execute(connection, "ALTER TABLE users DROP CONSTRAINT users_status_check");
+			execute(connection, "ALTER TABLE users ADD CONSTRAINT legacy_user_status CHECK (status IN (" + values + "))");
+			UUID user = UUID.randomUUID();
+			execute(connection, "INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES ('"
+					+ user + "','Existing student','preserved@example.test'," + storedLiteral + ",now(),now())");
+			SQLException incompatible = assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES ('" + UUID.randomUUID()
+							+ "','Normal student','normal@example.test','ACTIVE',now(),now())"));
+			assertEquals("23514", incompatible.getSQLState());
+			IllegalStateException error = assertThrows(IllegalStateException.class,
+					() -> LegacySchemaAdoption.migrate(flyway(schema), true));
+			assertTrue(error.getMessage().contains("CHECK on users"));
+			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM users WHERE id = '" + user + "'"));
+			try (Statement statement = connection.createStatement();
+					ResultSet result = statement.executeQuery("SELECT status FROM users WHERE id = '" + user + "'")) {
+				assertTrue(result.next());
+				assertEquals(storedValue, result.getString(1));
+			}
+		});
+	}
+
+	private static Stream<Arguments> incompatibleUserStatusLiterals() {
+		return Stream.of(
+				Arguments.of("'active','suspended'", "'active'", "active"),
+				Arguments.of("'A C T I V E','SUSPENDED'", "'A C T I V E'", "A C T I V E"),
+				Arguments.of("'AC\tTIVE','SUSPENDED'", "'AC\tTIVE'", "AC\tTIVE"),
+				Arguments.of("'AC\nTIVE','SUSPENDED'", "'AC\nTIVE'", "AC\nTIVE"),
+				Arguments.of("'ACTIVE::TEXT','SUSPENDED'", "'ACTIVE::TEXT'", "ACTIVE::TEXT"),
+				Arguments.of("'\"ACTIVE\"','SUSPENDED'", "'\"ACTIVE\"'", "\"ACTIVE\""),
+				Arguments.of("'ACT''IVE,::TEXT','SUSPENDED'", "'ACT''IVE,::TEXT'", "ACT'IVE,::TEXT"),
+				Arguments.of("E'ACT\\'IVE,::TEXT','SUSPENDED'", "E'ACT\\'IVE,::TEXT'", "ACT'IVE,::TEXT"));
+	}
+
+	@Test
+	void equivalentReorderedEnumLiteralsRemainSupported() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			createLegacySchema(connection);
+			execute(connection, "ALTER TABLE users DROP CONSTRAINT users_status_check");
+			execute(connection, "ALTER TABLE users ADD CONSTRAINT legacy_user_status CHECK (status IN ('SUSPENDED','ACTIVE'))");
+			LegacySchemaAdoption.migrate(flyway(schema), true);
+			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE type = 'BASELINE'"));
+			assertDoesNotThrow(() -> execute(connection,
+					"INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES ('" + UUID.randomUUID()
+							+ "','Supported student','supported@example.test','ACTIVE',now(),now())"));
 		});
 	}
 
