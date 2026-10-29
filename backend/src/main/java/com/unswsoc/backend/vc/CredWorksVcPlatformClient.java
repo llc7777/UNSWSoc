@@ -2,11 +2,14 @@ package com.unswsoc.backend.vc;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -113,10 +116,10 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 			log.warn("event=vc_result_failed code={}", code);
 			return PresentationResult.refused(RefusalCodes.statusFor(code), code, false);
 		}
-		return toResult(requestId, session.profile(), body);
+		return toResult(requestId, session, body);
 	}
 
-	private static PresentationResult toResult(String requestId, PresentationProfile profile, ResultBody body) {
+	private PresentationResult toResult(String requestId, Session session, ResultBody body) {
 		if (body == null || !requestId.equals(body.interactionId())) {
 			return PresentationResult.refused(PresentationStatus.FAILED, "UNEXPECTED_RESPONSE", false);
 		}
@@ -124,18 +127,52 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 			String code = RefusalCodes.safeCode(body.error().code());
 			return PresentationResult.refused(RefusalCodes.statusFor(code), code, false);
 		}
-		if (!"verified".equals(body.status()) || body.claims() == null || body.claims().institutionId() == null) {
+		if (!"verified".equals(body.status()) || body.claims() == null) {
 			return PresentationResult.refused(PresentationStatus.FAILED, "UNEXPECTED_RESPONSE", false);
 		}
-		ClaimsBody claims = body.claims();
-		if (!Boolean.TRUE.equals(claims.enrolled())) {
+		Map<String, Object> claims = body.claims();
+		PresentationProfile profile = session.profile();
+		if (!Boolean.TRUE.equals(claims.get("enrolled"))) {
 			return PresentationResult.refused(PresentationStatus.INVALID, "ENROLMENT_REQUIRED", false);
 		}
-		if (profile.disclosesStudentId() && claims.studentId() == null) {
+		if (profile.disclosesStudentId() && !(claims.get("student_id") instanceof String)) {
 			return PresentationResult.refused(PresentationStatus.INVALID, "MISSING_DISCLOSURE", false);
 		}
-		String studentId = profile.disclosesStudentId() ? claims.studentId() : null;
-		return PresentationResult.valid(new VerifiedClaims(claims.institutionId(), studentId), false);
+		if (!trust.institutionId().equals(claims.get("institution_id"))) {
+			return PresentationResult.refused(PresentationStatus.INVALID, "INSTITUTION_NOT_ALLOWED", false);
+		}
+		if (!claims.keySet().equals(Set.copyOf(profile.requestedClaims())) || !trustedEvidence(session, body.evidence())) {
+			return PresentationResult.refused(PresentationStatus.INVALID, "RESULT_INVALID", false);
+		}
+		Instant now = clock.instant();
+		BigDecimal timestamp = BigDecimal.valueOf(now.getEpochSecond()).add(BigDecimal.valueOf(now.getNano(), 9));
+		if (body.evidence().expiresAt() == null || body.evidence().expiresAt().compareTo(timestamp) <= 0) {
+			return PresentationResult.refused(PresentationStatus.EXPIRED, "EVIDENCE_STALE", false);
+		}
+		String studentId = profile.disclosesStudentId() ? (String) claims.get("student_id") : null;
+		// Only the pinned issuer can reach account lookup. A second issuer must never share this namespace.
+		return PresentationResult.valid(new VerifiedClaims(trust.institutionId(), studentId), false);
+	}
+
+	private boolean trustedEvidence(Session session, EvidenceBody evidence) {
+		List<List<String>> paths = session.profile().requestedClaims().stream()
+				.map(claim -> List.of("credentialSubject", claim)).toList();
+		return evidence != null
+				&& trust.issuerDid().equals(evidence.issuerDid())
+				&& trust.verifierDid().equals(evidence.verifierDid())
+				&& trust.issuerKeyThumbprint().equals(evidence.issuerKeyThumbprint())
+				&& trust.verifierKeyThumbprint().equals(evidence.verifierKeyThumbprint())
+				&& CredWorksTrust.thumbprint(evidence.holderKeyThumbprint())
+				&& "UniversityEducationCredential".equals(evidence.credentialType())
+				&& "urn:credworks:education".equals(evidence.definitionId())
+				&& "1".equals(evidence.definitionVersion())
+				&& session.profile().credWorksName().equals(evidence.profile())
+				&& evidence.claimPaths() != null && evidence.claimPaths().size() == paths.size()
+				&& evidence.claimPaths().containsAll(paths)
+				&& evidence.verifiedAt() != null
+				&& evidence.verifiedAt() >= session.startedAt().getEpochSecond()
+				&& evidence.verifiedAt() <= clock.instant().getEpochSecond()
+				&& evidence.verifiedAt() <= session.expiresAt().getEpochSecond();
 	}
 
 	/** The stable code from a CredWorks error body, or RUNTIME_UNAVAILABLE when there is none. */
@@ -171,19 +208,29 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		}
 	}
 
-	/** evidence is ignored: the portal keeps no credential payloads (H18CBANANA-2). */
+	/** Evidence is validated in memory and never persisted or logged. */
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	private record ResultBody(
 			String status,
 			@JsonProperty("interaction_id") String interactionId,
-			ClaimsBody claims,
+			Map<String, Object> claims,
+			EvidenceBody evidence,
 			Code error) {}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	private record ClaimsBody(
-			Boolean enrolled,
-			@JsonProperty("institution_id") String institutionId,
-			@JsonProperty("student_id") String studentId) {}
+	private record EvidenceBody(
+			@JsonProperty("issuer_did") String issuerDid,
+			@JsonProperty("verifier_did") String verifierDid,
+			@JsonProperty("credential_type") String credentialType,
+			@JsonProperty("definition_id") String definitionId,
+			@JsonProperty("definition_version") String definitionVersion,
+			String profile,
+			@JsonProperty("claim_paths") List<List<String>> claimPaths,
+			@JsonProperty("issuer_public_jwk_sha256_thumbprint") String issuerKeyThumbprint,
+			@JsonProperty("verifier_public_jwk_sha256_thumbprint") String verifierKeyThumbprint,
+			@JsonProperty("holder_public_jwk_sha256_thumbprint") String holderKeyThumbprint,
+			@JsonProperty("verified_at") Long verifiedAt,
+			@JsonProperty("expires_at") BigDecimal expiresAt) {}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	private record ErrorBody(Code error) {}

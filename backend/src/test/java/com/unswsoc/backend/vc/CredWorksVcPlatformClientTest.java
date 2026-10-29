@@ -16,11 +16,17 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.Arguments;
+import java.util.stream.Stream;
 import org.springframework.http.HttpMethod;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -31,6 +37,7 @@ import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.ResponseCreator;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.ObjectMapper;
 
 /** Responses follow the CredWorks runtime OpenAPI (Session, Result, Error schemas). */
 class CredWorksVcPlatformClientTest {
@@ -39,6 +46,10 @@ class CredWorksVcPlatformClientTest {
 	static final String SESSION_ID = "s".repeat(43);
 	static final String CAPABILITY = "c".repeat(43);
 	static final String RESULT_URL = BASE + "/management/sessions/" + SESSION_ID + "/result";
+	static final Instant NOW = Instant.parse("2026-10-10T00:00:00Z");
+	static final CredWorksTrust TRUST = new CredWorksTrust("unsw", "did:web:issuer.test", "did:web:verifier.test",
+			"i".repeat(43), "v".repeat(43));
+	static final ObjectMapper JSON = new ObjectMapper();
 
 	MockRestServiceServer server;
 	CredWorksVcPlatformClient client;
@@ -77,17 +88,120 @@ class CredWorksVcPlatformClientTest {
 		server.expect(requestTo(RESULT_URL))
 				.andExpect(method(HttpMethod.POST))
 				.andExpect(header("X-Session-Capability", CAPABILITY))
-				.andRespond(withSuccess("""
-						{"status":"verified","interaction_id":"%s",
-						 "claims":{"enrolled":true,"institution_id":"unsw","student_id":"z1234567"},
-						 "evidence":{"profile":"education_sign_in"}}
-						""".formatted(requestId), MediaType.APPLICATION_JSON));
+				.andRespond(verified(requestId, evidence(), Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567")));
 
 		PresentationResult result = client.fetchResult(requestId);
 
 		assertThat(result.isValid()).isTrue();
 		assertThat(result.simulated()).isFalse();
 		assertThat(result.claims()).isEqualTo(new VerifiedClaims("unsw", "z1234567"));
+	}
+
+	@ParameterizedTest
+	@MethodSource("evidenceMismatches")
+	void refusesUntrustedOrIncompleteEvidence(String field, Object value) {
+		String requestId = startSignIn();
+		Map<String, Object> proof = evidence();
+		proof.put(field, value);
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, proof,
+				Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567")));
+
+		PresentationResult result = client.fetchResult(requestId);
+
+		assertThat(result.isValid()).isFalse();
+		assertThat(result.claims()).isNull();
+		assertThat(client.fetchResult(requestId).reasonCode()).isEqualTo("REQUEST_NOT_FOUND");
+	}
+
+	static Stream<Arguments> evidenceMismatches() {
+		Stream<Arguments> missing = evidence().keySet().stream().map(field -> Arguments.of(field, null));
+		Stream<Arguments> wrong = Stream.of(
+				Arguments.of("issuer_did", "did:web:other.test"),
+				Arguments.of("verifier_did", "did:web:other.test"),
+				Arguments.of("issuer_public_jwk_sha256_thumbprint", "x".repeat(43)),
+				Arguments.of("verifier_public_jwk_sha256_thumbprint", "x".repeat(43)),
+				Arguments.of("holder_public_jwk_sha256_thumbprint", "bad"),
+				Arguments.of("credential_type", "OtherCredential"),
+				Arguments.of("definition_id", "urn:other:education"),
+				Arguments.of("definition_version", "2"),
+				Arguments.of("profile", "education_eligibility"),
+				Arguments.of("claim_paths", List.of(List.of("credentialSubject", "enrolled"))),
+				Arguments.of("claim_paths", List.of(List.of("otherSubject", "enrolled"),
+						List.of("credentialSubject", "institution_id"), List.of("credentialSubject", "student_id"))),
+				Arguments.of("claim_paths", List.of(List.of("credentialSubject", "enrolled"),
+						List.of("credentialSubject", "enrolled"), List.of("credentialSubject", "student_id"))),
+				Arguments.of("verified_at", NOW.getEpochSecond() - 1),
+				Arguments.of("verified_at", NOW.getEpochSecond() + 1),
+				Arguments.of("expires_at", NOW.getEpochSecond()),
+				Arguments.of("expires_at", NOW.getEpochSecond() - 1));
+		return Stream.concat(missing, wrong);
+	}
+
+	@Test
+	void missingEvidenceCannotAuthenticate() {
+		String requestId = startSignIn();
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, null,
+				Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567")));
+		assertThat(client.fetchResult(requestId).isValid()).isFalse();
+	}
+
+	@Test
+	void fractionalEvidenceDeadlineIsPreserved() {
+		String requestId = startSignIn();
+		Map<String, Object> proof = evidence();
+		proof.put("expires_at", new java.math.BigDecimal(NOW.getEpochSecond() + ".5"));
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, proof,
+				Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567")));
+		assertThat(client.fetchResult(requestId).isValid()).isTrue();
+	}
+
+	@ParameterizedTest
+	@CsvSource({"institution_id,other", "enrolled,true", "extra_claim,unexpected"})
+	void wrongInstitutionTypesAndExtraDisclosuresAreRefused(String field, String value) {
+		String requestId = startSignIn();
+		Map<String, Object> claims = new LinkedHashMap<>(Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567"));
+		claims.put(field, value);
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, evidence(), claims));
+		assertThat(client.fetchResult(requestId).isValid()).isFalse();
+	}
+
+	@Test
+	void eligibilityAcceptsOnlyItsOwnDisclosureSet() {
+		server.expect(requestTo(BASE + "/management/sessions")).andRespond(sessionCreated());
+		String requestId = client.startPresentation(PresentationProfile.STUDENT_ELIGIBILITY, "Eligibility").requestId();
+		server.reset();
+		Map<String, Object> proof = evidence();
+		proof.put("profile", "education_eligibility");
+		proof.put("claim_paths", List.of(List.of("credentialSubject", "enrolled"), List.of("credentialSubject", "institution_id")));
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, proof, Map.of("enrolled", true, "institution_id", "unsw")));
+		assertThat(client.fetchResult(requestId).claims()).isEqualTo(new VerifiedClaims("unsw", null));
+	}
+
+	static Map<String, Object> evidence() {
+		Map<String, Object> proof = new LinkedHashMap<>();
+		proof.put("issuer_did", TRUST.issuerDid());
+		proof.put("verifier_did", TRUST.verifierDid());
+		proof.put("issuer_public_jwk_sha256_thumbprint", TRUST.issuerKeyThumbprint());
+		proof.put("verifier_public_jwk_sha256_thumbprint", TRUST.verifierKeyThumbprint());
+		proof.put("holder_public_jwk_sha256_thumbprint", "h".repeat(43));
+		proof.put("credential_type", "UniversityEducationCredential");
+		proof.put("definition_id", "urn:credworks:education");
+		proof.put("definition_version", "1");
+		proof.put("profile", "education_sign_in");
+		proof.put("claim_paths", PresentationProfile.STUDENT_SIGN_IN.requestedClaims().stream()
+				.map(claim -> List.of("credentialSubject", claim)).toList());
+		proof.put("verified_at", NOW.getEpochSecond());
+		proof.put("expires_at", NOW.getEpochSecond() + 120);
+		return proof;
+	}
+
+	static ResponseCreator verified(String requestId, Map<String, Object> proof, Map<String, Object> claims) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("status", "verified");
+		body.put("interaction_id", requestId);
+		body.put("claims", claims);
+		body.put("evidence", proof);
+		return withSuccess(JSON.writeValueAsString(body), MediaType.APPLICATION_JSON);
 	}
 
 	@Test

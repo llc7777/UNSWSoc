@@ -6,6 +6,7 @@ import com.unswsoc.backend.config.SessionUser;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.exception.RefusalReason;
 import com.unswsoc.backend.exception.SignInRefusedException;
+import com.unswsoc.backend.exception.SignInUnavailableException;
 import com.unswsoc.backend.vc.PresentationProfile;
 import com.unswsoc.backend.vc.PresentationRequest;
 import com.unswsoc.backend.vc.PresentationResult;
@@ -16,8 +17,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.time.Instant;
+import java.time.Clock;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -27,6 +30,8 @@ import org.springframework.security.core.context.SecurityContextHolderStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.util.WebUtils;
 
 
 /**
@@ -40,6 +45,8 @@ public class AuthService {
 
 	/** Session attribute binding a pending request to the browser that started it. */
 	static final String PENDING_REQUEST = AuthService.class.getName() + ".pendingRequest";
+	private static final String PENDING_PRESENTATION = AuthService.class.getName() + ".pendingPresentation";
+	private static final String NEXT_START = AuthService.class.getName() + ".nextStart";
 	static final String SIGN_IN_PURPOSE = "Sign in to UNSWSoc as a current UNSW student";
 
 	/**
@@ -60,26 +67,45 @@ public class AuthService {
 	private final UserService users;
 	private final SecurityContextRepository contextRepository;
 	private final SessionAuthenticationStrategy sessionStrategy;
+	private final Clock clock;
+	private final SignInAdmission admission;
 	private final SecurityContextHolderStrategy holder = SecurityContextHolder.getContextHolderStrategy();
 
 	public AuthService(VcPlatformClient vc, UserService users, SecurityContextRepository contextRepository,
-			SessionAuthenticationStrategy sessionStrategy) {
+			SessionAuthenticationStrategy sessionStrategy, Clock clock, SignInAdmission admission) {
 		this.vc = vc;
 		this.users = users;
 		this.contextRepository = contextRepository;
 		this.sessionStrategy = sessionStrategy;
+		this.clock = clock;
+		this.admission = admission;
 	}
 
 	public PresentationRequest startSignIn(HttpServletRequest req) {
-		PresentationRequest request;
-		try {
-			request = vc.startPresentation(PresentationProfile.STUDENT_SIGN_IN, SIGN_IN_PURPOSE);
-		} catch (VcPlatformException e) {
-			// EDU_VC is down: show "cannot verify right now" (Storyboard 2), not a 500.
-			throw refuse(RefusalReason.UNVERIFIABLE, "START_FAILED", null);
+		HttpSession session = req.getSession();
+		synchronized (WebUtils.getSessionMutex(session)) {
+			Instant now = clock.instant();
+			if (session.getAttribute(PENDING_PRESENTATION) instanceof PresentationRequest pending
+					&& now.isBefore(pending.expiresAt())) {
+				return pending;
+			}
+			if (session.getAttribute(NEXT_START) instanceof Instant next && now.isBefore(next)) {
+				throw new SignInUnavailableException(HttpStatus.TOO_MANY_REQUESTS, SignInAdmission.secondsUntil(now, next));
+			}
+			session.setAttribute(NEXT_START, now.plus(admission.browserCooldown()));
+			UUID ticket = admission.reserve();
+			PresentationRequest request;
+			try {
+				request = vc.startPresentation(PresentationProfile.STUDENT_SIGN_IN, SIGN_IN_PURPOSE);
+			} catch (VcPlatformException e) {
+				log.warn("event=signin_start_unavailable requestId={}", RequestIdFilter.current());
+				throw new SignInUnavailableException(HttpStatus.SERVICE_UNAVAILABLE, 5);
+			}
+			admission.started(ticket, request.expiresAt());
+			session.setAttribute(PENDING_REQUEST, request.requestId());
+			session.setAttribute(PENDING_PRESENTATION, request);
+			return request;
 		}
-		req.getSession().setAttribute(PENDING_REQUEST, request.requestId());
-		return request;
 	}
 
 	/**
@@ -118,6 +144,7 @@ public class AuthService {
 		Set<RoleName> roles = users.rolesOf(account.userId()).orElseThrow();
 		Instant verifiedAt = users.recordSignInVerification(account.userId());
 		session.removeAttribute(PENDING_REQUEST);
+		session.removeAttribute(PENDING_PRESENTATION);
 		Authentication auth = establishSession(new SessionUser(account.userId()), roles, req, res);
 		return Optional.of(new SignedIn(auth, account.created(), account.studentId(), verifiedAt));
 	}
