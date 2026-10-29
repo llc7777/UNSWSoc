@@ -7,6 +7,7 @@ import com.unswsoc.backend.config.SessionUser;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -169,6 +170,72 @@ class RedisVcRequestStoreTest {
 	}
 
 	@Test
+	void walletCanAnswerDuringAnUnansweredPollWithoutChangingItsOwner() {
+		Instant now = Instant.now();
+		String id = createSimulated(now.plusSeconds(120));
+		var poll = first.claim(id, now, Duration.ofSeconds(30));
+		assertThat(poll.request().outcome()).isNull();
+		Object lease = redis.opsForHash().get(stateKey(id), "lease");
+
+		second.answer(id, SimulatedOutcome.VALID, "z1234567", now.plusSeconds(1));
+
+		assertThat(redis.opsForHash().get(stateKey(id), "state")).isEqualTo("PROCESSING");
+		assertThat(redis.opsForHash().get(stateKey(id), "owner")).isEqualTo(poll.owner());
+		assertThat(redis.opsForHash().get(stateKey(id), "lease")).isEqualTo(lease);
+		assertThatThrownBy(() -> first.answer(id, SimulatedOutcome.REVOKED, null, now.plusSeconds(1)))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(second.release(id, "another-worker", now.plusSeconds(1))).isFalse();
+		assertThat(first.release(id, poll.owner(), now.plusSeconds(2))).isTrue();
+		assertThat(first.complete(id, poll.owner(), now.plusSeconds(2))).isFalse();
+
+		var nextPoll = new SimulatedVcPlatformClient(Clock.fixed(now.plusSeconds(2), ZoneOffset.UTC), second);
+		assertThat(nextPoll.fetchResult(id).claims()).isEqualTo(new VerifiedClaims("unsw", "z1234567"));
+		assertThat(nextPoll.fetchResult(id).reasonCode()).isEqualTo("REQUEST_NOT_FOUND");
+		assertThat(redis.hasKey(payloadKey(id))).isFalse();
+	}
+
+	@Test
+	void walletCannotAnswerAtTheProcessingLeaseDeadline() {
+		Instant now = Instant.now();
+		String id = createSimulated(now.plusSeconds(120));
+		var poll = first.claim(id, now, Duration.ofSeconds(30));
+
+		assertThatThrownBy(() -> second.answer(id, SimulatedOutcome.VALID, "z1234567", now.plusSeconds(30)))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(redis.opsForHash().hasKey(payloadKey(id), "outcome")).isFalse();
+		assertThat(first.complete(id, poll.owner(), now.plusSeconds(30))).isFalse();
+		assertThat(second.claim(id, now.plusSeconds(30), Duration.ofSeconds(30)).state())
+				.isEqualTo(VcRequestStore.State.UNCERTAIN);
+		assertThat(redis.hasKey(payloadKey(id))).isFalse();
+	}
+
+	@Test
+	void walletCannotAnswerAtRequestExpiryDuringAPoll() {
+		Instant now = Instant.now();
+		String id = createSimulated(now.plusSeconds(120));
+		first.claim(id, now.plusSeconds(119), Duration.ofSeconds(30));
+
+		assertThatThrownBy(() -> second.answer(id, SimulatedOutcome.VALID, "z1234567", now.plusSeconds(120)))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(redis.opsForHash().hasKey(payloadKey(id), "outcome")).isFalse();
+		assertThat(second.claim(id, now.plusSeconds(120), Duration.ofSeconds(30)).state())
+				.isEqualTo(VcRequestStore.State.EXPIRED);
+		assertThat(redis.hasKey(payloadKey(id))).isFalse();
+	}
+
+	@Test
+	void answeringDuringAPollNeverRecreatesAMissingPayload() {
+		Instant now = Instant.now();
+		String id = createSimulated(now.plusSeconds(120));
+		first.claim(id, now, Duration.ofSeconds(30));
+		redis.delete(payloadKey(id));
+
+		assertThatThrownBy(() -> second.answer(id, SimulatedOutcome.VALID, "z1234567", now.plusSeconds(1)))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(redis.hasKey(payloadKey(id))).isFalse();
+	}
+
+	@Test
 	void secretsAreRedactedAndRemovedAfterCompletion() {
 		String id = createRemote();
 		var claim = first.claim(id, Instant.now(), Duration.ofSeconds(30));
@@ -225,6 +292,13 @@ class RedisVcRequestStoreTest {
 		String id = UUID.randomUUID().toString();
 		first.create(id, new VcRequestStore.Request(PresentationProfile.STUDENT_SIGN_IN,
 				Instant.now().plusSeconds(120), false, "remote-secret", "capability-secret", null, null));
+		return id;
+	}
+
+	private String createSimulated(Instant expiresAt) {
+		String id = UUID.randomUUID().toString();
+		first.create(id, new VcRequestStore.Request(PresentationProfile.STUDENT_SIGN_IN,
+				expiresAt, true, null, null, null, null));
 		return id;
 	}
 

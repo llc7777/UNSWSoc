@@ -78,8 +78,12 @@ public class RedisVcRequestStore implements VcRequestStore {
 			if tonumber(ARGV[1]) >= tonumber(redis.call('HGET', KEYS[1], 'expires')) then return -1 end
 			if redis.call('EXISTS', KEYS[2]) == 0 then return -1 end
 			if redis.call('HGET', KEYS[1], 'simulated') ~= 'true' then return 0 end
-			if redis.call('HGET', KEYS[1], 'state') ~= 'PENDING'
-			  or redis.call('HEXISTS', KEYS[2], 'outcome') == 1 then return -1 end
+			local state = redis.call('HGET', KEYS[1], 'state')
+			if state ~= 'PENDING' and state ~= 'PROCESSING' then return -1 end
+			if state == 'PROCESSING'
+			  and tonumber(ARGV[1]) >= tonumber(redis.call('HGET', KEYS[1], 'lease')) then return -1 end
+			if redis.call('HEXISTS', KEYS[2], 'outcome') == 1 then return -1 end
+			-- An unanswered poll keeps ownership while the first wallet answer is recorded.
 			if ARGV[2] == 'VALID' and redis.call('HGET', KEYS[1], 'profile') == 'STUDENT_SIGN_IN'
 			  and ARGV[3] == '' then return -2 end
 			local student = ''
