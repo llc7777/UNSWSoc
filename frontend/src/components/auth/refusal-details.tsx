@@ -40,6 +40,11 @@ const details: Record<string, RefusalDetails> = {
   },
   ISSUER_UNTRUSTED: couldNotVerify,
   CREDENTIAL_INVALID: couldNotVerify,
+  ACCOUNT_SUSPENDED: {
+    icon: "error",
+    title: "Account suspended",
+    notes: [NO_SESSION],
+  },
   REQUEST_TIMED_OUT: {
     icon: "warning",
     title: "Sign-in request expired",

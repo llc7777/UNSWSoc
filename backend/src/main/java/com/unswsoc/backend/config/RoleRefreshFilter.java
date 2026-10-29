@@ -1,6 +1,7 @@
 package com.unswsoc.backend.config;
 
 import com.unswsoc.backend.entity.RoleName;
+import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.service.UserService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -19,9 +20,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * Rebuilds the signed-in user's authorities from their role assignments on every request, so a role change
  * (a demoted admin, a removed executive) applies immediately instead of when the session ends. A session
- * whose account no longer exists is ended, so no endpoint keeps accepting it.
+ * whose account no longer exists, or has been suspended, is ended, so no endpoint keeps accepting it.
  */
 public class RoleRefreshFilter extends OncePerRequestFilter {
+
+	/** Request attribute set when the session was ended because the account is suspended. */
+	public static final String SUSPENDED = RoleRefreshFilter.class.getName() + ".suspended";
 
 	private final UserService users;
 
@@ -35,18 +39,36 @@ public class RoleRefreshFilter extends OncePerRequestFilter {
 		SecurityContext context = SecurityContextHolder.getContext();
 		Authentication current = context.getAuthentication();
 		if (current != null && current.getPrincipal() instanceof SessionUser signedIn) {
-			Optional<Set<RoleName>> roles = users.rolesOf(signedIn.userId());
+			Optional<UserStatus> status = users.statusOf(signedIn.userId());
+			Optional<Set<RoleName>> roles = status.isPresent() && status.get() == UserStatus.ACTIVE
+					? users.rolesOf(signedIn.userId())
+					: Optional.empty();
 			if (roles.isPresent()) {
 				context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
 						signedIn, null, RoleAuthorities.of(roles.get())));
 			} else {
+				if (status.isPresent()) {
+					request.setAttribute(SUSPENDED, true);
+				}
 				SecurityContextHolder.clearContext();
 				HttpSession session = request.getSession(false);
 				if (session != null) {
-					session.invalidate();
+					endSession(session);
 				}
 			}
 		}
 		chain.doFilter(request, response);
+	}
+
+	/**
+	 * Concurrent requests on one suspended session each get here; the first ends it and the rest find it
+	 * already ended, which is the outcome they wanted, so it is not an error.
+	 */
+	private static void endSession(HttpSession session) {
+		try {
+			session.invalidate();
+		} catch (IllegalStateException alreadyInvalidated) {
+			// another request ended this session first
+		}
 	}
 }
