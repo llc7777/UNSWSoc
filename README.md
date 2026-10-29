@@ -467,12 +467,30 @@ existing application row lock. Rejection and unauthorized decisions create no jo
 rollback removes both approval and its intent. Renewal creates a new job for its new
 application and preserves previous jobs' validity snapshots.
 
+When an admin approves a new society, its founder membership also gets a job in
+the same transaction as society approval and the president role. This job records
+`society_approval_id` instead of creating a membership application. Every job has
+exactly one approval source. Each application and each founding society approval
+can have only one job, including under concurrent approvals. The society must
+still be approved by an admin and its requester must match the membership holder.
+Changing presidents later does not create another founder job.
+
+Existing databases need `V4__founder_membership_issuance.sql` through the Flyway
+rollout before this code is deployed. It preserves application jobs while adding
+the founder source and its constraints. This integration follows !48 and the
+Flyway changes in !44. Until !44 is integrated, this branch is for development
+and cannot be deployed to an existing database: current dev does not run these
+migrations, and Hibernate update will not remove the old application NOT NULL
+constraint. Reconcile the migration version with the student-ID and voting
+migrations before merge; do not let Hibernate update an existing schema.
+
 The job starts at `WAITING_FOR_HOLDER`, not `PENDING` or `ISSUED`. Approval does not
 call the wallet service, require an Android device, or invent a recipient key. A
 wallet outage therefore cannot undo approval. The table contains relational IDs,
-state and dates only, not wallet links, credentials, zIDs or holder keys. Development
-uses the existing Hibernate schema update. For production schema validation, apply
-`backend/db/membership-issuance-jobs.sql` once before starting the updated backend.
+state and dates only, not wallet links, credentials, zIDs or holder keys. Fresh
+development databases can use Hibernate schema creation. Existing databases must
+use Flyway for this change. The older `backend/db/membership-issuance-jobs.sql`
+creates only the application-based schema and does not upgrade founder issuance.
 Existing approvals are not automatically backfilled.
 
 There is deliberately no dispatcher or public queue/status endpoint yet. Before
@@ -488,7 +506,7 @@ commits. This story is not complete until real issuance is wired and verified.
 `MembershipIssuanceEligibilityService.check(jobId)` is an internal, read-only
 pre-dispatch check. It compares the job's approved validity snapshot with the
 current membership and returns `ELIGIBLE` or a specific refusal reason. Only a
-waiting job with an approved application, the matching student and society, an
+waiting job with a valid application or founding society approval, the matching student and society, an
 active membership and an exactly matching term can be eligible. Its term must
 have started and must not have reached its expiry. Suspended accounts and
 societies that are no longer approved are refused too.
@@ -505,7 +523,7 @@ claim, an issuance result or a reservation. It must not be cached as permission
 for later dispatch. A future dispatcher must use it at dispatch time and coordinate
 concurrent renewal/revocation with its claim and send workflow. There is still no
 dispatcher or public eligibility/status endpoint, and no real issuer call is made.
-No database migration is needed for this check.
+The eligibility check itself does not change stored state.
 
 ## Git workflow
 

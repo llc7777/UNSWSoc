@@ -19,6 +19,7 @@ import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.exception.SocietyAlreadyReviewedException;
 import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.MembershipIssuanceJobRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
@@ -75,6 +76,9 @@ class SocietyReviewConcurrencyTests {
 	@Autowired
 	private MembershipRepository memberships;
 
+	@Autowired
+	private MembershipIssuanceJobRepository jobs;
+
 	private Society society;
 	private User firstAdmin;
 	private User secondAdmin;
@@ -94,6 +98,7 @@ class SocietyReviewConcurrencyTests {
 
 	@AfterEach
 	void cleanUp() {
+		jobs.findBySocietyApprovalId(society.getId()).ifPresent(jobs::delete);
 		memberships.deleteAll(memberships.findAllBySocietyId(society.getId()));
 		roleAssignments.deleteAll(roleAssignments.findAllByUserId(requester.getId()));
 		roleAssignments.deleteAll(roleAssignments.findAllByUserId(firstAdmin.getId()));
@@ -120,6 +125,38 @@ class SocietyReviewConcurrencyTests {
 		assertThat(societies.findById(society.getId()).orElseThrow().getStatus()).isEqualTo(SocietyStatus.APPROVED);
 		assertThat(roleAssignments.existsByUserIdAndRoleNameAndSocietyId(requester.getId(), RoleName.EXECUTIVE,
 				society.getId())).isTrue();
+		assertThat(jobs.findBySocietyApprovalId(society.getId())).isPresent();
+	}
+
+	@Test
+	void concurrentApprovalsCreateOnlyOneFounderJob() throws Exception {
+		CountDownLatch approvedButNotCommitted = new CountDownLatch(1);
+		TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+		CompletableFuture<Void> first = CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
+			service.approve(firstAdmin.getId(), society.getId());
+			approvedButNotCommitted.countDown();
+			pause(Duration.ofMillis(500));
+		}));
+		assertThat(approvedButNotCommitted.await(10, TimeUnit.SECONDS)).isTrue();
+		assertThatThrownBy(() -> service.approve(secondAdmin.getId(), society.getId()))
+				.isInstanceOf(SocietyAlreadyReviewedException.class);
+		first.get(10, TimeUnit.SECONDS);
+		var job = jobs.findBySocietyApprovalId(society.getId()).orElseThrow();
+		assertThat(jobs.findAllByMembershipIdOrderByQueuedAtAsc(job.getMembership().getId())).hasSize(1);
+	}
+
+	@Test
+	void rollbackRemovesApprovalMembershipRoleAndJobTogether() {
+		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+			service.approve(firstAdmin.getId(), society.getId());
+			assertThat(jobs.findBySocietyApprovalId(society.getId())).isPresent();
+			status.setRollbackOnly();
+		});
+		assertThat(societies.findById(society.getId()).orElseThrow().getStatus()).isEqualTo(SocietyStatus.PENDING);
+		assertThat(jobs.findBySocietyApprovalId(society.getId())).isEmpty();
+		assertThat(memberships.findByUserIdAndSocietyId(requester.getId(), society.getId())).isEmpty();
+		assertThat(roleAssignments.existsByUserIdAndRoleNameAndSocietyId(requester.getId(), RoleName.EXECUTIVE,
+				society.getId())).isFalse();
 	}
 
 	private static void pause(Duration duration) {
