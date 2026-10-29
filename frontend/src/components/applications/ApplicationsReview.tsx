@@ -10,6 +10,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
 import { Toast, type ToastVariant } from "@/components/shared/Toast";
+import { ExecutivesPanel } from "@/components/executives/ExecutivesPanel";
 import { ApiError, apiFetch } from "@/lib/api";
 import type {
   ExecutiveSocietyResponse,
@@ -19,7 +20,7 @@ import type {
 import { StatusPanel } from "./StatusPanel";
 
 type Decision = "approve" | "reject";
-type Tab = "applications" | "members";
+type Tab = "applications" | "members" | "executives";
 
 type Load =
   | { state: "loading" }
@@ -221,6 +222,12 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           >
             Members
           </PageTab>
+          <PageTab
+            selected={tab === "executives"}
+            onClick={() => setTab("executives")}
+          >
+            Executives
+          </PageTab>
         </div>
         {problem !== undefined && (
           <AlertBanner
@@ -229,7 +236,9 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
             className="max-w-5xl"
           />
         )}
-        {tab === "applications" ? (
+        {tab === "executives" ? (
+          <ExecutivesPanel societyId={societyId} members={load.members} />
+        ) : tab === "applications" ? (
           <>
             {load.applications.length === 0 ? (
               <StatusPanel icon="info" title="No pending applications">
