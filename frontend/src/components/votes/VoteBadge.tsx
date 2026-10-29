@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import type { VoteResponse } from "@/lib/types";
 
@@ -9,6 +12,16 @@ const dateTimeFormat = new Intl.DateTimeFormat("en-AU", {
   minute: "2-digit",
   timeZone: "Australia/Sydney",
 });
+
+/** The current time, refreshed every `everyMs` so badges move from Upcoming to Open to Closed by themselves. */
+export function useNow(everyMs = 30_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(timer);
+  }, [everyMs]);
+  return now;
+}
 
 export const formatDateTime = (value: string) =>
   dateTimeFormat.format(new Date(value));

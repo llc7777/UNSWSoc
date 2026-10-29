@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { TextTile } from "@/components/shared/TextTile";
 import { apiFetch } from "@/lib/api";
 import type { VoteResponse } from "@/lib/types";
-import { VoteBadge, formatDateTime } from "./VoteBadge";
+import { VoteBadge, formatDateTime, useNow } from "./VoteBadge";
 
 /**
  * H18CBANANA-26: the society's votes on its page, for its members. Anyone else gets a 403 from the
@@ -12,7 +12,7 @@ import { VoteBadge, formatDateTime } from "./VoteBadge";
  */
 export function MemberVotes({ societyId }: { societyId: string }) {
   const [votes, setVotes] = useState<VoteResponse[]>([]);
-  const [now] = useState(() => Date.now());
+  const now = useNow();
 
   useEffect(() => {
     let cancelled = false;

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -238,4 +239,25 @@ test("an edit that loses the race to the first ballot explains why", async () =>
   expect(
     await screen.findByText(/Someone has already voted, so this vote can't/),
   ).toBeDefined();
+});
+
+test("a vote's badge moves from upcoming to open by itself when it opens", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  try {
+    const opensSoon = {
+      ...vote("President", 0, 2),
+      opensAt: new Date(Date.now() + 10_000).toISOString(),
+    };
+    backend({ votes: [opensSoon] });
+    render(<SocietyVotes societyId={SOCIETY} />);
+    expect(await screen.findByText("Upcoming")).toBeDefined();
+
+    act(() => {
+      vi.advanceTimersByTime(31_000);
+    });
+
+    expect(screen.getByText("Open")).toBeDefined();
+  } finally {
+    vi.useRealTimers();
+  }
 });

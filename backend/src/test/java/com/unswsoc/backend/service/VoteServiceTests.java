@@ -3,6 +3,7 @@ package com.unswsoc.backend.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -264,5 +265,28 @@ class VoteServiceTests {
 				NOW.plus(30, ChronoUnit.DAYS)));
 
 		assertThrows(NotSocietyMemberException.class, () -> service.list(student.getId(), robotics.getId()));
+	}
+
+	@Test
+	void longTitlesStillFitTheSlugColumn() {
+		String title = "Motion " + "a".repeat(143);
+		VoteResponse first = service.create(executive.getId(), robotics.getId(),
+				request(title, OPENS, CLOSES, NOW, List.of("Yes", "No")));
+		VoteResponse second = service.create(executive.getId(), robotics.getId(),
+				request(title, OPENS, CLOSES, NOW, List.of("Yes", "No")));
+
+		String firstSlug = votes.findById(first.voteId()).orElseThrow().getSlug();
+		String secondSlug = votes.findById(second.voteId()).orElseThrow().getSlug();
+		assertTrue(firstSlug.length() <= 100);
+		assertTrue(secondSlug.length() <= 100);
+		assertNotEquals(firstSlug, secondSlug);
+	}
+
+	@Test
+	void titleWithoutLettersOrNumbersGetsAReadableSlug() {
+		VoteResponse vote = service.create(executive.getId(), robotics.getId(),
+				request("???", OPENS, CLOSES, NOW, List.of("Yes", "No")));
+
+		assertEquals("robotics-vote", votes.findById(vote.voteId()).orElseThrow().getSlug());
 	}
 }

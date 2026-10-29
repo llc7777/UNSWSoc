@@ -10,7 +10,7 @@ import { Table } from "@/components/shared/Table";
 import { Toast } from "@/components/shared/Toast";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { ExecutiveSocietyResponse, VoteResponse } from "@/lib/types";
-import { VoteBadge, formatDateTime } from "./VoteBadge";
+import { VoteBadge, formatDateTime, useNow } from "./VoteBadge";
 import { VoteForm } from "./VoteForm";
 
 type Load =
@@ -36,7 +36,7 @@ export function SocietyVotes({ societyId }: { societyId: string }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [editing, setEditing] = useState<Editing>({ mode: "none" });
   const [saved, setSaved] = useState<string>();
-  const [now, setNow] = useState(() => Date.now());
+  const now = useNow();
   const dismissSaved = useCallback(() => setSaved(undefined), []);
   const base = `/societies/${encodeURIComponent(societyId)}`;
 
@@ -80,7 +80,6 @@ export function SocietyVotes({ societyId }: { societyId: string }) {
           }
         : current,
     );
-    setNow(Date.now());
     setEditing({ mode: "none" });
     setSaved(created ? `"${vote.title}" created` : `"${vote.title}" saved`);
   }

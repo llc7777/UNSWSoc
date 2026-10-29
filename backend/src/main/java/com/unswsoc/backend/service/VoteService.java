@@ -37,6 +37,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class VoteService {
 
+	// votes.slug is 100 characters; keep room for a "-NNN" suffix when a title repeats
+	static final int MAX_SLUG_BASE = 96;
+
 	private final VoteRepository votes;
 	private final VoteOptionRepository options;
 	private final VoteBallotRepository ballots;
@@ -138,7 +141,11 @@ public class VoteService {
 	}
 
 	private String uniqueSlug(Society society, String title) {
-		String base = society.getSlug() + "-" + SocietyService.slugOf(title);
+		String titleSlug = SocietyService.slugOf(title);
+		String base = society.getSlug() + "-" + (titleSlug.isEmpty() ? "vote" : titleSlug);
+		if (base.length() > MAX_SLUG_BASE) {
+			base = base.substring(0, MAX_SLUG_BASE).replaceAll("-+$", "");
+		}
 		String slug = base;
 		for (int n = 2; votes.existsBySlug(slug); n++) {
 			slug = base + "-" + n;
