@@ -5,6 +5,7 @@ import com.unswsoc.backend.entity.Role;
 import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.User;
+import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.entity.VerificationPurpose;
 import com.unswsoc.backend.entity.VerificationStatus;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
@@ -27,9 +28,9 @@ public class UserService {
 
 	/**
 	 * The signed-in account, whether this sign-in is the one that created it, and the zID as stored
-	 * in the users table.
+	 * in the users table. active is false for a suspended account, which may not sign in.
 	 */
-	public record Account(UUID userId, boolean created, String studentId) {
+	public record Account(UUID userId, boolean created, String studentId, boolean active) {
 
 		@Override
 		public String toString() {
@@ -74,7 +75,7 @@ public class UserService {
 			user = inserted.orElseGet(() -> users.findByStudentId(studentId).orElseThrow());
 		}
 		ensureStudentRole(user);
-		return new Account(user.getId(), created, user.getStudentId());
+		return new Account(user.getId(), created, user.getStudentId(), user.getStatus() == UserStatus.ACTIVE);
 	}
 
 	/**
@@ -93,6 +94,12 @@ public class UserService {
 	@Transactional(readOnly = true)
 	public Optional<String> displayNameOf(UUID userId) {
 		return users.findById(userId).map(User::getDisplayName);
+	}
+
+	/** Whether the account is active or suspended right now, or empty if it no longer exists. */
+	@Transactional(readOnly = true)
+	public Optional<UserStatus> statusOf(UUID userId) {
+		return users.findById(userId).map(User::getStatus);
 	}
 
 	/** The roles the user holds right now, or empty if the account no longer exists. */

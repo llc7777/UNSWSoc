@@ -14,13 +14,21 @@ import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
+import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.vc.SimulatedOutcome;
 import com.unswsoc.backend.vc.SimulatedVcPlatformClient;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
@@ -183,6 +191,136 @@ class RoleAccessTest {
 
 		call("/admin/probe").andExpect(status().isForbidden());
 		assertThat(probes.runs()).isEqualTo(1);
+	}
+
+	@Test
+	void suspendedStudentLosesTheSessionWithADistinctError() throws Exception {
+		mvc.perform(get("/auth/me").session(session)).andExpect(status().isOk());
+
+		suspend();
+
+		mvc.perform(get("/auth/me").session(session))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+		assertThat(session.isInvalid()).isTrue();
+	}
+
+	@Test
+	void suspendedExecutiveKeepsNoAccessInTheExistingSession() throws Exception {
+		assign(RoleName.EXECUTIVE, society());
+		call("/executive/probe").andExpect(status().isOk());
+
+		suspend();
+
+		call("/executive/probe").andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+		assertThat(probes.runs()).isEqualTo(1);
+	}
+
+	@Test
+	void suspendedAdminKeepsNoAccessInTheExistingSession() throws Exception {
+		assign(RoleName.ADMIN, null);
+		call("/admin/probe").andExpect(status().isOk());
+		call("/probe/admin-annotation").andExpect(status().isOk());
+
+		suspend();
+
+		call("/admin/probe").andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+		call("/probe/admin-annotation").andExpect(status().isUnauthorized());
+		assertThat(probes.runs()).isEqualTo(2);
+	}
+
+	@Test
+	void suspendedAdminIsRefusedAtSignIn() throws Exception {
+		assign(RoleName.ADMIN, null);
+		suspend();
+
+		var fresh = new MockHttpSession();
+		String body = mvc.perform(post("/auth/signin/start").session(fresh).with(csrf()))
+				.andReturn().getResponse().getContentAsString();
+		String requestId = JsonPath.read(body, "$.requestId");
+		wallet.present(requestId, SimulatedOutcome.VALID, user.getStudentId());
+		mvc.perform(post("/auth/signin/result").session(fresh).with(csrf())
+				.contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"" + requestId + "\"}"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+	}
+
+	@Test
+	void suspendedExecutiveIsRefusedAtSignIn() throws Exception {
+		assign(RoleName.EXECUTIVE, society());
+		suspend();
+
+		var fresh = new MockHttpSession();
+		String body = mvc.perform(post("/auth/signin/start").session(fresh).with(csrf()))
+				.andReturn().getResponse().getContentAsString();
+		String requestId = JsonPath.read(body, "$.requestId");
+		wallet.present(requestId, SimulatedOutcome.VALID, user.getStudentId());
+		mvc.perform(post("/auth/signin/result").session(fresh).with(csrf())
+				.contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"" + requestId + "\"}"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+		call("/executive/probe").andExpect(status().isUnauthorized());
+		assertThat(probes.runs()).isZero();
+	}
+
+	@Test
+	void reinstatingAnAccountDoesNotRevivePreviouslyEndedSession() throws Exception {
+		assign(RoleName.ADMIN, null);
+		suspend();
+		call("/admin/probe").andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+
+		// Another request on the same dead session is still refused, and so is one after reinstatement
+		call("/admin/probe").andExpect(status().isUnauthorized());
+		user.setStatus(UserStatus.ACTIVE);
+		users.save(user);
+		call("/admin/probe").andExpect(status().isUnauthorized());
+		assertThat(probes.runs()).isZero();
+	}
+
+	@Test
+	void suspendedSessionCallingAPublicEndpointIsEndedWithoutAnError() throws Exception {
+		suspend();
+
+		mvc.perform(post("/auth/signin/start").session(session).with(csrf())).andExpect(status().isOk());
+		mvc.perform(get("/auth/me").session(session)).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void concurrentRequestsOnASuspendedSessionAllGetTheSameRefusal() throws Exception {
+		assign(RoleName.ADMIN, null);
+		suspend();
+
+		int callers = 8;
+		var ready = new CountDownLatch(callers);
+		var go = new CountDownLatch(1);
+		ExecutorService pool = Executors.newFixedThreadPool(callers);
+		try {
+			List<Future<Integer>> statuses = new ArrayList<>();
+			for (int i = 0; i < callers; i++) {
+				statuses.add(pool.submit(() -> {
+					ready.countDown();
+					go.await();
+					return call("/admin/probe").andReturn().getResponse().getStatus();
+				}));
+			}
+			ready.await();
+			go.countDown();
+			for (Future<Integer> status : statuses) {
+				assertThat(status.get(10, TimeUnit.SECONDS)).isEqualTo(401);
+			}
+		} finally {
+			pool.shutdownNow();
+		}
+		assertThat(session.isInvalid()).isTrue();
+		assertThat(probes.runs()).isZero();
+	}
+
+	private void suspend() {
+		user.setStatus(UserStatus.SUSPENDED);
+		users.save(user);
 	}
 
 	private ResultActions call(String url) throws Exception {

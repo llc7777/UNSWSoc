@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/shared/Button";
 import { Dialog } from "@/components/shared/Dialog";
 import {
+  ACCOUNT_SUSPENDED_EVENT,
   ApiError,
   SESSION_EXPIRED_EVENT,
   apiFetch,
@@ -81,6 +82,8 @@ export function SessionExpiredDialog() {
           if (error.code === "SESSION_EXPIRED") {
             setMinutes(idleMinutes(seconds));
             setOpen(true);
+          } else if (error.code === "ACCOUNT_SUSPENDED") {
+            window.dispatchEvent(new Event(ACCOUNT_SUSPENDED_EVENT));
           } else {
             // Signed out somewhere else: forget the user, and the shell sends them away
             void refresh();

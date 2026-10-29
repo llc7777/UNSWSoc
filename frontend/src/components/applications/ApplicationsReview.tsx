@@ -62,6 +62,8 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
   const [rejected, setRejected] = useState<PendingApplicationResponse[]>([]);
   const [notice, setNotice] = useState<Notice>();
   const [problem, setProblem] = useState<string>();
+  const [membersProblem, setMembersProblem] = useState<string>();
+  const [refreshingMembers, setRefreshingMembers] = useState(false);
   const [deciding, setDeciding] = useState<string>();
   const [expiry] = useState(() => `31 Dec ${yearFormat.format(new Date())}`);
   const dismissNotice = useCallback(() => setNotice(undefined), []);
@@ -109,6 +111,23 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         : current,
     );
 
+  async function refreshMembers() {
+    setRefreshingMembers(true);
+    try {
+      const members = await json<MemberResponse[]>(`${base}/members`);
+      setLoad((current) =>
+        current.state === "ready" ? { ...current, members } : current,
+      );
+      setMembersProblem(undefined);
+    } catch {
+      setMembersProblem(
+        "Approval saved. The member list could not be refreshed.",
+      );
+    } finally {
+      setRefreshingMembers(false);
+    }
+  }
+
   async function decide(
     application: PendingApplicationResponse,
     decision: Decision,
@@ -122,18 +141,28 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           method: "POST",
         },
       );
+      // A successful mutation is committed even if reading details or refreshing fails.
       remove(application.applicationId);
       if (decision === "approve") {
-        const { expiresAt } = (await response.json()) as { expiresAt: string };
-        const members = await json<MemberResponse[]>(`${base}/members`);
-        setLoad((current) =>
-          current.state === "ready" ? { ...current, members } : current,
-        );
         setTab("members");
         setNotice({
           variant: "success",
-          message: `${application.displayName} approved · membership Active until ${formatDate(expiresAt)}`,
+          message: `${application.displayName} approved · membership Active`,
         });
+        const details: unknown = await response.json().catch(() => undefined);
+        if (
+          typeof details === "object" &&
+          details !== null &&
+          "expiresAt" in details &&
+          typeof details.expiresAt === "string" &&
+          Number.isFinite(Date.parse(details.expiresAt))
+        ) {
+          setNotice({
+            variant: "success",
+            message: `${application.displayName} approved · membership Active until ${formatDate(details.expiresAt)}`,
+          });
+        }
+        await refreshMembers();
       } else {
         setRejected((list) => [application, ...list]);
         setNotice({
@@ -236,6 +265,22 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
             className="max-w-5xl"
           />
         )}
+        {membersProblem !== undefined && (
+          <AlertBanner
+            variant="warning"
+            title={membersProblem}
+            className="max-w-5xl"
+          >
+            The member count and list may be out of date.{" "}
+            <Button
+              variant="outline"
+              disabled={refreshingMembers}
+              onClick={refreshMembers}
+            >
+              {refreshingMembers ? "Refreshing members" : "Refresh members"}
+            </Button>
+          </AlertBanner>
+        )}
         {tab === "executives" ? (
           <ExecutivesPanel societyId={societyId} members={load.members} />
         ) : tab === "applications" ? (
@@ -299,6 +344,10 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
               </ul>
             )}
           </>
+        ) : membersProblem !== undefined && load.members.length === 0 ? (
+          <StatusPanel icon="warning" title="Member list unavailable">
+            Approval was saved. Refresh the member list to see current members.
+          </StatusPanel>
         ) : load.members.length === 0 ? (
           <StatusPanel icon="info" title="No members yet">
             Students you approve show up here.
