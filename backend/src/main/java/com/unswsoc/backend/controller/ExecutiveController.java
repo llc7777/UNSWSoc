@@ -33,7 +33,9 @@ public class ExecutiveController {
 	@Operation(summary = "List the society's executives and their titles (executives only)")
 	public List<SocietyExecutiveResponse> list(
 			@AuthenticationPrincipal(expression = "userId()") UUID userId, @PathVariable UUID societyId) {
-		return executives.list(userId, societyId).stream().map(SocietyExecutiveResponse::from).toList();
+		return executives.list(userId, societyId).stream()
+				.map(assignment -> SocietyExecutiveResponse.from(assignment, userId))
+				.toList();
 	}
 
 	@PostMapping
@@ -43,7 +45,7 @@ public class ExecutiveController {
 			@AuthenticationPrincipal(expression = "userId()") UUID userId,
 			@PathVariable UUID societyId,
 			@Valid @RequestBody AssignExecutiveRequest body) {
-		return SocietyExecutiveResponse.from(executives.assign(userId, societyId, body));
+		return SocietyExecutiveResponse.from(executives.assign(userId, societyId, body), userId);
 	}
 
 	@DeleteMapping("/{assignmentId}")
