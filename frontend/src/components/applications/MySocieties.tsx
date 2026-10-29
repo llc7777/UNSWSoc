@@ -100,9 +100,17 @@ export function MySocieties() {
               <p className="text-body text-secondary-text">
                 {waiting(society.pendingApplications)}
               </p>
-              <Button href={applicationsHref(society.societyId)}>
-                Review applications
-              </Button>
+              <div className="flex gap-3">
+                <Button
+                  variant="outline"
+                  href={`/my-society/${society.societyId}/votes`}
+                >
+                  Votes
+                </Button>
+                <Button href={applicationsHref(society.societyId)}>
+                  Review applications
+                </Button>
+              </div>
             </div>
           </TextTile>
         </li>
