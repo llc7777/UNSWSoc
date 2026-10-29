@@ -28,7 +28,7 @@ public interface VcRequestStore {
 		}
 	}
 
-	record Request(PresentationProfile profile, Instant expiresAt, boolean simulated,
+	record Request(PresentationProfile profile, Instant startedAt, Instant expiresAt, boolean simulated,
 			String remoteSessionId, String capability, SimulatedOutcome outcome, String studentId) {
 
 		@Override

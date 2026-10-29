@@ -63,7 +63,7 @@ class CredWorksVcPlatformClientTest {
 		http = builder.build();
 		requests = new TestVcRequestStore();
 		client = new CredWorksVcPlatformClient(http,
-				Clock.fixed(Instant.parse("2026-10-10T00:00:00Z"), ZoneOffset.UTC), requests);
+				Clock.fixed(NOW, ZoneOffset.UTC), requests, TRUST);
 	}
 
 	@Test
@@ -289,15 +289,60 @@ class CredWorksVcPlatformClientTest {
 	@Test
 	void aNewClientCanFinishARequestCreatedByAnotherClient() {
 		String requestId = startSignIn();
-		server.expect(requestTo(RESULT_URL)).andRespond(withSuccess("""
-				{"status":"verified","interaction_id":"%s",
-				 "claims":{"enrolled":true,"institution_id":"unsw","student_id":"z1234567"}}
-				""".formatted(requestId), MediaType.APPLICATION_JSON));
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, evidence(),
+				Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567")));
 		var afterRestart = new CredWorksVcPlatformClient(http,
-				Clock.fixed(Instant.parse("2026-10-10T00:00:01Z"), ZoneOffset.UTC), requests);
+				Clock.fixed(NOW.plusSeconds(1), ZoneOffset.UTC), requests, TRUST);
 
 		assertThat(afterRestart.fetchResult(requestId).isValid()).isTrue();
 		assertThat(client.fetchResult(requestId).reasonCode()).isEqualTo("REQUEST_NOT_FOUND");
+		server.verify();
+	}
+
+	@Test
+	void verificationAfterRequestCreationRemainsValidAfterRestart() {
+		String requestId = startSignIn();
+		Map<String, Object> proof = evidence();
+		proof.put("verified_at", NOW.plusSeconds(10).getEpochSecond());
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, proof,
+				Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567")));
+		var afterRestart = new CredWorksVcPlatformClient(http,
+				Clock.fixed(NOW.plusSeconds(30), ZoneOffset.UTC), requests, TRUST);
+
+		assertThat(afterRestart.fetchResult(requestId).isValid()).isTrue();
+		server.verify();
+	}
+
+	@Test
+	void verificationBeforeOriginalRequestCreationIsRejectedAfterRestart() {
+		String requestId = startSignIn();
+		Map<String, Object> proof = evidence();
+		proof.put("verified_at", NOW.minusSeconds(1).getEpochSecond());
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, proof,
+				Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567")));
+		var afterRestart = new CredWorksVcPlatformClient(http,
+				Clock.fixed(NOW.plusSeconds(30), ZoneOffset.UTC), requests, TRUST);
+
+		PresentationResult result = afterRestart.fetchResult(requestId);
+
+		assertThat(result.reasonCode()).isEqualTo("RESULT_INVALID");
+		assertThat(result.claims()).isNull();
+		assertThat(afterRestart.fetchResult(requestId).reasonCode()).isEqualTo("REQUEST_NOT_FOUND");
+		server.verify();
+	}
+
+	@Test
+	void legacyRequestWithoutCreationTimeCannotAuthenticate() {
+		String requestId = "legacy-request";
+		requests.create(requestId, new VcRequestStore.Request(PresentationProfile.STUDENT_SIGN_IN,
+				null, NOW.plusSeconds(120), false, SESSION_ID, CAPABILITY, null, null));
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, evidence(),
+				Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567")));
+
+		PresentationResult result = client.fetchResult(requestId);
+
+		assertThat(result.reasonCode()).isEqualTo("RESULT_INVALID");
+		assertThat(result.claims()).isNull();
 		server.verify();
 	}
 
@@ -306,11 +351,11 @@ class CredWorksVcPlatformClientTest {
 		String requestId = startSignIn();
 		requests.claim(requestId, Instant.parse("2026-10-10T00:00:00Z"), java.time.Duration.ofSeconds(30));
 		var afterCrash = new CredWorksVcPlatformClient(http,
-				Clock.fixed(Instant.parse("2026-10-10T00:00:31Z"), ZoneOffset.UTC), requests);
+				Clock.fixed(NOW.plusSeconds(31), ZoneOffset.UTC), requests, TRUST);
 
 		assertThat(afterCrash.fetchResult(requestId).reasonCode()).isEqualTo("RESULT_UNCERTAIN");
 		var expired = new CredWorksVcPlatformClient(http,
-				Clock.fixed(Instant.ofEpochSecond(1_791_600_120L), ZoneOffset.UTC), requests);
+				Clock.fixed(Instant.ofEpochSecond(1_791_600_120L), ZoneOffset.UTC), requests, TRUST);
 		assertThat(expired.fetchResult(requestId).status()).isEqualTo(PresentationStatus.TIMED_OUT);
 		server.verify();
 	}

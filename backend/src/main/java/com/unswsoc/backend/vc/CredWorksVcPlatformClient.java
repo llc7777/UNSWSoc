@@ -33,15 +33,19 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 	private final RestClient http;
 	private final Clock clock;
 	private final VcRequestStore sessions;
+	private final CredWorksTrust trust;
 
-	public CredWorksVcPlatformClient(RestClient http, Clock clock, VcRequestStore sessions) {
+	public CredWorksVcPlatformClient(RestClient http, Clock clock, VcRequestStore sessions, CredWorksTrust trust) {
+		trust.requireConfigured();
 		this.http = http;
 		this.clock = clock;
 		this.sessions = sessions;
+		this.trust = trust;
 	}
 
 	@Override
 	public PresentationRequest startPresentation(PresentationProfile profile, String purpose) {
+		Instant startedAt = clock.instant();
 		String requestId = UUID.randomUUID().toString();
 		CreatedSession created;
 		try {
@@ -64,7 +68,7 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		if (!clock.instant().isBefore(expiresAt)) {
 			throw new VcPlatformException("EDU_VC returned an expired session");
 		}
-		sessions.create(requestId, new VcRequestStore.Request(profile, expiresAt, false,
+		sessions.create(requestId, new VcRequestStore.Request(profile, startedAt, expiresAt, false,
 				created.sessionId(), created.capability(), null, null));
 		return new PresentationRequest(requestId, profile, created.activationUri(), expiresAt, false);
 	}
@@ -119,7 +123,7 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		return toResult(requestId, session, body);
 	}
 
-	private PresentationResult toResult(String requestId, Session session, ResultBody body) {
+	private PresentationResult toResult(String requestId, VcRequestStore.Request session, ResultBody body) {
 		if (body == null || !requestId.equals(body.interactionId())) {
 			return PresentationResult.refused(PresentationStatus.FAILED, "UNEXPECTED_RESPONSE", false);
 		}
@@ -154,10 +158,11 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		return PresentationResult.valid(new VerifiedClaims(trust.institutionId(), studentId), false);
 	}
 
-	private boolean trustedEvidence(Session session, EvidenceBody evidence) {
+	private boolean trustedEvidence(VcRequestStore.Request session, EvidenceBody evidence) {
 		List<List<String>> paths = session.profile().requestedClaims().stream()
 				.map(claim -> List.of("credentialSubject", claim)).toList();
-		return evidence != null
+		// Older Redis entries cannot prove freshness without their original start time.
+		return evidence != null && session.startedAt() != null
 				&& trust.issuerDid().equals(evidence.issuerDid())
 				&& trust.verifierDid().equals(evidence.verifierDid())
 				&& trust.issuerKeyThumbprint().equals(evidence.issuerKeyThumbprint())

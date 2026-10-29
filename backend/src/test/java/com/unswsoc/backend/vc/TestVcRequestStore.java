@@ -79,7 +79,8 @@ public class TestVcRequestStore implements VcRequestStore {
 			throw new IllegalArgumentException("A valid sign-in presentation needs a student ID");
 		}
 		String disclosed = outcome == SimulatedOutcome.VALID && request.profile().disclosesStudentId() ? studentId : null;
-		entry.request = new Request(request.profile(), request.expiresAt(), true, null, null, outcome, disclosed);
+		entry.request = new Request(request.profile(), request.startedAt(), request.expiresAt(), true,
+				null, null, outcome, disclosed);
 	}
 
 	private boolean transition(String id, String owner, Instant now, String state) {

@@ -29,6 +29,9 @@ class TestVcRequestStoreTest {
 		assertThat(store.release("request", "another-worker", now.plusSeconds(1))).isFalse();
 		assertThat(store.release("request", poll.owner(), now.plusSeconds(2))).isTrue();
 		assertThat(store.complete("request", poll.owner(), now.plusSeconds(2))).isFalse();
+		var answered = store.claim("request", now.plusSeconds(2), Duration.ofSeconds(30));
+		assertThat(answered.request().startedAt()).isEqualTo(now);
+		assertThat(store.release("request", answered.owner(), now.plusSeconds(2))).isTrue();
 
 		var nextPoll = new SimulatedVcPlatformClient(Clock.fixed(now.plusSeconds(2), ZoneOffset.UTC), store);
 		assertThat(nextPoll.fetchResult("request").claims()).isEqualTo(new VerifiedClaims("unsw", "z1234567"));
@@ -60,6 +63,6 @@ class TestVcRequestStoreTest {
 
 	private void createSimulated() {
 		store.create("request", new VcRequestStore.Request(PresentationProfile.STUDENT_SIGN_IN,
-				now.plusSeconds(120), true, null, null, null, null));
+				now, now.plusSeconds(120), true, null, null, null, null));
 	}
 }

@@ -18,7 +18,7 @@ public class RedisVcRequestStore implements VcRequestStore {
 	private static final DefaultRedisScript<Long> CREATE = new DefaultRedisScript<>("""
 			if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
 			redis.call('HSET', KEYS[1], 'state', 'PENDING', 'profile', ARGV[1],
-			  'expires', ARGV[2], 'simulated', ARGV[3])
+			  'expires', ARGV[2], 'simulated', ARGV[3], 'started', ARGV[7])
 			redis.call('PEXPIREAT', KEYS[1], tonumber(ARGV[2]) + tonumber(ARGV[6]))
 			redis.call('HSET', KEYS[2], 'remote', ARGV[4], 'capability', ARGV[5])
 			redis.call('PEXPIREAT', KEYS[2], ARGV[2])
@@ -51,7 +51,8 @@ public class RedisVcRequestStore implements VcRequestStore {
 			return {'CLAIMED', redis.call('HGET', KEYS[1], 'profile'), tostring(expires),
 			  redis.call('HGET', KEYS[1], 'simulated'), redis.call('HGET', KEYS[2], 'remote') or '',
 			  redis.call('HGET', KEYS[2], 'capability') or '',
-			  redis.call('HGET', KEYS[2], 'outcome') or '', redis.call('HGET', KEYS[2], 'student') or ''}
+			  redis.call('HGET', KEYS[2], 'outcome') or '', redis.call('HGET', KEYS[2], 'student') or '',
+			  redis.call('HGET', KEYS[1], 'started') or ''}
 			""", List.class);
 
 	private static final DefaultRedisScript<Long> TRANSITION = new DefaultRedisScript<>("""
@@ -108,7 +109,8 @@ public class RedisVcRequestStore implements VcRequestStore {
 	public void create(String requestId, Request request) {
 		Long created = redis.execute(CREATE, keys(requestId), request.profile().name(),
 				Long.toString(request.expiresAt().toEpochMilli()), Boolean.toString(request.simulated()),
-				empty(request.remoteSessionId()), empty(request.capability()), Long.toString(TOMBSTONE_MILLIS));
+				empty(request.remoteSessionId()), empty(request.capability()), Long.toString(TOMBSTONE_MILLIS),
+				Long.toString(request.startedAt().toEpochMilli()));
 		if (!Long.valueOf(1).equals(created)) {
 			throw new IllegalStateException("Presentation request already exists");
 		}
@@ -124,7 +126,9 @@ public class RedisVcRequestStore implements VcRequestStore {
 			return new Claim(state, null, null);
 		}
 		String outcome = (String) values.get(6);
+		String startedAt = (String) values.get(8);
 		return new Claim(state, owner, new Request(PresentationProfile.valueOf((String) values.get(1)),
+				startedAt.isEmpty() ? null : Instant.ofEpochMilli(Long.parseLong(startedAt)),
 				Instant.ofEpochMilli(Long.parseLong((String) values.get(2))), Boolean.parseBoolean((String) values.get(3)),
 				blankToNull((String) values.get(4)), blankToNull((String) values.get(5)),
 				outcome.isEmpty() ? null : SimulatedOutcome.valueOf(outcome), blankToNull((String) values.get(7))));

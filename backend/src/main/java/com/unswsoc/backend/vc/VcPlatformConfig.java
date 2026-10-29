@@ -52,7 +52,8 @@ class VcPlatformConfig {
 
 	@Bean
 	@ConditionalOnProperty(name = "unswsoc.vc.mode", havingValue = "credworks")
-	CredWorksVcPlatformClient credWorksVcPlatformClient(CredWorksProperties properties, VcRequestStore requests) {
+	CredWorksVcPlatformClient credWorksVcPlatformClient(CredWorksProperties properties,
+			VcRequestStore requests, CredWorksTrust trust) {
 		if (!StringUtils.hasText(properties.managementUrl()) || !StringUtils.hasText(properties.managementToken())) {
 			throw new IllegalStateException(
 					"unswsoc.vc.mode=credworks needs VC_MANAGEMENT_URL and VC_MANAGEMENT_TOKEN to be set");
@@ -66,6 +67,6 @@ class VcPlatformConfig {
 				.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + properties.managementToken())
 				.requestFactory(requestFactory)
 				.build();
-		return new CredWorksVcPlatformClient(http, Clock.systemUTC(), requests);
+		return new CredWorksVcPlatformClient(http, Clock.systemUTC(), requests, trust);
 	}
 }
