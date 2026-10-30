@@ -21,12 +21,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.Arguments;
 import java.util.stream.Stream;
 import org.springframework.http.HttpMethod;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpRequest;
@@ -50,12 +53,17 @@ class CredWorksVcPlatformClientTest {
 
 	MockRestServiceServer server;
 	CredWorksVcPlatformClient client;
+	TestVcRequestStore requests;
+	RestClient http;
 
 	@BeforeEach
 	void setUp() {
 		RestClient.Builder builder = RestClient.builder().baseUrl(BASE);
 		server = MockRestServiceServer.bindTo(builder).build();
-		client = new CredWorksVcPlatformClient(builder.build(), Clock.fixed(NOW, ZoneOffset.UTC), TRUST);
+		http = builder.build();
+		requests = new TestVcRequestStore();
+		client = new CredWorksVcPlatformClient(http,
+				Clock.fixed(NOW, ZoneOffset.UTC), requests, TRUST);
 	}
 
 	@Test
@@ -233,7 +241,7 @@ class CredWorksVcPlatformClientTest {
 		PresentationResult result = client.fetchResult(requestId);
 
 		assertThat(result.status()).isEqualTo(expected);
-		assertThat(result.reasonCode()).isEqualTo(code);
+		assertThat(result.reasonCode()).isEqualTo(RefusalCodes.safeCode(code));
 		assertThat(result.claims()).isNull();
 	}
 
@@ -264,6 +272,105 @@ class CredWorksVcPlatformClientTest {
 		});
 
 		assertThat(client.fetchResult(requestId).status()).isEqualTo(PresentationStatus.FAILED);
+	}
+
+	@Test
+	void ambiguousFailureIsNeverRetriedAgainstTheNonIdempotentProvider() {
+		String requestId = startSignIn();
+		server.expect(requestTo(RESULT_URL)).andRespond(request -> {
+			throw new IOException("connection lost after provider consumed the result");
+		});
+
+		assertThat(client.fetchResult(requestId).status()).isEqualTo(PresentationStatus.FAILED);
+		assertThat(client.fetchResult(requestId).reasonCode()).isEqualTo("RESULT_UNCERTAIN");
+		server.verify();
+	}
+
+	@Test
+	void aNewClientCanFinishARequestCreatedByAnotherClient() {
+		String requestId = startSignIn();
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, evidence(),
+				Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567")));
+		var afterRestart = new CredWorksVcPlatformClient(http,
+				Clock.fixed(NOW.plusSeconds(1), ZoneOffset.UTC), requests, TRUST);
+
+		assertThat(afterRestart.fetchResult(requestId).isValid()).isTrue();
+		assertThat(client.fetchResult(requestId).reasonCode()).isEqualTo("REQUEST_NOT_FOUND");
+		server.verify();
+	}
+
+	@Test
+	void verificationAfterRequestCreationRemainsValidAfterRestart() {
+		String requestId = startSignIn();
+		Map<String, Object> proof = evidence();
+		proof.put("verified_at", NOW.plusSeconds(10).getEpochSecond());
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, proof,
+				Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567")));
+		var afterRestart = new CredWorksVcPlatformClient(http,
+				Clock.fixed(NOW.plusSeconds(30), ZoneOffset.UTC), requests, TRUST);
+
+		assertThat(afterRestart.fetchResult(requestId).isValid()).isTrue();
+		server.verify();
+	}
+
+	@Test
+	void verificationBeforeOriginalRequestCreationIsRejectedAfterRestart() {
+		String requestId = startSignIn();
+		Map<String, Object> proof = evidence();
+		proof.put("verified_at", NOW.minusSeconds(1).getEpochSecond());
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, proof,
+				Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567")));
+		var afterRestart = new CredWorksVcPlatformClient(http,
+				Clock.fixed(NOW.plusSeconds(30), ZoneOffset.UTC), requests, TRUST);
+
+		PresentationResult result = afterRestart.fetchResult(requestId);
+
+		assertThat(result.reasonCode()).isEqualTo("RESULT_INVALID");
+		assertThat(result.claims()).isNull();
+		assertThat(afterRestart.fetchResult(requestId).reasonCode()).isEqualTo("REQUEST_NOT_FOUND");
+		server.verify();
+	}
+
+	@Test
+	void legacyRequestWithoutCreationTimeCannotAuthenticate() {
+		String requestId = "legacy-request";
+		requests.create(requestId, new VcRequestStore.Request(PresentationProfile.STUDENT_SIGN_IN,
+				null, NOW.plusSeconds(120), false, SESSION_ID, CAPABILITY, null, null));
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, evidence(),
+				Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567")));
+
+		PresentationResult result = client.fetchResult(requestId);
+
+		assertThat(result.reasonCode()).isEqualTo("RESULT_INVALID");
+		assertThat(result.claims()).isNull();
+		server.verify();
+	}
+
+	@Test
+	void anExpiredOrAbandonedClaimCannotConsumeTheProviderAgain() {
+		String requestId = startSignIn();
+		requests.claim(requestId, Instant.parse("2026-10-10T00:00:00Z"), java.time.Duration.ofSeconds(30));
+		var afterCrash = new CredWorksVcPlatformClient(http,
+				Clock.fixed(NOW.plusSeconds(31), ZoneOffset.UTC), requests, TRUST);
+
+		assertThat(afterCrash.fetchResult(requestId).reasonCode()).isEqualTo("RESULT_UNCERTAIN");
+		var expired = new CredWorksVcPlatformClient(http,
+				Clock.fixed(Instant.ofEpochSecond(1_791_600_120L), ZoneOffset.UTC), requests, TRUST);
+		assertThat(expired.fetchResult(requestId).status()).isEqualTo(PresentationStatus.TIMED_OUT);
+		server.verify();
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void remoteErrorStringsCannotLeakSecretsIntoLogsOrResults(CapturedOutput output) {
+		String requestId = startSignIn();
+		server.expect(requestTo(RESULT_URL)).andRespond(error(HttpStatus.BAD_REQUEST, CAPABILITY));
+
+		PresentationResult result = client.fetchResult(requestId);
+
+		assertThat(result.reasonCode()).isEqualTo("UNEXPECTED_RESPONSE");
+		assertThat(result.toString()).doesNotContain(CAPABILITY, SESSION_ID);
+		assertThat(output.getAll()).doesNotContain(CAPABILITY, SESSION_ID);
 	}
 
 	@Test

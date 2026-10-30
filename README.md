@@ -1,72 +1,229 @@
 # UNSWSoc
 
-Spring Boot 4.1.1, Java 21, Gradle 9.7.1, PostgreSQL 18, Spring Data JPA, Spring Security, and springdoc-openapi 3.1.1. This proof of concept uses fictional users and verification outcomes. The frontend is a Next.js app with TypeScript, Tailwind CSS and Vitest; see frontend/README.md. Application controllers are not implemented yet.
+UNSWSoc is a student society portal proof of concept built with Next.js 16, TypeScript,
+Spring Boot 4.1.1, Java 21, Gradle, Spring Data JPA, PostgreSQL 18, Redis, Spring Session,
+Spring Security, Flyway and springdoc-openapi. It uses fictional demonstration data;
+it is not connected to live UNSW student systems.
 
-## Prerequisites
+## Requirements
 
-Clone the repository and open a terminal in the project root. On Windows, use Windows PowerShell. On macOS, install [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-macos) for your processor (Apple Silicon or Intel); its terminal command is `pwsh`. Both platforms use the same scripts.
+Open a terminal in the cloned repository. Install Docker Desktop with Linux containers,
+or Docker Engine with the Docker Compose plugin. Bash is required: use Git Bash on
+Windows, or Bash in macOS/Linux Terminal. WSL also works with Docker Desktop's WSL
+integration enabled. Start Docker before running a command. Internet access is needed
+for the first image and dependency downloads. Host Java, Node.js, PostgreSQL, Redis,
+PowerShell and `make` are not required.
 
-For Docker commands, start Docker Desktop with Linux containers and Docker Compose. Internet access is required for the first image/dependency download. Java and PostgreSQL run inside Docker.
+## Start with fresh mock data
 
-For local commands, install a Java 21 JDK and start an installed PostgreSQL 18 server. Set `JAVA_HOME` if Java 21 is not the default JDK. On macOS, the script also checks `/usr/libexec/java_home` and the standard Homebrew PostgreSQL 18 locations. The [Homebrew PostgreSQL 18 package](https://formulae.brew.sh/formula/postgresql@18) provides both the server and `psql`.
+```bash
+bash scripts/docker-mock.sh
+```
 
-To run the frontend directly, install Node.js 24; see frontend/README.md. `sh scripts/dev.sh` (or `scripts/dev.ps1` on Windows) also starts it in Docker at http://localhost:5173.
+This command resets only this checkout's **mock** PostgreSQL and Redis volumes,
+builds both applications in Docker, applies Flyway migrations, validates the schema,
+inserts the mock fixtures, and starts the complete portal. Repeating it deliberately
+replaces all mock-mode changes with the same personas and relationships. UUIDs and
+creation timestamps are generated anew. The command reports readiness only after
+seeding has committed and the frontend can reach the ready backend.
 
-The commands below automatically create `.env` from `.env.example` if needed. An existing `.env` is preserved. Use plain, unquoted `KEY=value` entries. Edit its database credentials and published ports before running if you want different development values. Secret files remain excluded from Git.
+## Start with persistent data
 
-For local execution, set `LOCAL_DB_HOST`, `LOCAL_DB_PORT`, `LOCAL_DB_USER`, and `LOCAL_DB_PASSWORD` to match your installed server. The database role must have permission to create databases. Keep `LOCAL_MOCK_DB=unswsoc_local_mock`; remote hosts and other mock database names are rejected. Docker and local credentials are independent.
+```bash
+bash scripts/docker-persistent.sh
+```
 
-## One-command workflows
+This command creates an empty application database on first use. Later runs preserve
+accounts, societies, applications and Redis data while applying pending migrations.
+It **never** enables the mock seeder or deletes database volumes. A first successful
+student sign-in creates the student's account and global STUDENT role; no demo admin
+or executive is created. Administrator provisioning remains an operator task.
 
-### Windows
+Both commands start frontend, backend, PostgreSQL and Redis containers in the
+background. Persistent mode is a local development mode with persistent data, not a
+production deployment configuration. The old PowerShell and host-only startup
+workflows are retired.
 
-| Purpose | Command |
-| --- | --- |
-| Docker: reset mock DB, seed, and start backend | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\backend.ps1 mock-docker` |
-| Local: reset mock DB, seed, and start backend | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\backend.ps1 mock-local` |
-| Docker: run backend checks before push | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\backend.ps1 test-docker` |
-| Local: run backend checks before push | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\backend.ps1 test-local` |
-
-### macOS
-
-Run these commands from Terminal (zsh or bash); `pwsh` starts PowerShell for the script.
-
-| Purpose | Command |
-| --- | --- |
-| Docker: reset mock DB, seed, and start backend | `pwsh -NoProfile -File ./scripts/backend.ps1 mock-docker` |
-| Local: reset mock DB, seed, and start backend | `pwsh -NoProfile -File ./scripts/backend.ps1 mock-local` |
-| Docker: run backend checks before push | `pwsh -NoProfile -File ./scripts/backend.ps1 test-docker` |
-| Local: run backend checks before push | `pwsh -NoProfile -File ./scripts/backend.ps1 test-local` |
-
-Validation: all four Windows workflows pass. Unix script behavior has been checked with Linux PowerShell 7; macOS end-to-end execution still needs verification on a Mac.
-
-## Start Backend with Mock Data
-
-`mock-docker` resets this checkout's managed PostgreSQL development volume, recreates PostgreSQL, builds and starts the backend, creates the schema with JPA `ddl-auto: update`, and runs the Mock Data Seeder. The command waits for committed mock records and a responding backend before printing the ready message. Containers continue running in the background afterward.
-
-This command replaces development database data with the same mock personas and relationships. It verifies workspace ownership before deleting the database volume and preserves dependency caches, frontend volumes, and other projects' data. A volume whose ownership cannot be established is refused. Normal application startup does not reset data.
-
-`mock-local` produces the same fixtures using the installed PostgreSQL server. It resets only `unswsoc_local_mock` after checking its workspace ownership marker and database owner. An existing database without the matching marker is refused. The backend continues in the background; repeating the command replaces only this workspace's managed backend process. Logs are written to `.local-tools/backend-local/`.
-
-| Service | Docker default | Local default |
+| Service | Mock | Persistent |
 | --- | --- | --- |
-| Backend | http://localhost:8080 | http://localhost:8081 |
-| Swagger UI | http://localhost:8080/swagger-ui/index.html | http://localhost:8081/swagger-ui/index.html |
-| OpenAPI JSON | http://localhost:8080/v3/api-docs | http://localhost:8081/v3/api-docs |
-| PostgreSQL | `localhost:5433` | `localhost:5432` |
-| Frontend | http://localhost:5173 | http://localhost:3000 |
+| Portal | http://localhost:5173 | http://localhost:5174 |
+| Backend | http://localhost:8080 | http://localhost:8082 |
+| Swagger UI | http://localhost:8080/swagger-ui/index.html | http://localhost:8082/swagger-ui/index.html |
+| OpenAPI JSON | http://localhost:8080/v3/api-docs | http://localhost:8082/v3/api-docs |
+| PostgreSQL | `localhost:5433` | `localhost:5434` |
+| Redis | Private Docker network | Private Docker network |
 
-The backend connects to `db:5432` inside Compose. Published ports bind to localhost and can be changed in `.env`. Use Docker Desktop to view container logs or stop the development services.
+The modes have separate ports and can run together. Published ports bind to loopback.
+The browser uses same-origin `/api` requests; Next.js forwards them to
+`http://backend:8080`. The backend uses `db:5432` and `redis:6379` inside its Compose
+network. Backend readiness requires completed startup plus working PostgreSQL and
+Redis connections. Frontend readiness checks its actual backend proxy.
 
-## Run Backend Tests Before Push
+## Environment and data safety
 
-`test-docker` builds the current source and runs a clean Gradle build, Checkstyle, and all backend JUnit tests against fresh PostgreSQL 18 in a separate temporary Compose project. No manual test database creation or seed command is needed.
+The first command creates ignored `.env` from `.env.example` with generated database
+and Redis passwords. Existing `.env` values are preserved; a missing Redis password
+is added automatically. Never commit `.env`, personal `application-local.yaml` files,
+tokens, database dumps or Redis backups. `.env.example` lists all supported Docker
+settings with non-secret placeholders.
 
-Test results appear in the console. Any failed check or test makes the command exit with a nonzero status. Its temporary containers, network, and database volume are cleaned up after success or failure. The running mock backend and its database remain untouched.
+Set `VC_MODE=simulated` to use the explicitly labelled test wallet, or
+`VC_MODE=credworks` with `VC_MANAGEMENT_URL` and private `VC_MANAGEMENT_TOKEN` for the
+supplied platform. Missing real-platform configuration fails startup; neither
+startup mode silently changes the chosen VC client. Mock data seeding and simulated
+VC verification are independent options. External platform credentials and access
+must be provided by the operator; this repository does not supply a real wallet or
+pretend that simulated verification is live integration.
 
-`test-local` runs the same checks without Docker against a newly created `unswsoc_test_<random>` database on the installed PostgreSQL server. Its temporary database is dropped after success or failure. Neither test command depends on the demo data.
+Change `MOCK_*_PORT` or `PERSISTENT_*_PORT` in `.env` if the defaults are occupied.
+`POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD` configure each isolated
+PostgreSQL instance. Changing credentials after a volume is initialized does not
+change the existing database password. Redis uses `REDIS_PASSWORD`; `SESSION_TIMEOUT`
+defaults to 30 minutes. Only these loopback HTTP workflows disable Secure cookies;
+production requires HTTPS and Secure cookies. Session cookies are HttpOnly and
+SameSite=Lax, with a different cookie name for each mode. CSRF protection remains enabled.
 
-The tests cover PostgreSQL connectivity, mock data and relationships, idempotency, existing-state preservation, scoped roles, event registration and attendance, voting and option ownership, database constraints, credential storage rules, seed activation guards, Swagger UI, automatic controller discovery, and protected application routes.
+Compose project names are `unswsoc-mock-<workspace hash>` and
+`unswsoc-persistent-<workspace hash>`. Each owns separate `postgres_data` and
+`redis_data` named volumes. Before a mock reset, scripts verify the exact project,
+workspace and mode labels on containers, volumes and any attached containers. They
+remove only those two verified mock volumes. Persistent volumes and old projects'
+volumes are not reset. Moving the checkout changes its workspace hash and therefore
+selects a new set of volumes; preserve the original volumes when moving data.
+
+Use Docker Desktop to inspect project/container status, view frontend/backend logs,
+restart a backend, or stop the four services. Stopping containers preserves volumes.
+Do not use global Docker volume pruning or delete persistent volumes to fix a failed
+migration. Back up PostgreSQL before schema upgrades, and test restoring the backup
+in an isolated database. Redis backups contain session secrets and require restricted
+access too. Logs must not contain raw credentials, capabilities, tokens or student IDs.
+
+If startup fails, the script exits unsuccessfully and prints container status and
+recent application logs. Resolve the reported migration, VC configuration, network,
+port or Docker problem before rerunning. A failed start is never reported as ready.
+
+## Run backend checks before push
+
+```bash
+bash scripts/docker-tests.sh
+```
+
+The Docker-only verification command runs `clean check build`: compilation,
+Checkstyle and all backend JUnit tests. PostgreSQL 18 and Redis are isolated in a
+unique temporary Compose project without published ports. Tests do not use mock-mode
+fixtures or connect to either running portal database. Results appear in the console;
+any failed check or test returns a nonzero exit status. Disposable test resources are
+removed after success or failure. Available JUnit XML and HTML reports are copied to
+ignored `backend/build/test-results/` and `backend/build/reports/` before cleanup,
+including failed runs. Open `backend/build/reports/tests/test/index.html` for details.
+Source and Gradle tasks remain available for CI;
+no separate host startup workflow is required.
+
+Tests cover the core relational model and seed guards, role scope, application
+constraints, fresh/legacy Flyway upgrades, shared credential state, expiration,
+concurrent consumption and browser sessions. The shell ownership checks exercise
+reset refusal without using a Docker daemon. See the [change and validation report](docs/redis-flyway-validation.md)
+for executed checks and remaining environment verification. Live EDU_VC integration is not claimed.
+
+## Database migrations
+
+Flyway is the only schema writer. On every application start it migrates the database
+before Hibernate runs `ddl-auto: validate`; development, tests and production all
+use validation. Hibernate no longer creates or updates tables. `V1__initial_schema.sql`
+creates the complete application schema in an empty database. `V2__upgrade_hibernate_schema.sql`
+upgrades supported pre-Flyway schemas, including missing nullable additions and the
+issuance job table, and replaces legacy all-status application uniqueness with a
+PENDING-only unique index. Existing rows and identifiers are retained.
+
+Create future schema changes as a new `V<number>__description.sql` under
+`backend/src/main/resources/db/migration/`. Never edit an applied version: Flyway
+checksums protect history. Test both a fresh database and an upgrade from the
+previous version, including data retention and critical constraints. Applied versions
+are recorded in `flyway_schema_history`; Hibernate validation alone does not verify
+all indexes and constraints.
+
+### Adopting an existing Hibernate database
+
+Normal startup refuses a nonempty database without Flyway history. Global
+`baselineOnMigrate` is disabled and Flyway clean is disabled. Legacy adoption is an
+explicit operator operation, not part of a mock reset or ordinary persistent start.
+
+1. Back up the original PostgreSQL database and verify a restore into an isolated
+   PostgreSQL 18 database. Keep the original volume and backup untouched.
+2. For the managed Docker workflow, create the persistent stack normally, stop its
+   backend and frontend in Docker Desktop, and restore the full legacy database
+   backup into that project's PostgreSQL container. Recreate the target database
+   during this deliberate restore so it contains the legacy schema and data rather
+   than the new database's Flyway history. Do not restore into mock mode or an
+   unrelated running database. Perform and verify this process on a copy first.
+3. Set `APP_DB_ADOPT_LEGACY=true` in private `.env` and rerun the same persistent
+   startup command. Preflight accepts only the known 13 application tables plus
+   optional `membership_issuance_jobs`, expected columns/types, keys and constraints.
+   An existing `uk_user_student_id` must be a valid unique index on `users.student_id`;
+   incompatible indexes and duplicate nonnull student IDs are refused before baseline.
+   Unknown or incompatible schemas fail rather than receiving an automatic baseline.
+4. After successful preflight, adoption records baseline version 1 and applies V2.
+   Verify existing account/society/application IDs and counts, migration history,
+   rejected-application reapplication, and rejection of duplicate PENDING applications.
+5. Return `APP_DB_ADOPT_LEGACY=false`. Keep the tested backup until the upgrade is
+   accepted. If preflight refuses the database, investigate its actual schema and add
+   a reviewed transition; do not disable validation or delete data to proceed.
+
+For SQL inspection use a database client or the PostgreSQL container terminal in
+Docker Desktop. Connect to the selected mode's published port with `.env` credentials.
+The following queries inspect migration history, core records and the pending index:
+
+```sql
+SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank;
+SELECT display_name, email FROM users ORDER BY display_name;
+SELECT name, status FROM societies ORDER BY name;
+SELECT applicant_id, society_id, status FROM membership_applications ORDER BY applied_at;
+SELECT indexdef FROM pg_indexes WHERE tablename = 'membership_applications';
+```
+
+## Shared credential requests and browser sessions
+
+Both the real and simulated presentation clients use Redis-backed request storage.
+A request's profile, remote session/capability and deadline are shared across backend
+instances; Spring Session Redis also preserves the browser-to-request binding and
+signed-in session when a backend restarts. Separate namespaces isolate session data
+from VC state and isolate the two modes. Logout invalidates the shared browser session.
+
+Spring Boot binds session settings under `spring.session.data.redis`, including the
+configured namespace and immediate flush mode. After upgrading from an older build
+that used the default `spring:session` namespace, sign in again; old keys expire normally.
+Redis also coordinates presentation allocation and cooldown per browser session.
+Concurrent starts across instances reuse one presentation, and polling checks its
+shared browser binding instead of a potentially stale HTTP session wrapper.
+
+Lua scripts claim a request atomically before a destructive provider call:
+`PENDING -> PROCESSING -> COMPLETED`. A nonfinal provider result releases the claim
+back to PENDING; competing polls receive pending status. A fencing owner token and
+bounded processing lease prevent competing consumers from finalizing the same request.
+TTL and an explicit deadline check reject expired requests. Sensitive fields expire
+at the request deadline and are removed on terminal transitions; short-lived outcome
+markers distinguish terminal/replayed requests without retaining capability values.
+
+An external consume call cannot share a transaction with Redis. A timeout, uncertain
+remote outcome, or expired processing lease therefore becomes terminal UNCERTAIN;
+it is not blindly retried against a non-idempotent provider. The user starts a new
+sign-in after refusal. This avoids an indefinitely locked request and duplicate
+confirmation, but cannot guarantee exactly-once remote consumption or recover an
+external result lost between provider success and a crash. Membership issuance
+remains a separate, explicitly limited contract below.
+
+Redis has a dedicated named volume with AOF and `appendfsync everysec`. A backend
+restart can reuse surviving Redis state. Redis restart recovery relies on its AOF;
+a Redis host/storage failure can lose recent writes (typically up to about one second
+with this policy), while a complete volume loss loses sessions and pending requests.
+Restoring an older Redis snapshot can also restore stale processing state; the
+atomicity guarantee assumes Redis has retained the state transitions. After a
+disaster restore, invalidate restored presentation/browser sessions and require fresh
+sign-ins rather than replaying potentially consumed capabilities.
+TTL is not secure erasure of old AOF files or backups. Restrict Redis/network/storage
+access, protect backups and storage encryption, and configure production durability
+and high availability separately. Redis is authenticated and has no published host port.
+
 
 ## Mock data
 
@@ -98,6 +255,7 @@ A fresh environment contains the following records. Business dates and relations
 | `votes` | 2 |
 | `vote_options` | 4 |
 | `vote_ballots` | 3 |
+| `membership_issuance_jobs` | 0; created when a new application is approved |
 
 | Activity | Society | Status | Mock participants |
 | --- | --- | --- | --- |
@@ -112,15 +270,27 @@ Repeating the seeder fills missing fixtures using stable slugs and relationship 
 
 ## Data model and API documentation
 
-The backend contains 13 JPA entities with Spring Data repositories: users, societies, memberships, roles, role assignments, membership applications, verification results, events, event registrations, attendance records, votes, vote options, and ballots. Unique keys and foreign keys protect their relationships. Membership and application records represent the current state of each user/society pair.
+The backend has 14 JPA entities and Spring Data repositories. STUDENT and ADMIN are
+global roles; EXECUTIVE is scoped to one society. Memberships are separate from
+applications; rejected applications may be followed by a new application, while at
+most one PENDING application per student/society pair is allowed by PostgreSQL.
 
-STUDENT and ADMIN are global roles. EXECUTIVE always refers to a specific society. Application workflow data and verification outcomes are stored in separate tables; raw credentials, presentations, tokens, private keys, and provider payloads are never persisted by this model.
+Application records store workflow data. `credential_verification_results` separately
+stores only user/application references, purpose, result and time. Raw credentials,
+presentations, SD-JWTs, private keys and full provider payloads are never persisted
+in the application schema. Redis temporarily holds only the remote session metadata
+needed for an in-flight presentation, not raw credentials.
 
-Each user has at most one registration and attendance record per event and one ballot per vote. A composite foreign key prevents a ballot from selecting another vote's option. Optional attendance and ballot verification links validate the same user, the matching purpose, and a VALID outcome. These are persistence models and mock fixtures; event and voting REST APIs remain separate implementation tasks.
+Society, membership and application APIs are implemented. Event, attendance and voting
+entities, repositories and fixtures support later features; their full REST workflows
+remain separate work. A ballot's composite foreign key prevents choosing an option
+from another vote. Issuance jobs preserve approval intent independently of the wallet.
 
-[springdoc-openapi](https://springdoc.org/) automatically discovers Spring MVC controllers and generates their API documentation. Swagger UI and OpenAPI JSON are available without authentication in the development profile; other application routes retain authentication. There are currently no application controllers, so the API operation list is empty until controllers are added. A test-only controller verifies automatic discovery without adding a demo endpoint.
+springdoc-openapi discovers existing Spring MVC controllers automatically. Development
+Swagger and JSON documentation use the URLs above; production profiles disable them.
+Mock seeding requires both the explicit dev profile and enabled flag. Only the mock
+startup supplies that flag; persistent mode always disables it. Production blocks it.
 
-Mock seeding requires the development profile and an explicit enabled flag. The mock command supplies both. Production profiles block seeding, validate the existing schema, and disable API documentation. No Flyway, Liquibase, or H2 dependency is used.
 
 ## ERD
 
@@ -131,16 +301,21 @@ erDiagram
         timestamptz created_at
         varchar(100) display_name
         varchar(254) email UK
+        varchar(20) student_id UK "nullable"
         varchar(20) status
         timestamptz updated_at
     }
     societies {
         uuid id PK
+        varchar(20) category "nullable"
         timestamptz created_at
         varchar(2000) description
         varchar(150) name
         varchar(100) slug UK
         varchar(20) status
+        uuid requested_by_id FK "nullable"
+        uuid reviewed_by_id FK "nullable"
+        varchar(500) rejection_reason "nullable"
         timestamptz updated_at
     }
     memberships {
@@ -156,6 +331,7 @@ erDiagram
     }
     role_assignments {
         uuid id PK
+        varchar(50) title "nullable"
         varchar(20) role_name FK
         uuid society_id FK "nullable"
         uuid user_id FK
@@ -226,6 +402,17 @@ erDiagram
         uuid user_id FK
         uuid verification_result_id FK "nullable"
     }
+    membership_issuance_jobs {
+        uuid id PK
+        uuid application_id FK,UK
+        uuid membership_id FK
+        varchar(32) status
+        timestamptz queued_at
+        timestamptz valid_from
+        timestamptz valid_until
+    }
+    users o|..o{ societies : requested_by_id
+    users o|..o{ societies : reviewed_by_id
     societies ||..o{ memberships : society_id
     users ||..o{ memberships : user_id
     roles ||..o{ role_assignments : role_name
@@ -248,6 +435,8 @@ erDiagram
     votes ||..o{ vote_ballots : vote_id
     users ||..o{ vote_ballots : user_id
     credential_verification_results o|..o{ vote_ballots : verification_result_id
+    membership_applications ||..o| membership_issuance_jobs : application_id
+    memberships ||..o{ membership_issuance_jobs : membership_id
 ```
 
 ## Real CredWorks sign-in
@@ -283,8 +472,9 @@ starts per rolling minute and a five-second browser cooldown. Configure
 and `retention` in the backend configuration after confirming runtime limits with
 the client. The retention default is ten minutes. Admission and runtime failures
 return retryable HTTP 429 or 503 responses with `Retry-After`, without invalidating
-an existing authenticated session. The limits are local to one backend process;
-multiple replicas require shared admission state or equivalent gateway limits.
+an existing authenticated session. Browser cooldown and request reuse are shared in
+Redis. Overall outstanding-allocation and per-minute limits remain local to one backend
+process; multiple replicas require shared admission state or equivalent gateway limits.
 
 ## PostgreSQL schema
 
@@ -294,14 +484,19 @@ multiple replicas require shared admission state or equivalent gateway limits.
 | `users` | `created_at` | `timestamp(6) with time zone` | No |  |
 | `users` | `display_name` | `varchar(100)` | No |  |
 | `users` | `email` | `varchar(254)` | No | UNIQUE |
+| `users` | `student_id` | `varchar(20)` | Yes | UNIQUE |
 | `users` | `status` | `varchar(20)` | No |  |
 | `users` | `updated_at` | `timestamp(6) with time zone` | No |  |
 | `societies` | `id` | `uuid` | No | PK |
+| `societies` | `category` | `varchar(20)` | Yes |  |
 | `societies` | `created_at` | `timestamp(6) with time zone` | No |  |
 | `societies` | `description` | `varchar(2000)` | No |  |
 | `societies` | `name` | `varchar(150)` | No |  |
 | `societies` | `slug` | `varchar(100)` | No | UNIQUE |
 | `societies` | `status` | `varchar(20)` | No |  |
+| `societies` | `requested_by_id` | `uuid` | Yes | FK -> `users.id` |
+| `societies` | `reviewed_by_id` | `uuid` | Yes | FK -> `users.id` |
+| `societies` | `rejection_reason` | `varchar(500)` | Yes |  |
 | `societies` | `updated_at` | `timestamp(6) with time zone` | No |  |
 | `memberships` | `id` | `uuid` | No | PK |
 | `memberships` | `expires_at` | `timestamp(6) with time zone` | Yes |  |
@@ -311,6 +506,7 @@ multiple replicas require shared admission state or equivalent gateway limits.
 | `memberships` | `user_id` | `uuid` | No | FK -> `users.id` |
 | `roles` | `name` | `varchar(20)` | No | PK |
 | `role_assignments` | `id` | `uuid` | No | PK |
+| `role_assignments` | `title` | `varchar(50)` | Yes |  |
 | `role_assignments` | `role_name` | `varchar(20)` | No | FK -> `roles.name` |
 | `role_assignments` | `society_id` | `uuid` | Yes | FK -> `societies.id` |
 | `role_assignments` | `user_id` | `uuid` | No | FK -> `users.id` |
@@ -364,22 +560,32 @@ multiple replicas require shared admission state or equivalent gateway limits.
 | `vote_ballots` | `vote_id` | `uuid` | No | FK -> `votes.id`; composite FK -> `vote_options.vote_id` |
 | `vote_ballots` | `user_id` | `uuid` | No | FK -> `users.id` |
 | `vote_ballots` | `verification_result_id` | `uuid` | Yes | FK -> `credential_verification_results.id` |
+| `membership_issuance_jobs` | `id` | `uuid` | No | PK; future issuance operation ID |
+| `membership_issuance_jobs` | `application_id` | `uuid` | No | UNIQUE; FK -> `membership_applications.id` |
+| `membership_issuance_jobs` | `membership_id` | `uuid` | No | FK -> `memberships.id` |
+| `membership_issuance_jobs` | `status` | `varchar(32)` | No |  |
+| `membership_issuance_jobs` | `queued_at` | `timestamp(6) with time zone` | No |  |
+| `membership_issuance_jobs` | `valid_from` | `timestamp(6) with time zone` | No |  |
+| `membership_issuance_jobs` | `valid_until` | `timestamp(6) with time zone` | No |  |
 
 ## Constraints and indexes
 
 | Table | Constraint / index | Definition |
 | --- | --- | --- |
 | `users` | `uk_user_email` | UNIQUE (`email`) |
+| `users` | `uk_user_student_id` | UNIQUE (`student_id`), nullable |
 | `users` | CHECK | `status IN ('ACTIVE', 'SUSPENDED')` |
 | `societies` | `uk_society_slug` | UNIQUE (`slug`) |
-| `societies` | CHECK | `status IN ('PENDING', 'APPROVED', 'SUSPENDED')` |
+| `societies` | CHECK | `status IN ('PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED')` |
+| `societies` | CHECK | `category IN ('FACULTY', 'CULTURAL', 'FAITH', 'SPECIAL_INTEREST', 'SOCIAL_JUSTICE', 'SPORT')`, nullable |
+| `societies` | `idx_society_status_name` | INDEX (`status`, `name`) |
 | `memberships` | `uk_membership_user_society` | UNIQUE (`user_id`, `society_id`) |
 | `memberships` | CHECK | `status IN ('ACTIVE', 'EXPIRED', 'REVOKED')` |
 | `memberships` | CHECK | `expires_at IS NULL OR expires_at > joined_at` |
 | `roles` | CHECK | `name IN ('STUDENT', 'EXECUTIVE', 'ADMIN')` |
-| `role_assignments` | `uk_role_assignment_scope` | UNIQUE INDEX (`user_id`, `role_name`, (`society_id`)) NULLS NOT DISTINCT |
+| `role_assignments` | `uk_role_assignment_scope` | UNIQUE INDEX (`user_id`, `role_name`, `society_id`) NULLS NOT DISTINCT |
 | `role_assignments` | CHECK | `(role_name = 'EXECUTIVE' AND society_id IS NOT NULL) OR (role_name IN ('STUDENT', 'ADMIN') AND society_id IS NULL)` |
-| `membership_applications` | `uk_application_applicant_society` | UNIQUE (`applicant_id`, `society_id`) |
+| `membership_applications` | `uk_application_pending` | UNIQUE INDEX (`applicant_id`, `society_id`) WHERE `status = 'PENDING'` |
 | `membership_applications` | CHECK | `status IN ('PENDING', 'APPROVED', 'REJECTED')` |
 | `membership_applications` | CHECK | `(status = 'PENDING' AND reviewed_at IS NULL AND reviewed_by_id IS NULL) OR (status IN ('APPROVED', 'REJECTED') AND reviewed_at IS NOT NULL AND reviewed_by_id IS NOT NULL AND reviewed_at >= applied_at)` |
 | `credential_verification_results` | CHECK | `verification_purpose IN ('STUDENT_ELIGIBILITY', 'MEMBERSHIP_ELIGIBILITY', 'EVENT_CHECK_IN', 'VOTING_ELIGIBILITY')` |
@@ -398,25 +604,10 @@ multiple replicas require shared admission state or equivalent gateway limits.
 | `vote_options` | CHECK | `position >= 1` |
 | `vote_ballots` | `uk_vote_ballot_vote_user` | UNIQUE (`vote_id`, `user_id`) |
 | `vote_ballots` | `fk_vote_ballot_option` | FOREIGN KEY (`option_id`, `vote_id`) REFERENCES `vote_options(id, vote_id)` |
-
-## Frontend
-
-The frontend lives in frontend/ and meets the requirements below. See frontend/README.md for how to run it and how API calls reach the backend.
-
-- Provide `dev`, `lint`, `test`, and `build` scripts.
-- The `dev` script must accept `--hostname 0.0.0.0 --port 5173`, as the optional Compose service passes those arguments.
-- The `test` script must run once and exit with a failure status when a test fails under `CI=true`; configure the test runner's watch settings accordingly.
-- Configure the development server to proxy API requests to `API_PROXY_TARGET` (`http://backend:8080` inside Compose). Browser code should use relative API URLs; it cannot resolve Docker service names.
-
-Frontend checks can run locally with:
-
-```sh
-cd frontend
-npm ci
-npm run lint
-npm test
-npm run build
-```
+| `membership_issuance_jobs` | `uk_issuance_job_application` | UNIQUE (`application_id`) |
+| `membership_issuance_jobs` | `idx_issuance_job_waiting` | INDEX (`status`, `queued_at`) |
+| `membership_issuance_jobs` | CHECK | `status IN ('WAITING_FOR_HOLDER')` |
+| `membership_issuance_jobs` | CHECK | `valid_until > valid_from AND queued_at >= valid_from AND queued_at < valid_until` |
 
 ## Membership credential issuance contract (H18CBANANA-12)
 
@@ -470,10 +661,9 @@ application and preserves previous jobs' validity snapshots.
 The job starts at `WAITING_FOR_HOLDER`, not `PENDING` or `ISSUED`. Approval does not
 call the wallet service, require an Android device, or invent a recipient key. A
 wallet outage therefore cannot undo approval. The table contains relational IDs,
-state and dates only, not wallet links, credentials, zIDs or holder keys. Development
-uses the existing Hibernate schema update. For production schema validation, apply
-`backend/db/membership-issuance-jobs.sql` once before starting the updated backend.
-Existing approvals are not automatically backfilled.
+state and dates only, not wallet links, credentials, zIDs or holder keys. Flyway
+creates or upgrades this table before Hibernate validation. Do not manually apply
+the superseded standalone SQL file. Existing approvals are not automatically backfilled.
 
 There is deliberately no dispatcher or public queue/status endpoint yet. Before
 dispatching, the next slice must independently authorize the holder and configured
@@ -482,6 +672,16 @@ persist the immutable outgoing request, and track ambiguous remote outcomes. Old
 queued terms must never issue a credential for a renewed or revoked membership.
 The real adapter, authorized wallet handoff and recovery worker require further
 commits. This story is not complete until real issuance is wired and verified.
+
+## Project structure
+
+- `backend/`: Spring Boot controllers, services, entities, repositories, VC adapters,
+  Flyway migrations and JUnit tests.
+- `frontend/`: Next.js portal, shared TypeScript components and Vitest tests.
+- `compose.yaml`, `compose.mock.yaml`, `compose.test.yaml`: full-stack, mock-only
+  override and isolated verification services.
+- `scripts/docker-mock.sh`, `scripts/docker-persistent.sh`: the two supported startup workflows.
+- `scripts/docker-tests.sh`: isolated backend verification.
 
 ### Rechecking a queued job's membership eligibility
 
@@ -522,6 +722,9 @@ A Maintainer must enable **Pipelines must succeed** for this to block merges.
 
 ## GitLab CI
 
-Existing merge request, default-branch, and dev-branch pipelines run backend checks against a fresh CI database. To block failed pipelines from merging, a Maintainer must enable **Settings > Merge requests > Merge checks > Pipelines must succeed** and leave skipped pipelines excluded from success. A compatible Linux container runner is required.
-
-The frontend job runs only when `frontend/package.json` exists. It runs `npm ci`, lint, tests with `CI=true`, and build.
+Merge request updates, default-branch and dev-branch pipelines run backend checks
+against fresh PostgreSQL and Redis services. Frontend checks run npm installation,
+ESLint, Vitest with `CI=true`, and a production build. A failed check fails its job
+and pipeline. A Maintainer must enable **Settings > Merge requests > Merge checks >
+Pipelines must succeed** to block merging failed pipelines, and must not treat a
+skipped pipeline as success. A compatible Linux container runner is required.

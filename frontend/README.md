@@ -16,18 +16,11 @@ Next.js (App Router) with TypeScript, Tailwind CSS, ESLint, Prettier and Vitest.
 
 ## Run it
 
-From the project root, `sh scripts/dev.sh` starts the frontend with the database and backend.
-The frontend is then at http://localhost:5173.
-
-To run only the frontend on your computer (Node.js 24):
-
-```sh
-cd frontend
-npm ci
-npm run dev
-```
-
-It opens at http://localhost:3000.
+Use the two Docker startup commands in the [root README](../README.md). They build
+and start the frontend, backend, PostgreSQL and Redis together. The mock portal is
+at http://localhost:5173 and the persistent portal is at http://localhost:5174.
+Host-only startup is no longer a supported full-stack workflow. The npm tasks below
+remain available for frontend tooling and CI.
 
 ## Calling the backend
 

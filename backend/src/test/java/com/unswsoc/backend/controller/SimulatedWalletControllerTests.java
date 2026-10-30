@@ -7,6 +7,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.unswsoc.backend.vc.PresentationProfile;
 import com.unswsoc.backend.vc.PresentationResult;
 import com.unswsoc.backend.vc.SimulatedVcPlatformClient;
+import com.unswsoc.backend.vc.VcRequestStore;
+import java.time.Duration;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,6 +28,9 @@ class SimulatedWalletControllerTests {
 
 	@Autowired
 	private SimulatedVcPlatformClient wallet;
+
+	@Autowired
+	private VcRequestStore requests;
 
 	@Test
 	void signedOutStudentCanShareAValidCredential() throws Exception {
@@ -58,6 +64,38 @@ class SimulatedWalletControllerTests {
 		present(requestId, "{\"outcome\":\"EXPIRED\"}").andExpect(status().isNoContent());
 
 		present(requestId, "{\"outcome\":\"VALID\",\"studentId\":\"z1234567\"}").andExpect(status().isConflict());
+	}
+
+	@Test
+	void firstWalletAnswerDuringAnUnansweredPollIsAcceptedWithoutChangingOwnership() throws Exception {
+		String requestId = startSignIn();
+		var poll = requests.claim(requestId, Instant.now(), Duration.ofSeconds(30));
+		assertThat(poll.state()).isEqualTo(VcRequestStore.State.CLAIMED);
+		assertThat(poll.request().outcome()).isNull();
+
+		// Keep the poll's lease open while the wallet submits through the real HTTP boundary.
+		present(requestId, "{\"outcome\":\"VALID\",\"studentId\":\"z1234567\"}").andExpect(status().isNoContent());
+		present(requestId, "{\"outcome\":\"REVOKED\"}").andExpect(status().isConflict());
+		assertThat(requests.release(requestId, "another-worker", Instant.now())).isFalse();
+		assertThat(requests.release(requestId, poll.owner(), Instant.now())).isTrue();
+		assertThat(requests.complete(requestId, poll.owner(), Instant.now())).isFalse();
+
+		PresentationResult result = wallet.fetchResult(requestId);
+		assertThat(result.isValid()).isTrue();
+		assertThat(result.claims().studentId()).isEqualTo("z1234567");
+		assertThat(wallet.fetchResult(requestId).reasonCode()).isEqualTo("REQUEST_NOT_FOUND");
+	}
+
+	@Test
+	void walletAnswerAfterAPollLeaseExpiresIsStillRejected() throws Exception {
+		String requestId = startSignIn();
+		var poll = requests.claim(requestId, Instant.now().minusSeconds(31), Duration.ofSeconds(30));
+		assertThat(poll.state()).isEqualTo(VcRequestStore.State.CLAIMED);
+
+		present(requestId, "{\"outcome\":\"VALID\",\"studentId\":\"z1234567\"}").andExpect(status().isConflict());
+		assertThat(requests.complete(requestId, poll.owner(), Instant.now())).isFalse();
+		assertThat(requests.claim(requestId, Instant.now(), Duration.ofSeconds(30)).state())
+				.isEqualTo(VcRequestStore.State.UNCERTAIN);
 	}
 
 	@Test
