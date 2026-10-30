@@ -17,7 +17,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.time.Instant;
-import java.time.Clock;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -31,7 +30,6 @@ import org.springframework.security.web.authentication.session.SessionAuthentica
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.util.WebUtils;
 
 
 /**
@@ -46,7 +44,6 @@ public class AuthService {
 	/** Session attribute binding a pending request to the browser that started it. */
 	static final String PENDING_REQUEST = AuthService.class.getName() + ".pendingRequest";
 	private static final String PENDING_PRESENTATION = AuthService.class.getName() + ".pendingPresentation";
-	private static final String NEXT_START = AuthService.class.getName() + ".nextStart";
 	static final String SIGN_IN_PURPOSE = "Sign in to UNSWSoc as a current UNSW student";
 
 	/**
@@ -67,45 +64,38 @@ public class AuthService {
 	private final UserService users;
 	private final SecurityContextRepository contextRepository;
 	private final SessionAuthenticationStrategy sessionStrategy;
-	private final Clock clock;
 	private final SignInAdmission admission;
+	private final RedisSignInCoordinator coordinator;
 	private final SecurityContextHolderStrategy holder = SecurityContextHolder.getContextHolderStrategy();
 
 	public AuthService(VcPlatformClient vc, UserService users, SecurityContextRepository contextRepository,
-			SessionAuthenticationStrategy sessionStrategy, Clock clock, SignInAdmission admission) {
+			SessionAuthenticationStrategy sessionStrategy, SignInAdmission admission, RedisSignInCoordinator coordinator) {
 		this.vc = vc;
 		this.users = users;
 		this.contextRepository = contextRepository;
 		this.sessionStrategy = sessionStrategy;
-		this.clock = clock;
 		this.admission = admission;
+		this.coordinator = coordinator;
 	}
 
 	public PresentationRequest startSignIn(HttpServletRequest req) {
 		HttpSession session = req.getSession();
-		synchronized (WebUtils.getSessionMutex(session)) {
-			Instant now = clock.instant();
-			if (session.getAttribute(PENDING_PRESENTATION) instanceof PresentationRequest pending
-					&& now.isBefore(pending.expiresAt())) {
-				return pending;
-			}
-			if (session.getAttribute(NEXT_START) instanceof Instant next && now.isBefore(next)) {
-				throw new SignInUnavailableException(HttpStatus.TOO_MANY_REQUESTS, SignInAdmission.secondsUntil(now, next));
-			}
-			session.setAttribute(NEXT_START, now.plus(admission.browserCooldown()));
+		PresentationRequest request = coordinator.start(session.getId(), admission.browserCooldown(), () -> {
 			UUID ticket = admission.reserve();
-			PresentationRequest request;
+			PresentationRequest started;
 			try {
-				request = vc.startPresentation(PresentationProfile.STUDENT_SIGN_IN, SIGN_IN_PURPOSE);
+				started = vc.startPresentation(PresentationProfile.STUDENT_SIGN_IN, SIGN_IN_PURPOSE);
 			} catch (VcPlatformException e) {
 				log.warn("event=signin_start_unavailable requestId={}", RequestIdFilter.current());
 				throw new SignInUnavailableException(HttpStatus.SERVICE_UNAVAILABLE, 5);
 			}
-			admission.started(ticket, request.expiresAt());
-			session.setAttribute(PENDING_REQUEST, request.requestId());
-			session.setAttribute(PENDING_PRESENTATION, request);
-			return request;
-		}
+			admission.started(ticket, started.expiresAt());
+			return started;
+		});
+		// Session attributes are a cache; Redis coordination owns the browser binding.
+		session.setAttribute(PENDING_REQUEST, request.requestId());
+		session.setAttribute(PENDING_PRESENTATION, request);
+		return request;
 	}
 
 	/**
@@ -114,7 +104,7 @@ public class AuthService {
 	 */
 	public Optional<SignedIn> completeSignIn(String requestId, HttpServletRequest req, HttpServletResponse res) {
 		HttpSession session = req.getSession(false);
-		if (session == null || !requestId.equals(session.getAttribute(PENDING_REQUEST))) {
+		if (session == null || !coordinator.isBound(session.getId(), requestId)) {
 			// Only the browser that started a request can complete it, so a requestId seen in
 			// someone else's QR code cannot be used to take over their sign-in.
 			throw refuse(RefusalReason.INVALID, "REQUEST_NOT_BOUND", null);
@@ -125,22 +115,30 @@ public class AuthService {
 			return Optional.empty();
 		}
 		if (!result.isValid()) {
-			throw refuse(RefusalReason.from(result.status()), result.reasonCode(), session);
+			// A competing poll must not invalidate the winning instance's browser session.
+			HttpSession refusedSession = !"REQUEST_NOT_FOUND".equals(result.reasonCode())
+					&& coordinator.clear(session.getId(), requestId) ? session : null;
+			throw refuse(RefusalReason.from(result.status()), result.reasonCode(), refusedSession);
 		}
 
 		String studentId = result.claims().studentId();
 		if (studentId == null || studentId.isBlank()) {
 			// VALID but the student ID was not disclosed: nothing to build an account on.
-			throw refuse(RefusalReason.UNVERIFIABLE, "STUDENT_ID_MISSING", session);
+			throw refuse(RefusalReason.UNVERIFIABLE, "STUDENT_ID_MISSING",
+					coordinator.clear(session.getId(), requestId) ? session : null);
 		}
 
 		UserService.Account account = users.findOrCreateAccount(studentId);
 		if (!account.active()) {
 			// A suspended account gets no session and no new verification record.
-			throw refuse(RefusalReason.ACCOUNT_SUSPENDED, "ACCOUNT_SUSPENDED", session);
+			throw refuse(RefusalReason.ACCOUNT_SUSPENDED, "ACCOUNT_SUSPENDED",
+					coordinator.clear(session.getId(), requestId) ? session : null);
 		}
 		Set<RoleName> roles = users.rolesOf(account.userId()).orElseThrow();
 		Instant verifiedAt = users.recordSignInVerification(account.userId());
+		if (!coordinator.clear(session.getId(), requestId)) {
+			throw refuse(RefusalReason.INVALID, "REQUEST_NOT_BOUND", null);
+		}
 		session.removeAttribute(PENDING_REQUEST);
 		session.removeAttribute(PENDING_PRESENTATION);
 		Authentication auth = establishSession(new SessionUser(account.userId()), roles, req, res);

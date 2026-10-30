@@ -1,5 +1,6 @@
 package com.unswsoc.backend.vc;
 
+import java.io.Serializable;
 import java.net.URI;
 import java.time.Instant;
 
@@ -12,4 +13,4 @@ public record PresentationRequest(
 		PresentationProfile profile,
 		URI walletUri,
 		Instant expiresAt,
-		boolean simulated) {}
+		boolean simulated) implements Serializable {}

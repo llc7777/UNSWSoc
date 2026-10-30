@@ -4,6 +4,7 @@ import com.unswsoc.backend.service.UserService;
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -20,10 +21,26 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.session.web.http.CookieSerializer;
+import org.springframework.session.web.http.DefaultCookieSerializer;
 
 @Configuration
 @EnableMethodSecurity // enables @PreAuthorize
 public class SecurityConfig {
+
+	@Bean
+	CookieSerializer sessionCookieSerializer(
+			@Value("${server.servlet.session.cookie.name:JSESSIONID}") String name,
+			@Value("${server.servlet.session.cookie.secure:true}") boolean secure,
+			@Value("${server.servlet.session.cookie.same-site:lax}") String sameSite) {
+		DefaultCookieSerializer cookies = new DefaultCookieSerializer();
+		cookies.setCookieName(name);
+		cookies.setCookiePath("/");
+		cookies.setUseHttpOnlyCookie(true);
+		cookies.setUseSecureCookie(secure);
+		cookies.setSameSite(sameSite);
+		return cookies;
+	}
 
 	@Bean
 	SecurityContextRepository securityContextRepository() {
@@ -57,7 +74,8 @@ public class SecurityConfig {
 
 	@Bean
 	SecurityFilterChain api(HttpSecurity http, JsonAuthHandlers json, SecurityContextRepository contexts,
-			CookieCsrfTokenRepository csrfTokens, UserService users) throws Exception {
+			CookieCsrfTokenRepository csrfTokens, UserService users,
+			@Value("${server.servlet.session.cookie.name:JSESSIONID}") String sessionCookieName) throws Exception {
 		http
 			// Plain (non-XOR) handler because the SPA echoes the raw cookie value.
 			.csrf(csrf -> csrf
@@ -73,6 +91,7 @@ public class SecurityConfig {
 				.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 				.requestMatchers(HttpMethod.POST, "/auth/signin/start", "/auth/signin/result").permitAll()
 				.requestMatchers(HttpMethod.GET, "/auth/csrf").permitAll()
+				.requestMatchers(HttpMethod.GET, "/internal/ready").permitAll()
 				.requestMatchers("/admin/**").hasRole("ADMIN")
 				.requestMatchers("/executive/**").hasRole("EXECUTIVE")
 				.anyRequest().authenticated())
@@ -88,7 +107,7 @@ public class SecurityConfig {
 				.logoutUrl("/auth/logout") // POST only while CSRF is on
 				.invalidateHttpSession(true)
 				.clearAuthentication(true)
-				.deleteCookies("JSESSIONID")
+				.deleteCookies(sessionCookieName)
 				.logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT)))
 
 			.formLogin(AbstractHttpConfigurer::disable)
