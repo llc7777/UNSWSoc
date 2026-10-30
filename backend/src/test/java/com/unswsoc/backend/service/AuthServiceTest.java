@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.unswsoc.backend.config.SessionUser;
+import com.unswsoc.backend.config.AuthenticatedWallet;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.exception.RefusalReason;
 import com.unswsoc.backend.exception.SignInRefusedException;
@@ -224,6 +225,21 @@ class AuthServiceTest {
 		validResultFor("z1234567", false);
 
 		assertThat(service.completeSignIn(REQUEST_ID, req, res).orElseThrow().firstSignIn()).isFalse();
+	}
+
+	@Test
+	void receivingWalletComesFromVerifiedResultAndReplacesAnyOldSessionBinding() {
+		UUID userId = validResultFor("z1234567", false);
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(new PresentationResult(PresentationStatus.VALID,
+				new VerifiedClaims("unsw", "z1234567"), null, false, "h".repeat(43)));
+		session.setAttribute(AuthenticatedWallet.SESSION_ATTRIBUTE,
+				new AuthenticatedWallet(UUID.randomUUID(), "x".repeat(43), false));
+		service.completeSignIn(REQUEST_ID, req, res).orElseThrow();
+		var binding = (AuthenticatedWallet) req.getSession().getAttribute(AuthenticatedWallet.SESSION_ATTRIBUTE);
+		assertThat(binding.userId()).isEqualTo(userId);
+		assertThat(binding.thumbprint()).isEqualTo("h".repeat(43));
+		assertThat(binding.simulated()).isFalse();
+		assertThat(binding.toString()).doesNotContain("h".repeat(43));
 	}
 
 	@ParameterizedTest

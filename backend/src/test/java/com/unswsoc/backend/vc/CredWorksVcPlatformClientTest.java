@@ -93,6 +93,7 @@ class CredWorksVcPlatformClientTest {
 		PresentationResult result = client.fetchResult(requestId);
 
 		assertThat(result.isValid()).isTrue();
+		assertThat(result.holderKeyThumbprint()).isEqualTo("h".repeat(43));
 		assertThat(result.simulated()).isFalse();
 		assertThat(result.claims()).isEqualTo(new VerifiedClaims("unsw", "z1234567"));
 	}
