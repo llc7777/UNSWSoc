@@ -65,6 +65,10 @@ logging:
     level: "%5p [%X{requestId:-}]"
 
 unswsoc:
+  membership-issuance:
+    enabled: ${MEMBERSHIP_ISSUANCE_ENABLED:false}
+    configuration-id: ${MEMBERSHIP_CONFIGURATION_ID:}
+    issuer-origin: ${MEMBERSHIP_ISSUER_ORIGIN:}
   vc:
     redis-namespace: ${VC_REDIS_NAMESPACE:unswsoc:vc}
     # EDU_VC client: "simulated" (test mode, default) or "credworks" (real CredWorks runtime)
