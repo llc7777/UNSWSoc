@@ -1,0 +1,61 @@
+# Membership credential delivery (#12)
+
+Approval commits the active membership and its issuance job together. Wallet delivery runs separately, so a runtime outage never reverses approval. Both approved applications and approved society founders use the same delivery flow.
+
+Open **Membership credentials** from the dashboard. The owner explicitly requests an offer, then opens it in the wallet used to sign in, or scans its QR. **Check status** asks the issuer for the exact issuance reference. An offer is not an issued credential. An issuer-confirmed credential still needs to be checked in the real wallet before accepting the story.
+
+## Runtime setup still required
+
+The team has not provisioned its CredWorks issuer/verifier or registered an approved membership configuration. Real membership issuance therefore defaults to disabled. Do not mark #12 complete based on the simulator or mocked management responses.
+
+An operator must provision the partner runtime, its issuer database and HTTPS issuer domain, register a membership definition, obtain its signed issuer authorization and configure the runtime to use it. Use the upstream [partner setup](https://github.com/TDS-Digital-ID/credworks-integration/blob/build/poc/docs/partner/quickstart.md), [definitions](https://github.com/TDS-Digital-ID/credworks-integration/blob/build/poc/docs/partner/definitions.md) and [API](https://github.com/TDS-Digital-ID/credworks-integration/blob/build/poc/docs/partner/api.md). This adapter was checked against upstream commit `f65b98e6de2f79bfaf70fa5bc211cc78c254d00e`.
+
+Proposed subject mapping, pending operator approval:
+
+| Claim | Type | Source |
+| --- | --- | --- |
+| `membership_id` | string | Approved membership UUID |
+| `society_id` | string | That membership's society UUID |
+| `member` | boolean | Literal `true`, only after current eligibility checks |
+
+The definition should require those three claims, allow the full membership term (up to a calendar year), and define a selective disclosure profile suitable for #20. Choose a definition ID under the actual registered issuer namespace, an immutable version and credential type. Do not register placeholder origins or assume the example is already authorized. No zID, name or email is sent in the membership credential.
+
+In a protected local `.env` file, set the existing `VC_MODE=credworks`, management URL/token and Education trust pins, plus:
+
+```dotenv
+MEMBERSHIP_ISSUANCE_ENABLED=true
+MEMBERSHIP_CONFIGURATION_ID=<exact registered runtime configuration ID>
+MEMBERSHIP_ISSUER_ORIGIN=https://<actual issuer hostname>
+```
+
+Both Docker startup modes pass these settings through. Keep the runtime management API on a private network reachable by the backend. Never paste its bearer token into Jira, chat, source control or an MR. Keep issuer state and the application PostgreSQL database persistent and backed up.
+
+## Holder authorization and privacy
+
+The authenticated Education result already carries a cryptographically verified holder JWK thumbprint. The server binds it to the same account in the rotated, Redis-backed login session. Issuance accepts no browser-supplied recipient key, claims or configuration ID. Signing out invalidates that session grant. An older session without the grant must sign in again. A different wallet cannot retrieve another wallet's handoff.
+
+`GET /me/membership-credentials` returns only the owner's local state and current eligibility. It excludes capabilities, credential references and key fingerprints. The owner-only `POST /{jobId}/offer` and `POST /{jobId}/refresh` under that path may return the live wallet handoff, only to its bound session while the membership remains eligible. All responses use `Cache-Control: no-store`; every POST requires CSRF. IDs guessed by another account receive 404.
+
+The handoff is a confidential bearer capability stored in the protected application database. Do not log it or include it in analytics. Entity and API status string representations exclude capabilities and holder keys. No credential bytes are stored by this application.
+
+## Dispatch and recovery
+
+Each attempt records its operation ID, configuration, recipient, deadline and sequence number in PostgreSQL before the provider POST. Its job retains the immutable approved membership and validity interval. Job row locking serializes competing clicks. Dispatch locks the account, society and membership rows and rechecks the current approval and term before the bounded provider call. It does not cache authorization in Redis.
+
+States are `SENDING`, `OFFERED`, `ISSUED`, `EXPIRED`, `FAILED` and `UNCERTAIN`. `WAITING_FOR_HOLDER` means no attempt exists. Provider POSTs are never automatically retried. A missing or malformed response may follow a successful upstream write, so it becomes `UNCERTAIN`. A process crash leaves `SENDING`; an explicit status refresh after 60 seconds classifies that stranded attempt as uncertain. Neither state permits another offer. A committed offer reference can be polled repeatedly after an application restart.
+
+For an uncertain attempt, an operator must inspect the exact application attempt and runtime ledger, preserve both databases, and correlate the existing issuance before deciding how to recover it. Do not reset an attempt or delete runtime state to retry. This change intentionally provides no button to override ambiguity.
+
+CredWorks returns 409 `ISSUER_ISSUANCE_NOT_ISSUED` for offered, redeemed or failed protocol state. A token redeemed just before offer expiry can remain live for another 300 seconds in the pinned runtime. Real offers therefore become retryable only after that window and a new positive not-issued response. An outage or unknown issuance never counts as confirmed expiry. Verify this bound again when upgrading the runtime. Simulation uses its own explicit terminal expiry.
+
+Issuance is not ongoing access authorization. #20 must verify the credential and current membership policy; revocation and renewal belong to their lifecycle stories. An already delivered capability cannot be cancelled by this application's local eligibility check alone.
+
+## Real acceptance checklist
+
+1. Register and approve the definition and configuration above. Record the non-secret configuration ID and protected config file path in Jira.
+2. Sign in with the supported Android wallet and approve that user's membership. Confirm one durable job exists.
+3. Request the offer and receive the credential on the Galaxy Tab S8 if compatible, otherwise on a supported Android device. Verify the correct membership, society, holder and validity interval in the wallet.
+4. Check the exact runtime issuance status, including receipt visibility in the wallet. Repeat polling and the offer request without creating duplicates.
+5. Test a different account/wallet, expired offer, runtime outage and application restart. Confirm approval survives and ambiguous attempts cannot be blindly retried.
+
+`POST /{jobId}/simulate-receipt` is authenticated, owner-only and only available with the simulated issuer. It is a test control and never proves real wallet receipt. #12 remains In Progress until the real acceptance checklist passes.
