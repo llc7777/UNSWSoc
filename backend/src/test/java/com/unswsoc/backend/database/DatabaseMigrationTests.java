@@ -45,7 +45,7 @@ class DatabaseMigrationTests {
 			int migrationCount = flyway.info().pending().length;
 			LegacySchemaAdoption.migrate(flyway, false);
 			assertEquals(migrationCount, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
-			assertEquals(14, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
+			assertEquals(15, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
 			assertCurrentPendingIndex(connection);
