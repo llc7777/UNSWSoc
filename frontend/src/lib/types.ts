@@ -136,6 +136,15 @@ export type ApplicationResponse = {
   appliedAt: string;
 };
 
+/** One item in GET /me/memberships: the signed-in student's membership, with its status as of now (H18CBANANA-51) */
+export type MyMembershipResponse = {
+  societyId: string;
+  societyName: string;
+  status: MembershipStatus;
+  joinedAt: string;
+  expiresAt: string | null;
+};
+
 // Executive review (H18CBANANA-11)
 
 /** One item in GET /societies/{societyId}/applications: a pending application for the executive to review */
