@@ -18,4 +18,8 @@ public interface MembershipRepository extends JpaRepository<Membership, UUID> {
 
 	@EntityGraph(attributePaths = "user")
 	List<Membership> findAllBySocietyIdOrderByJoinedAtDesc(UUID societyId);
+
+	// Loads each society with its membership, for a student's own list
+	@EntityGraph(attributePaths = "society")
+	List<Membership> findAllByUserIdOrderByJoinedAtDesc(UUID userId);
 }
