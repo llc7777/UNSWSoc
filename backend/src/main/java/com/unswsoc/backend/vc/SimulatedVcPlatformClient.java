@@ -26,8 +26,9 @@ public class SimulatedVcPlatformClient implements VcPlatformClient {
 	public PresentationRequest startPresentation(PresentationProfile profile, String purpose) {
 		Objects.requireNonNull(profile, "profile");
 		String requestId = UUID.randomUUID().toString();
-		Instant expiresAt = clock.instant().plus(REQUEST_LIFETIME);
-		requests.create(requestId, new VcRequestStore.Request(profile, expiresAt, true, null, null, null, null));
+		Instant startedAt = clock.instant();
+		Instant expiresAt = startedAt.plus(REQUEST_LIFETIME);
+		requests.create(requestId, new VcRequestStore.Request(profile, startedAt, expiresAt, true, null, null, null, null));
 		return new PresentationRequest(
 				requestId, profile, URI.create("unswsoc-simulated-wallet:" + requestId), expiresAt, true);
 	}

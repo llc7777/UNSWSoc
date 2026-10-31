@@ -39,7 +39,8 @@ public class TestVcRequestStore implements VcRequestStore {
 		}
 		entry.state = "PROCESSING";
 		entry.owner = UUID.randomUUID().toString();
-		entry.until = now.plus(lease);
+		Instant leaseEnd = now.plus(lease);
+		entry.until = leaseEnd.isBefore(entry.request.expiresAt()) ? leaseEnd : entry.request.expiresAt();
 		return new Claim(State.CLAIMED, entry.owner, entry.request);
 	}
 
@@ -65,7 +66,12 @@ public class TestVcRequestStore implements VcRequestStore {
 			throw new NoSuchElementException("No pending simulated request with that ID");
 		}
 		Request request = entry.request;
-		if (!"PENDING".equals(entry.state) || request.outcome() != null || !now.isBefore(request.expiresAt())) {
+		if (!request.simulated()) {
+			throw new NoSuchElementException("No pending simulated request with that ID");
+		}
+		boolean answerable = "PENDING".equals(entry.state)
+				|| ("PROCESSING".equals(entry.state) && now.isBefore(entry.until));
+		if (!answerable || request.outcome() != null || !now.isBefore(request.expiresAt())) {
 			throw new IllegalStateException("Simulated request was already answered or has expired");
 		}
 		if (outcome == SimulatedOutcome.VALID && request.profile().disclosesStudentId()
@@ -73,7 +79,8 @@ public class TestVcRequestStore implements VcRequestStore {
 			throw new IllegalArgumentException("A valid sign-in presentation needs a student ID");
 		}
 		String disclosed = outcome == SimulatedOutcome.VALID && request.profile().disclosesStudentId() ? studentId : null;
-		entry.request = new Request(request.profile(), request.expiresAt(), true, null, null, outcome, disclosed);
+		entry.request = new Request(request.profile(), request.startedAt(), request.expiresAt(), true,
+				null, null, outcome, disclosed);
 	}
 
 	private boolean transition(String id, String owner, Instant now, String state) {

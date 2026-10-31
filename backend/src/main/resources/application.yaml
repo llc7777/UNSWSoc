@@ -34,10 +34,11 @@ spring:
       timeout: 3s
 
   session:
-    redis:
-      namespace: ${SPRING_SESSION_REDIS_NAMESPACE:unswsoc:http-session}
-      flush-mode: immediate
-      save-mode: on-set-attribute
+    data:
+      redis:
+        namespace: ${SPRING_SESSION_REDIS_NAMESPACE:unswsoc:http-session}
+        flush-mode: immediate
+        save-mode: on-set-attribute
 
 server:
   port: ${SERVER_PORT:${BACKEND_PORT:8080}}
@@ -71,6 +72,12 @@ unswsoc:
     credworks:
       management-url: ${VC_MANAGEMENT_URL:}
       management-token: ${VC_MANAGEMENT_TOKEN:}
+      trust:
+        institution-id: ${VC_INSTITUTION_ID:}
+        issuer-did: ${VC_ISSUER_DID:}
+        verifier-did: ${VC_VERIFIER_DID:}
+        issuer-key-thumbprint: ${VC_ISSUER_KEY_THUMBPRINT:}
+        verifier-key-thumbprint: ${VC_VERIFIER_KEY_THUMBPRINT:}
 
 ---
 spring:

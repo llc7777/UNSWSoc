@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.unswsoc.backend.config.SessionUser;
+import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -86,6 +88,35 @@ class RedisVcRequestStoreTest {
 	}
 
 	@Test
+	void originalCreationTimeSurvivesRedisRoundTripAndStoreReplacement() {
+		Instant startedAt = Instant.now().minusSeconds(5).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+		String id = UUID.randomUUID().toString();
+		first.create(id, new VcRequestStore.Request(PresentationProfile.STUDENT_SIGN_IN,
+				startedAt, startedAt.plusSeconds(120), false, "remote-secret", "capability-secret", null, null));
+		var restarted = new RedisVcRequestStore(redis, namespace);
+
+		var claim = restarted.claim(id, Instant.now(), Duration.ofSeconds(30));
+
+		assertThat(claim.state()).isEqualTo(VcRequestStore.State.CLAIMED);
+		assertThat(claim.request().startedAt()).isEqualTo(startedAt);
+		assertThat(redis.opsForHash().get(stateKey(id), "started")).isEqualTo(Long.toString(startedAt.toEpochMilli()));
+		assertThat(restarted.release(id, claim.owner(), Instant.now())).isTrue();
+		assertThat(second.claim(id, Instant.now(), Duration.ofSeconds(30)).request().startedAt()).isEqualTo(startedAt);
+	}
+
+	@Test
+	void legacyRedisRequestDoesNotInventACreationTime() {
+		String id = createRemote();
+		redis.opsForHash().delete(stateKey(id), "started");
+		var restarted = new RedisVcRequestStore(redis, namespace);
+
+		var claim = restarted.claim(id, Instant.now(), Duration.ofSeconds(30));
+
+		assertThat(claim.state()).isEqualTo(VcRequestStore.State.CLAIMED);
+		assertThat(claim.request().startedAt()).isNull();
+	}
+
+	@Test
 	void simultaneousWorkersHaveExactlyOneOwner() throws Exception {
 		String id = createRemote();
 		CountDownLatch start = new CountDownLatch(1);
@@ -149,8 +180,9 @@ class RedisVcRequestStoreTest {
 	@Test
 	void redisExpiresSensitivePayloadWithoutAnyPolling() throws Exception {
 		String id = UUID.randomUUID().toString();
+		Instant now = Instant.now();
 		first.create(id, new VcRequestStore.Request(PresentationProfile.STUDENT_SIGN_IN,
-				Instant.now().plusMillis(150), false, "remote-secret", "capability-secret", null, null));
+				now, now.plusMillis(150), false, "remote-secret", "capability-secret", null, null));
 		Thread.sleep(200);
 		assertThat(redis.hasKey(payloadKey(id))).isFalse();
 		assertThat(second.claim(id, Instant.now(), Duration.ofSeconds(30)).state())
@@ -169,6 +201,72 @@ class RedisVcRequestStoreTest {
 	}
 
 	@Test
+	void walletCanAnswerDuringAnUnansweredPollWithoutChangingItsOwner() {
+		Instant now = Instant.now();
+		String id = createSimulated(now.plusSeconds(120));
+		var poll = first.claim(id, now, Duration.ofSeconds(30));
+		assertThat(poll.request().outcome()).isNull();
+		Object lease = redis.opsForHash().get(stateKey(id), "lease");
+
+		second.answer(id, SimulatedOutcome.VALID, "z1234567", now.plusSeconds(1));
+
+		assertThat(redis.opsForHash().get(stateKey(id), "state")).isEqualTo("PROCESSING");
+		assertThat(redis.opsForHash().get(stateKey(id), "owner")).isEqualTo(poll.owner());
+		assertThat(redis.opsForHash().get(stateKey(id), "lease")).isEqualTo(lease);
+		assertThatThrownBy(() -> first.answer(id, SimulatedOutcome.REVOKED, null, now.plusSeconds(1)))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(second.release(id, "another-worker", now.plusSeconds(1))).isFalse();
+		assertThat(first.release(id, poll.owner(), now.plusSeconds(2))).isTrue();
+		assertThat(first.complete(id, poll.owner(), now.plusSeconds(2))).isFalse();
+
+		var nextPoll = new SimulatedVcPlatformClient(Clock.fixed(now.plusSeconds(2), ZoneOffset.UTC), second);
+		assertThat(nextPoll.fetchResult(id).claims()).isEqualTo(new VerifiedClaims("unsw", "z1234567"));
+		assertThat(nextPoll.fetchResult(id).reasonCode()).isEqualTo("REQUEST_NOT_FOUND");
+		assertThat(redis.hasKey(payloadKey(id))).isFalse();
+	}
+
+	@Test
+	void walletCannotAnswerAtTheProcessingLeaseDeadline() {
+		Instant now = Instant.now();
+		String id = createSimulated(now.plusSeconds(120));
+		var poll = first.claim(id, now, Duration.ofSeconds(30));
+
+		assertThatThrownBy(() -> second.answer(id, SimulatedOutcome.VALID, "z1234567", now.plusSeconds(30)))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(redis.opsForHash().hasKey(payloadKey(id), "outcome")).isFalse();
+		assertThat(first.complete(id, poll.owner(), now.plusSeconds(30))).isFalse();
+		assertThat(second.claim(id, now.plusSeconds(30), Duration.ofSeconds(30)).state())
+				.isEqualTo(VcRequestStore.State.UNCERTAIN);
+		assertThat(redis.hasKey(payloadKey(id))).isFalse();
+	}
+
+	@Test
+	void walletCannotAnswerAtRequestExpiryDuringAPoll() {
+		Instant now = Instant.now();
+		String id = createSimulated(now.plusSeconds(120));
+		first.claim(id, now.plusSeconds(119), Duration.ofSeconds(30));
+
+		assertThatThrownBy(() -> second.answer(id, SimulatedOutcome.VALID, "z1234567", now.plusSeconds(120)))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(redis.opsForHash().hasKey(payloadKey(id), "outcome")).isFalse();
+		assertThat(second.claim(id, now.plusSeconds(120), Duration.ofSeconds(30)).state())
+				.isEqualTo(VcRequestStore.State.EXPIRED);
+		assertThat(redis.hasKey(payloadKey(id))).isFalse();
+	}
+
+	@Test
+	void answeringDuringAPollNeverRecreatesAMissingPayload() {
+		Instant now = Instant.now();
+		String id = createSimulated(now.plusSeconds(120));
+		first.claim(id, now, Duration.ofSeconds(30));
+		redis.delete(payloadKey(id));
+
+		assertThatThrownBy(() -> second.answer(id, SimulatedOutcome.VALID, "z1234567", now.plusSeconds(1)))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(redis.hasKey(payloadKey(id))).isFalse();
+	}
+
+	@Test
 	void secretsAreRedactedAndRemovedAfterCompletion() {
 		String id = createRemote();
 		var claim = first.claim(id, Instant.now(), Duration.ofSeconds(30));
@@ -184,18 +282,27 @@ class RedisVcRequestStoreTest {
 	void browserBindingAndAuthenticatedContextSurviveRepositoryReplacementAndLogout() {
 		SessionRepository<Session> original = sessionRepository();
 		var session = original.createSession();
+		Instant nextStart = Instant.now().plusSeconds(5);
+		var presentation = new PresentationRequest("request-bound-to-browser", PresentationProfile.STUDENT_SIGN_IN,
+				URI.create("openid4vp://authorize?request_uri=test"), nextStart.plusSeconds(115), false);
 		session.setAttribute("pendingRequest", "request-bound-to-browser");
+		session.setAttribute("pendingPresentation", presentation);
+		session.setAttribute("nextStart", nextStart);
 		original.save(session);
 
 		SessionRepository<Session> restarted = sessionRepository();
 		var restored = restarted.findById(session.getId());
 		assertThat((String) restored.getAttribute("pendingRequest")).isEqualTo("request-bound-to-browser");
+		assertThat((PresentationRequest) restored.getAttribute("pendingPresentation")).isEqualTo(presentation);
+		assertThat((Instant) restored.getAttribute("nextStart")).isEqualTo(nextStart);
 		String oldId = restored.getId();
 		restored.changeSessionId();
 		var authentication = UsernamePasswordAuthenticationToken.authenticated(new SessionUser(UUID.randomUUID()),
 				null, List.of(new SimpleGrantedAuthority("ROLE_STUDENT")));
 		restored.setAttribute("SPRING_SECURITY_CONTEXT", new SecurityContextImpl(authentication));
 		restored.removeAttribute("pendingRequest");
+		restored.removeAttribute("pendingPresentation");
+		restored.removeAttribute("nextStart");
 		restarted.save(restored);
 
 		assertThat(original.findById(oldId)).isNull();
@@ -203,6 +310,8 @@ class RedisVcRequestStoreTest {
 		SecurityContextImpl context = signedIn.getAttribute("SPRING_SECURITY_CONTEXT");
 		assertThat(context.getAuthentication().getPrincipal()).isEqualTo(authentication.getPrincipal());
 		assertThat((Object) signedIn.getAttribute("pendingRequest")).isNull();
+		assertThat((Object) signedIn.getAttribute("pendingPresentation")).isNull();
+		assertThat((Object) signedIn.getAttribute("nextStart")).isNull();
 		original.deleteById(signedIn.getId());
 		assertThat(restarted.findById(signedIn.getId())).isNull();
 	}
@@ -223,8 +332,16 @@ class RedisVcRequestStoreTest {
 
 	private String createRemote() {
 		String id = UUID.randomUUID().toString();
+		Instant now = Instant.now();
 		first.create(id, new VcRequestStore.Request(PresentationProfile.STUDENT_SIGN_IN,
-				Instant.now().plusSeconds(120), false, "remote-secret", "capability-secret", null, null));
+				now, now.plusSeconds(120), false, "remote-secret", "capability-secret", null, null));
+		return id;
+	}
+
+	private String createSimulated(Instant expiresAt) {
+		String id = UUID.randomUUID().toString();
+		first.create(id, new VcRequestStore.Request(PresentationProfile.STUDENT_SIGN_IN,
+				expiresAt.minusSeconds(120), expiresAt, true, null, null, null, null));
 		return id;
 	}
 

@@ -159,6 +159,8 @@ explicit operator operation, not part of a mock reset or ordinary persistent sta
 3. Set `APP_DB_ADOPT_LEGACY=true` in private `.env` and rerun the same persistent
    startup command. Preflight accepts only the known 13 application tables plus
    optional `membership_issuance_jobs`, expected columns/types, keys and constraints.
+   An existing `uk_user_student_id` must be a valid unique index on `users.student_id`;
+   incompatible indexes and duplicate nonnull student IDs are refused before baseline.
    Unknown or incompatible schemas fail rather than receiving an automatic baseline.
 4. After successful preflight, adoption records baseline version 1 and applies V2.
    Verify existing account/society/application IDs and counts, migration history,
@@ -186,6 +188,13 @@ A request's profile, remote session/capability and deadline are shared across ba
 instances; Spring Session Redis also preserves the browser-to-request binding and
 signed-in session when a backend restarts. Separate namespaces isolate session data
 from VC state and isolate the two modes. Logout invalidates the shared browser session.
+
+Spring Boot binds session settings under `spring.session.data.redis`, including the
+configured namespace and immediate flush mode. After upgrading from an older build
+that used the default `spring:session` namespace, sign in again; old keys expire normally.
+Redis also coordinates presentation allocation and cooldown per browser session.
+Concurrent starts across instances reuse one presentation, and polling checks its
+shared browser binding instead of a potentially stale HTTP session wrapper.
 
 Lua scripts claim a request atomically before a destructive provider call:
 `PENDING -> PROCESSING -> COMPLETED`. A nonfinal provider result releases the claim
@@ -430,6 +439,43 @@ erDiagram
     memberships ||..o{ membership_issuance_jobs : membership_id
 ```
 
+## Real CredWorks sign-in
+
+Set `VC_MODE=credworks`, `VC_MANAGEMENT_URL` and `VC_MANAGEMENT_TOKEN` only after
+registering the runtime. Also set `VC_INSTITUTION_ID`, `VC_ISSUER_DID`,
+`VC_VERIFIER_DID`, `VC_ISSUER_KEY_THUMBPRINT` and `VC_VERIFIER_KEY_THUMBPRINT` from
+the accepted issuer and registered verifier configuration. Key thumbprints are
+43-character base64url SHA-256 JWK thumbprints. Missing trust settings prevent
+real mode from starting; simulated mode does not require them.
+
+The portal checks the exact Education credential type, definition and version,
+request profile, disclosure paths, key pins and evidence delivery deadline before
+returning verified claims. Evidence stays in memory and is never persisted or
+logged. The account namespace belongs to this one pinned issuer and institution.
+Do not switch to another issuer or institution against an existing account database
+without an account migration. Supporting multiple issuers requires issuer-scoped
+account keys first.
+
+Before enabling real sign-in, complete a live wallet test on the agreed Android
+release: approve sign-in and confirm account continuity; decline a request; test
+expiry, replay and runtime unavailability; then return from the wallet near the
+displayed deadline. Unit tests use mocked runtime responses and do not establish
+physical wallet compatibility. Keep management tokens, capabilities, credential
+payloads and student IDs out of test logs and screenshots.
+
+Real sign-in starts reuse the browser's active request. Expired requests can be
+replaced, but the runtime exposes no cancellation endpoint, so abandoned and
+ambiguous starts continue to count against admission capacity through expiry and
+a retention interval. Real mode defaults to 32 outstanding allocations, 12 new
+starts per rolling minute and a five-second browser cooldown. Configure
+`unswsoc.auth.sign-in.max-outstanding`, `starts-per-minute`, `browser-cooldown`
+and `retention` in the backend configuration after confirming runtime limits with
+the client. The retention default is ten minutes. Admission and runtime failures
+return retryable HTTP 429 or 503 responses with `Retry-After`, without invalidating
+an existing authenticated session. Browser cooldown and request reuse are shared in
+Redis. Overall outstanding-allocation and per-minute limits remain local to one backend
+process; multiple replicas require shared admission state or equivalent gateway limits.
+
 ## PostgreSQL schema
 
 | Table | Column | SQL type | Nullable | Key / reference |
@@ -636,6 +682,30 @@ commits. This story is not complete until real issuance is wired and verified.
   override and isolated verification services.
 - `scripts/docker-mock.sh`, `scripts/docker-persistent.sh`: the two supported startup workflows.
 - `scripts/docker-tests.sh`: isolated backend verification.
+
+### Rechecking a queued job's membership eligibility
+
+`MembershipIssuanceEligibilityService.check(jobId)` is an internal, read-only
+pre-dispatch check. It compares the job's approved validity snapshot with the
+current membership and returns `ELIGIBLE` or a specific refusal reason. Only a
+waiting job with an approved application, the matching student and society, an
+active membership and an exactly matching term can be eligible. Its term must
+have started and must not have reached its expiry. Suspended accounts and
+societies that are no longer approved are refused too.
+
+The repository reads scalar values in one database statement rather than trusting
+a previously loaded JPA entity. Repeated checks therefore observe changes visible
+to the current transaction even when managed entities are stale. The clock is
+sampled after the query, and timestamp comparisons retain stored precision. A
+missing job is ineligible; a database failure propagates and must never be treated
+as permission to issue. Checking does not update the job, membership or approval.
+
+This result is a point-in-time membership check, not holder authorization, a job
+claim, an issuance result or a reservation. It must not be cached as permission
+for later dispatch. A future dispatcher must use it at dispatch time and coordinate
+concurrent renewal/revocation with its claim and send workflow. There is still no
+dispatcher or public eligibility/status endpoint, and no real issuer call is made.
+No database migration is needed for this check.
 
 ## Git workflow
 

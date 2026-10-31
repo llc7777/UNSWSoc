@@ -3,6 +3,7 @@ package com.unswsoc.backend.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -12,6 +13,8 @@ import com.unswsoc.backend.config.SessionUser;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.exception.RefusalReason;
 import com.unswsoc.backend.exception.SignInRefusedException;
+import com.unswsoc.backend.exception.SignInUnavailableException;
+import com.unswsoc.backend.vc.PresentationRequest;
 import com.unswsoc.backend.vc.PresentationProfile;
 import com.unswsoc.backend.vc.PresentationResult;
 import com.unswsoc.backend.vc.PresentationStatus;
@@ -23,12 +26,14 @@ import com.unswsoc.backend.vc.SimulatedOutcome;
 import com.unswsoc.backend.vc.TestVcRequestStore;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.Duration;
+import java.util.concurrent.Executors;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,6 +47,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.http.HttpStatus;
 
 
 /** Database-free checks of the sign-in decision. SignInRefusalTest covers the same through HTTP. */
@@ -54,7 +60,11 @@ class AuthServiceTest {
 	private final UserService users = mock(UserService.class);
 	private final SecurityContextRepository contexts = mock(SecurityContextRepository.class);
 	private final SessionAuthenticationStrategy csrf = mock(SessionAuthenticationStrategy.class);
-	private final AuthService service = new AuthService(vc, users, contexts, csrf);
+	private final Clock clock = mock(Clock.class);
+	private final SignInAdmission admission = new SignInAdmission(clock,
+			new SignInAdmissionProperties(32, 12, Duration.ofSeconds(5), Duration.ofMinutes(10)), true);
+	private final RedisSignInCoordinator coordinator = mock(RedisSignInCoordinator.class);
+	private final AuthService service = new AuthService(vc, users, contexts, csrf, admission, coordinator);
 
 	private final MockHttpServletRequest req = new MockHttpServletRequest();
 	private final MockHttpServletResponse res = new MockHttpServletResponse();
@@ -62,6 +72,15 @@ class AuthServiceTest {
 
 	@BeforeEach
 	void startedInThisBrowser() {
+		when(clock.instant()).thenReturn(VERIFIED_AT);
+		when(coordinator.isBound(session.getId(), REQUEST_ID)).thenReturn(true);
+		when(coordinator.clear(anyString(), anyString())).thenReturn(true);
+		when(coordinator.start(anyString(), any(), any())).thenAnswer(invocation -> {
+			Supplier<PresentationRequest> factory = invocation.getArgument(2);
+			PresentationRequest started = factory.get();
+			when(coordinator.isBound(invocation.getArgument(0), started.requestId())).thenReturn(true);
+			return started;
+		});
 		session.setAttribute(AuthService.PENDING_REQUEST, REQUEST_ID);
 		req.setSession(session);
 	}
@@ -107,8 +126,8 @@ class AuthServiceTest {
 		var requests = new TestVcRequestStore();
 		var firstClient = new SimulatedVcPlatformClient(Clock.systemUTC(), requests);
 		var secondClient = new SimulatedVcPlatformClient(Clock.systemUTC(), requests);
-		var firstService = new AuthService(firstClient, users, contexts, csrf);
-		var secondService = new AuthService(secondClient, users, contexts, csrf);
+		var firstService = new AuthService(firstClient, users, contexts, csrf, admission, coordinator);
+		var secondService = new AuthService(secondClient, users, contexts, csrf, admission, coordinator);
 		String id = firstService.startSignIn(req).requestId();
 		firstClient.present(id, SimulatedOutcome.VALID, "z1234567");
 		UUID userId = UUID.randomUUID();
@@ -161,15 +180,16 @@ class AuthServiceTest {
 	}
 
 	@Test
-	void eduVcDownAtStartIsRefusedAsUnverifiable() {
+	void eduVcDownAtStartIsRetryableAndDoesNotBindARequest() {
 		when(vc.startPresentation(PresentationProfile.STUDENT_SIGN_IN, AuthService.SIGN_IN_PURPOSE))
 				.thenThrow(new VcPlatformException("EDU_VC could not start a presentation request"));
 		var fresh = new MockHttpServletRequest();
 
 		assertThatThrownBy(() -> service.startSignIn(fresh))
-				.isInstanceOfSatisfying(SignInRefusedException.class,
-						e -> assertThat(e.reason()).isEqualTo(RefusalReason.UNVERIFIABLE));
-		assertThat(fresh.getSession(false)).isNull();
+				.isInstanceOfSatisfying(SignInUnavailableException.class,
+						e -> assertThat(e.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+		assertThat(fresh.getSession().getAttribute(AuthService.PENDING_REQUEST)).isNull();
+		verifyNoInteractions(users, contexts, csrf);
 	}
 
 	@Test
