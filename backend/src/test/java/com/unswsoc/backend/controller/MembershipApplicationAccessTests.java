@@ -34,4 +34,10 @@ class MembershipApplicationAccessTests {
 		mockMvc.perform(get("/me/applications"))
 				.andExpect(status().isUnauthorized());
 	}
+
+	@Test
+	void signedOutStudentCannotListMemberships() throws Exception {
+		mockMvc.perform(get("/me/memberships"))
+				.andExpect(status().isUnauthorized());
+	}
 }
