@@ -11,12 +11,15 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 import javax.sql.DataSource;
 
+import com.unswsoc.backend.vc.StudentId;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.Test;
@@ -121,6 +124,64 @@ class DatabaseMigrationTests {
 				assertTrue(refused.getSQLState().equals("23514") || refused.getSQLState().equals("22001"), bad);
 			}
 			validateWithHibernate(schema);
+		});
+	}
+
+	@Test
+	void studentIdMigrationTrimsExactlyTheWhitespaceTheRuntimeParserTrims() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			migrateTo(schema, "2");
+			List<Character> whitespace = new ArrayList<>();
+			for (char c = 0; c < Character.MAX_VALUE; c++) {
+				if (Character.isWhitespace(c)) {
+					whitespace.add(c);
+				}
+			}
+			assertTrue(whitespace.contains('\u2003'), "EM SPACE is part of the supported padding");
+			// One row per whitespace character, each with a different ID, padded on both sides.
+			for (int i = 0; i < whitespace.size(); i++) {
+				char pad = whitespace.get(i);
+				insertUser(connection, pad + "Z" + String.format("%07d", i) + pad);
+			}
+
+			flyway(schema).migrate();
+
+			for (int i = 0; i < whitespace.size(); i++) {
+				String expected = StudentId.parse(whitespace.get(i) + "Z" + String.format("%07d", i) + whitespace.get(i));
+				assertEquals(1, count(connection, "SELECT count(*) FROM users WHERE student_id = '" + expected + "'"),
+						"U+" + Integer.toHexString(whitespace.get(i)));
+			}
+		});
+	}
+
+	@Test
+	void studentIdMigrationRefusesPaddingTheRuntimeParserDoesNotTrim() throws Exception {
+		// Non-breaking and zero-width characters are not whitespace to Java's strip(), so sign-in refuses them.
+		for (char notWhitespace : new char[] {'\u00a0', '\u2007', '\u202f', '\u0085', '\u200b', '\ufeff'}) {
+			assertThrows(StudentId.InvalidException.class, () -> StudentId.parse(notWhitespace + "z1234567"));
+			withIsolatedSchema((schema, connection) -> {
+				migrateTo(schema, "2");
+				insertUser(connection, notWhitespace + "z1234567");
+
+				assertThrows(FlywayException.class, () -> flyway(schema).migrate());
+
+				assertEquals(1, count(connection, "SELECT count(*) FROM users WHERE student_id IS NOT NULL"));
+				assertEquals(0, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE version = '3' AND success"));
+			});
+		}
+	}
+
+	@Test
+	void studentIdMigrationFindsCollisionsBetweenDifferentlyPaddedSpellings() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			migrateTo(schema, "2");
+			insertUser(connection, "\u2003z1234567");
+			insertUser(connection, "Z1234567\u3000");
+
+			FlywayException refused = assertThrows(FlywayException.class, () -> flyway(schema).migrate());
+
+			assertFalse(String.valueOf(refused.getMessage()).contains("1234567"), "the error text must not carry an ID");
+			assertEquals(2, count(connection, "SELECT count(*) FROM users"));
 		});
 	}
 

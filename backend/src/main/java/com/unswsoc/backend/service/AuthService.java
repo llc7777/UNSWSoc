@@ -119,7 +119,10 @@ public class AuthService {
 			// A competing poll must not invalidate the winning instance's browser session.
 			HttpSession refusedSession = !"REQUEST_NOT_FOUND".equals(result.reasonCode())
 					&& coordinator.clear(session.getId(), requestId) ? session : null;
-			throw refuse(RefusalReason.from(result.status()), result.reasonCode(), refusedSession);
+			// A trusted result with no student ID gets its own explanation instead of the generic invalid one.
+			RefusalReason reason = StudentId.MISSING_CODE.equals(result.reasonCode())
+					? RefusalReason.STUDENT_ID_MISSING : RefusalReason.from(result.status());
+			throw refuse(reason, result.reasonCode(), refusedSession);
 		}
 
 		String studentId;

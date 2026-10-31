@@ -2,6 +2,10 @@ package com.unswsoc.backend.vc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -12,6 +16,19 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
+import com.unswsoc.backend.exception.RefusalReason;
+import com.unswsoc.backend.exception.SignInRefusedException;
+import com.unswsoc.backend.service.AuthService;
+import com.unswsoc.backend.service.RedisSignInCoordinator;
+import com.unswsoc.backend.service.SignInAdmission;
+import com.unswsoc.backend.service.SignInAdmissionProperties;
+import com.unswsoc.backend.service.UserService;
+import java.time.Duration;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
+import org.springframework.security.web.context.SecurityContextRepository;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.regex.Matcher;
@@ -385,16 +402,116 @@ class CredWorksVcPlatformClientTest {
 	}
 
 	@Test
-	void signInWithoutADisclosedStudentIdIsInvalid() {
+	void aTrustedResultWithoutAStudentIdIsReportedAsMissingNotGenerallyInvalid() {
+		for (Map<String, Object> claims : List.of(
+				Map.<String, Object>of("enrolled", true, "institution_id", "unsw"),
+				nullStudentId())) {
+			String requestId = startSignIn();
+			server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, evidenceFor(false), claims));
+
+			PresentationResult result = client.fetchResult(requestId);
+
+			assertThat(result.status()).isEqualTo(PresentationStatus.INVALID);
+			assertThat(result.reasonCode()).isEqualTo("STUDENT_ID_MISSING");
+			assertThat(result.claims()).isNull();
+			server.reset();
+		}
+	}
+
+	@Test
+	void aMissingStudentIdIsAlsoAcceptedWhenTheProofStillListsIt() {
 		String requestId = startSignIn();
-		server.expect(requestTo(RESULT_URL)).andRespond(withSuccess("""
-				{"status":"verified","interaction_id":"%s","claims":{"enrolled":true,"institution_id":"unsw"}}
-				""".formatted(requestId), MediaType.APPLICATION_JSON));
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, evidenceFor(true),
+				Map.of("enrolled", true, "institution_id", "unsw")));
 
-		PresentationResult result = client.fetchResult(requestId);
+		assertThat(client.fetchResult(requestId).reasonCode()).isEqualTo("STUDENT_ID_MISSING");
+	}
 
-		assertThat(result.status()).isEqualTo(PresentationStatus.INVALID);
-		assertThat(result.reasonCode()).isEqualTo("MISSING_DISCLOSURE");
+	@Test
+	void aMissingStudentIdNeverHidesAFailedTrustCheck() {
+		// Each of these would be refused for its own reason if the student ID were present, and still is.
+		Map<String, Object> omitted = Map.of("enrolled", true, "institution_id", "unsw");
+		Map<String, Object> otherInstitution = Map.of("enrolled", true, "institution_id", "other");
+		Map<String, Object> unenrolled = Map.of("enrolled", false, "institution_id", "unsw");
+		Map<String, Object> extraClaim = Map.of("enrolled", true, "institution_id", "unsw", "email", "x@y.test");
+		Map<String, Object> untrustedProof = evidenceFor(false);
+		untrustedProof.put("issuer_did", "did:web:other.test");
+		Map<String, Object> stale = evidenceFor(false);
+		stale.put("expires_at", NOW.getEpochSecond() - 1);
+		Map<String, Object> strayPath = evidenceFor(false);
+		strayPath.put("claim_paths", List.of(List.of("credentialSubject", "enrolled"),
+				List.of("credentialSubject", "institution_id"), List.of("credentialSubject", "email")));
+
+		assertMissingIdRefusedAs(evidenceFor(false), otherInstitution, "INSTITUTION_NOT_ALLOWED");
+		assertMissingIdRefusedAs(evidenceFor(false), unenrolled, "ENROLMENT_REQUIRED");
+		assertMissingIdRefusedAs(evidenceFor(false), extraClaim, "RESULT_INVALID");
+		assertMissingIdRefusedAs(untrustedProof, omitted, "RESULT_INVALID");
+		assertMissingIdRefusedAs(strayPath, omitted, "RESULT_INVALID");
+		assertMissingIdRefusedAs(stale, omitted, "EVIDENCE_STALE");
+	}
+
+	@Test
+	void aStudentIdOfTheWrongTypeStaysAMalformedDisclosureNotAMissingOne() {
+		String requestId = startSignIn();
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, evidence(),
+				Map.of("enrolled", true, "institution_id", "unsw", "student_id", 1234567)));
+
+		assertThat(client.fetchResult(requestId).reasonCode()).isEqualTo("MISSING_DISCLOSURE");
+	}
+
+	@Test
+	void theRealAdaptersMissingStudentIdReachesTheStudentFacingRefusal() {
+		// Real adapter into the real AuthService: no hand-built PresentationResult in between.
+		var users = mock(UserService.class);
+		var coordinator = mock(RedisSignInCoordinator.class);
+		var clock = Clock.fixed(NOW, ZoneOffset.UTC);
+		var admission = new SignInAdmission(clock,
+				new SignInAdmissionProperties(32, 12, Duration.ofSeconds(5), Duration.ofMinutes(10)), true);
+		var auth = new AuthService(client, users, mock(SecurityContextRepository.class),
+				mock(SessionAuthenticationStrategy.class), admission, coordinator);
+		String requestId = startSignIn();
+		var session = new MockHttpSession();
+		var req = new MockHttpServletRequest();
+		req.setSession(session);
+		when(coordinator.isBound(session.getId(), requestId)).thenReturn(true);
+		when(coordinator.clear(anyString(), anyString())).thenReturn(true);
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, evidenceFor(false),
+				Map.of("enrolled", true, "institution_id", "unsw")));
+
+		assertThatThrownBy(() -> auth.completeSignIn(requestId, req, new MockHttpServletResponse()))
+				.isInstanceOfSatisfying(SignInRefusedException.class,
+						refused -> assertThat(refused.reason()).isEqualTo(RefusalReason.STUDENT_ID_MISSING));
+
+		assertThat(session.isInvalid()).isTrue();
+		verifyNoInteractions(users);
+	}
+
+	private void assertMissingIdRefusedAs(Map<String, Object> proof, Map<String, Object> claims, String code) {
+		String requestId = startSignIn();
+		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, proof, claims));
+
+		assertThat(client.fetchResult(requestId).reasonCode()).as(claims.toString()).isEqualTo(code);
+		server.reset();
+	}
+
+	private static Map<String, Object> nullStudentId() {
+		Map<String, Object> claims = new LinkedHashMap<>();
+		claims.put("enrolled", true);
+		claims.put("institution_id", "unsw");
+		claims.put("student_id", null);
+		return claims;
+	}
+
+	/** The proof for a result whose student ID was not shared; withStudentIdPath keeps the undisclosed path listed. */
+	private static Map<String, Object> evidenceFor(boolean withStudentIdPath) {
+		Map<String, Object> proof = evidence();
+		List<List<String>> paths = new java.util.ArrayList<>(List.of(List.of("credentialSubject", "enrolled"),
+				List.of("credentialSubject", "institution_id")));
+		if (withStudentIdPath) {
+			paths.add(List.of("credentialSubject", "student_id"));
+		}
+		proof.put("claim_paths", paths);
+		return proof;
 	}
 
 	@Test

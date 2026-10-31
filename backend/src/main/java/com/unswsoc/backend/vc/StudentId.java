@@ -13,6 +13,8 @@ public final class StudentId {
 
 	public static final int LENGTH = 8;
 	public static final String PATTERN = "z[0-9]{7}";
+	/** The reason code for a result that carries no student ID, from the VC adapter and from parse alike. */
+	public static final String MISSING_CODE = "STUDENT_ID_" + Problem.MISSING;
 
 	private static final Pattern CANONICAL = Pattern.compile(PATTERN);
 

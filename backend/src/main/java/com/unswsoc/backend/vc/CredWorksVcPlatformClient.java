@@ -7,6 +7,7 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -139,13 +140,24 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		if (!Boolean.TRUE.equals(claims.get("enrolled"))) {
 			return PresentationResult.refused(PresentationStatus.INVALID, "ENROLMENT_REQUIRED", false);
 		}
-		if (profile.disclosesStudentId() && !(claims.get("student_id") instanceof String)) {
+		// An omitted or null student_id is a holder who did not share it, which is a different refusal from a
+		// malformed result. It is reported only after every trust check below passes for the claims that were sent,
+		// so an untrusted or stale result can never be told apart by saying "missing".
+		boolean idMissing = profile.disclosesStudentId() && claims.get("student_id") == null;
+		if (profile.disclosesStudentId() && !idMissing && !(claims.get("student_id") instanceof String)) {
 			return PresentationResult.refused(PresentationStatus.INVALID, "MISSING_DISCLOSURE", false);
 		}
 		if (!trust.institutionId().equals(claims.get("institution_id"))) {
 			return PresentationResult.refused(PresentationStatus.INVALID, "INSTITUTION_NOT_ALLOWED", false);
 		}
-		if (!claims.keySet().equals(Set.copyOf(profile.requestedClaims())) || !trustedEvidence(session, body.evidence())) {
+		Set<String> requested = Set.copyOf(profile.requestedClaims());
+		Set<String> required = new HashSet<>(requested);
+		Set<String> sent = new HashSet<>(claims.keySet());
+		if (idMissing) {
+			required.remove("student_id");
+			sent.remove("student_id");
+		}
+		if (!sent.equals(required) || !trustedEvidence(session, body.evidence(), idMissing)) {
 			return PresentationResult.refused(PresentationStatus.INVALID, "RESULT_INVALID", false);
 		}
 		Instant now = clock.instant();
@@ -153,14 +165,23 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		if (body.evidence().expiresAt() == null || body.evidence().expiresAt().compareTo(timestamp) <= 0) {
 			return PresentationResult.refused(PresentationStatus.EXPIRED, "EVIDENCE_STALE", false);
 		}
+		if (idMissing) {
+			return PresentationResult.refused(PresentationStatus.INVALID, StudentId.MISSING_CODE, false);
+		}
 		String studentId = profile.disclosesStudentId() ? (String) claims.get("student_id") : null;
 		// Only the pinned issuer can reach account lookup. A second issuer must never share this namespace.
 		return PresentationResult.valid(new VerifiedClaims(trust.institutionId(), studentId), false);
 	}
 
-	private boolean trustedEvidence(VcRequestStore.Request session, EvidenceBody evidence) {
+	/**
+	 * When the student ID was not shared, the proof covers the other claims and may or may not list the
+	 * undisclosed one; anything outside the requested claims is still refused.
+	 */
+	private boolean trustedEvidence(VcRequestStore.Request session, EvidenceBody evidence, boolean idMissing) {
 		List<List<String>> paths = session.profile().requestedClaims().stream()
 				.map(claim -> List.of("credentialSubject", claim)).toList();
+		List<List<String>> mustCover = idMissing
+				? paths.stream().filter(path -> !path.contains("student_id")).toList() : paths;
 		// Older Redis entries cannot prove freshness without their original start time.
 		return evidence != null && session.startedAt() != null
 				&& trust.issuerDid().equals(evidence.issuerDid())
@@ -172,8 +193,10 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 				&& "urn:credworks:education".equals(evidence.definitionId())
 				&& "1".equals(evidence.definitionVersion())
 				&& session.profile().credWorksName().equals(evidence.profile())
-				&& evidence.claimPaths() != null && evidence.claimPaths().size() == paths.size()
-				&& evidence.claimPaths().containsAll(paths)
+				&& evidence.claimPaths() != null && evidence.claimPaths().containsAll(mustCover)
+				&& paths.containsAll(evidence.claimPaths())
+				&& evidence.claimPaths().size() >= mustCover.size() && evidence.claimPaths().size() <= paths.size()
+				&& (idMissing || evidence.claimPaths().size() == paths.size())
 				&& evidence.verifiedAt() != null
 				&& evidence.verifiedAt() >= session.startedAt().getEpochSecond()
 				&& evidence.verifiedAt() <= clock.instant().getEpochSecond()
