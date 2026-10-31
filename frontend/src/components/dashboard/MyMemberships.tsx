@@ -7,6 +7,7 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
 import { apiFetch } from "@/lib/api";
 import type { MembershipStatus, MyMembershipResponse } from "@/lib/types";
+import { ExpiryReminder } from "./ExpiryReminder";
 
 type Load =
   | { state: "loading" }
@@ -90,14 +91,17 @@ function Memberships({ load }: { load: Load }) {
   }));
 
   return (
-    <Table
-      columns={[
-        { header: "Society", className: "w-1/2" },
-        { header: "Expires" },
-        { header: "Status" },
-      ]}
-      rows={rows}
-    />
+    <>
+      <ExpiryReminder memberships={load.memberships} />
+      <Table
+        columns={[
+          { header: "Society", className: "w-1/2" },
+          { header: "Expires" },
+          { header: "Status" },
+        ]}
+        rows={rows}
+      />
+    </>
   );
 }
 
