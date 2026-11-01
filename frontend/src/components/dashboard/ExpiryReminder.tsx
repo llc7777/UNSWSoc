@@ -5,25 +5,25 @@ const REMINDER_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Active memberships that end within the next 14 days, soonest first. */
-function endingSoon(memberships: MyMembershipResponse[], now: Date) {
-  const cutoff = now.getTime() + REMINDER_DAYS * DAY_MS;
+function endingSoon(memberships: MyMembershipResponse[], now: number) {
+  const cutoff = now + REMINDER_DAYS * DAY_MS;
   return memberships
     .flatMap((membership) =>
       membership.status === "ACTIVE" && membership.expiresAt !== null
         ? [{ membership, ends: Date.parse(membership.expiresAt) }]
         : [],
     )
-    .filter(({ ends }) => ends > now.getTime() && ends <= cutoff)
+    .filter(({ ends }) => ends > now && ends <= cutoff)
     .sort((a, b) => a.ends - b.ends);
 }
 
 /** Warns the student before a membership expires (H18CBANANA-30). */
 export function ExpiryReminder({
   memberships,
-  now = new Date(),
+  now,
 }: {
   memberships: MyMembershipResponse[];
-  now?: Date;
+  now: number;
 }) {
   const soon = endingSoon(memberships, now);
   if (soon.length === 0) {
@@ -56,5 +56,6 @@ function formatDate(time: number) {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "Australia/Sydney",
   });
 }
