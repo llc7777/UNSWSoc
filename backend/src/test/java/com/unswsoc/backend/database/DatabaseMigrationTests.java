@@ -43,7 +43,7 @@ class DatabaseMigrationTests {
 		withIsolatedSchema((schema, connection) -> {
 			Flyway flyway = flyway(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(2, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 			assertEquals(14, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
@@ -51,7 +51,7 @@ class DatabaseMigrationTests {
 			validateWithHibernate(schema);
 			assertEquals("validate", environment.getProperty("spring.jpa.hibernate.ddl-auto"));
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(2, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 		});
 	}
 
@@ -95,7 +95,7 @@ class DatabaseMigrationTests {
 			assertCurrentPendingIndex(connection);
 			validateWithHibernate(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(2, count(connection, "SELECT count(*) FROM flyway_schema_history"));
+			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history"));
 		});
 	}
 

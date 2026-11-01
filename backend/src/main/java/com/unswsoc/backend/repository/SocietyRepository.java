@@ -6,7 +6,9 @@ import java.util.UUID;
 
 import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 
 import com.unswsoc.backend.entity.SocietyCategory;
 import org.springframework.data.domain.Page;
@@ -17,6 +19,10 @@ import org.springframework.data.repository.query.Param;
 public interface SocietyRepository extends JpaRepository<Society, UUID> {
 
 	Optional<Society> findBySlug(String slug);
+
+	/** Locks the row, so changes to the same society (its executives, its review) happen one at a time. */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<Society> findLockedById(UUID id);
 
 	boolean existsBySlug(String slug);
 

@@ -63,6 +63,12 @@ public class Society {
 	@Column(name = "rejection_reason", length = 500)
 	private String rejectionReason;
 
+	@Column(name = "suspension_reason", length = 500)
+	private String suspensionReason;
+
+	@Column(name = "suspended_at")
+	private Instant suspendedAt;
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
 
@@ -99,6 +105,18 @@ public class Society {
 		this.status = SocietyStatus.REJECTED;
 		this.reviewedBy = Objects.requireNonNull(admin, "admin is required");
 		this.rejectionReason = Objects.requireNonNull(reason, "reason is required");
+	}
+
+	public void suspend(String reason, Instant at) {
+		this.status = SocietyStatus.SUSPENDED;
+		this.suspensionReason = Objects.requireNonNull(reason, "reason is required");
+		this.suspendedAt = Objects.requireNonNull(at, "at is required");
+	}
+
+	public void reactivate() {
+		this.status = SocietyStatus.APPROVED;
+		this.suspensionReason = null;
+		this.suspendedAt = null;
 	}
 
 	@PrePersist
