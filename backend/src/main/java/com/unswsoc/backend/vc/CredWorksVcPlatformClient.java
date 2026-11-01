@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.client.RestClient;
@@ -21,7 +20,7 @@ import org.springframework.web.client.RestClientResponseException;
 /**
  * Talks to a CredWorks partner runtime's management API (see credworks.xyz/developers/api).
  * The RestClient must already carry the management base URL and bearer token. Session IDs and
- * correlation capabilities stay in this class; callers only ever see our own request ID.
+ * correlation capabilities stay in server-side Redis; callers only see our own request ID.
  */
 public class CredWorksVcPlatformClient implements VcPlatformClient {
 
@@ -29,26 +28,24 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 	private static final String CAPABILITY_HEADER = "X-Session-Capability";
 	private static final String RESULT_PENDING = "RESULT_PENDING";
 
-	/** How long past expiry an unfinished session is kept before it is dropped. */
-	private static final Duration RETENTION = Duration.ofMinutes(10);
+	private static final Duration PROCESSING_LEASE = Duration.ofSeconds(30);
 
 	private final RestClient http;
 	private final Clock clock;
+	private final VcRequestStore sessions;
 	private final CredWorksTrust trust;
-	private final Map<String, Session> sessions = new ConcurrentHashMap<>();
 
-	public CredWorksVcPlatformClient(RestClient http, Clock clock, CredWorksTrust trust) {
+	public CredWorksVcPlatformClient(RestClient http, Clock clock, VcRequestStore sessions, CredWorksTrust trust) {
 		trust.requireConfigured();
 		this.http = http;
 		this.clock = clock;
+		this.sessions = sessions;
 		this.trust = trust;
 	}
 
 	@Override
 	public PresentationRequest startPresentation(PresentationProfile profile, String purpose) {
-		Instant now = clock.instant();
-		sessions.values().removeIf(session -> now.isAfter(session.expiresAt().plus(RETENTION)));
-
+		Instant startedAt = clock.instant();
 		String requestId = UUID.randomUUID().toString();
 		CreatedSession created;
 		try {
@@ -68,29 +65,49 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 			throw new VcPlatformException("EDU_VC returned an incomplete session");
 		}
 		Instant expiresAt = Instant.ofEpochSecond(created.expiresAt());
-		sessions.put(requestId, new Session(created.sessionId(), created.capability(), profile, now, expiresAt));
+		if (!clock.instant().isBefore(expiresAt)) {
+			throw new VcPlatformException("EDU_VC returned an expired session");
+		}
+		sessions.create(requestId, new VcRequestStore.Request(profile, startedAt, expiresAt, false,
+				created.sessionId(), created.capability(), null, null));
 		return new PresentationRequest(requestId, profile, created.activationUri(), expiresAt, false);
 	}
 
 	@Override
 	public PresentationResult fetchResult(String requestId) {
-		Session session = sessions.get(requestId);
-		if (session == null) {
-			return PresentationResult.refused(PresentationStatus.INVALID, "REQUEST_NOT_FOUND", false);
+		VcRequestStore.Claim claim = sessions.claim(requestId, clock.instant(), PROCESSING_LEASE);
+		if (claim.state() != VcRequestStore.State.CLAIMED) {
+			return unavailable(claim.state(), false);
 		}
-		PresentationResult result = consumeResult(requestId, session);
-		if (result.status().isFinal()) {
-			sessions.remove(requestId);
+		PresentationResult result = consumeResult(requestId, claim.request());
+		if (result.status() == PresentationStatus.PENDING) {
+			return sessions.release(requestId, claim.owner(), clock.instant())
+					? result : unavailable(VcRequestStore.State.UNCERTAIN, false);
 		}
-		return result;
+		if ("RUNTIME_UNAVAILABLE".equals(result.reasonCode())) {
+			// The provider may have consumed its result before the connection failed.
+			sessions.uncertain(requestId, claim.owner(), clock.instant());
+			return result;
+		}
+		return sessions.complete(requestId, claim.owner(), clock.instant())
+				? result : unavailable(VcRequestStore.State.UNCERTAIN, false);
+	}
+
+	static PresentationResult unavailable(VcRequestStore.State state, boolean simulated) {
+		return switch (state) {
+			case BUSY -> PresentationResult.pending(simulated);
+			case EXPIRED -> PresentationResult.refused(PresentationStatus.TIMED_OUT, "SESSION_EXPIRED", simulated);
+			case UNCERTAIN -> PresentationResult.refused(PresentationStatus.FAILED, "RESULT_UNCERTAIN", simulated);
+			default -> PresentationResult.refused(PresentationStatus.INVALID, "REQUEST_NOT_FOUND", simulated);
+		};
 	}
 
 	/** CredWorks answers RESULT_PENDING until the wallet responds, so one call covers polling too. */
-	private PresentationResult consumeResult(String requestId, Session session) {
+	private PresentationResult consumeResult(String requestId, VcRequestStore.Request session) {
 		ResultBody body;
 		try {
 			body = http.post()
-					.uri("/management/sessions/{id}/result", session.sessionId())
+					.uri("/management/sessions/{id}/result", session.remoteSessionId())
 					.header(CAPABILITY_HEADER, session.capability())
 					.body(Map.of())
 					.retrieve()
@@ -106,12 +123,12 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		return toResult(requestId, session, body);
 	}
 
-	private PresentationResult toResult(String requestId, Session session, ResultBody body) {
+	private PresentationResult toResult(String requestId, VcRequestStore.Request session, ResultBody body) {
 		if (body == null || !requestId.equals(body.interactionId())) {
 			return PresentationResult.refused(PresentationStatus.FAILED, "UNEXPECTED_RESPONSE", false);
 		}
 		if ("refused".equals(body.status()) && body.error() != null) {
-			String code = body.error().code();
+			String code = RefusalCodes.safeCode(body.error().code());
 			return PresentationResult.refused(RefusalCodes.statusFor(code), code, false);
 		}
 		if (!"verified".equals(body.status()) || body.claims() == null) {
@@ -141,10 +158,11 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		return PresentationResult.valid(new VerifiedClaims(trust.institutionId(), studentId), false);
 	}
 
-	private boolean trustedEvidence(Session session, EvidenceBody evidence) {
+	private boolean trustedEvidence(VcRequestStore.Request session, EvidenceBody evidence) {
 		List<List<String>> paths = session.profile().requestedClaims().stream()
 				.map(claim -> List.of("credentialSubject", claim)).toList();
-		return evidence != null
+		// Older Redis entries cannot prove freshness without their original start time.
+		return evidence != null && session.startedAt() != null
 				&& trust.issuerDid().equals(evidence.issuerDid())
 				&& trust.verifierDid().equals(evidence.verifierDid())
 				&& trust.issuerKeyThumbprint().equals(evidence.issuerKeyThumbprint())
@@ -168,7 +186,7 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 			try {
 				ErrorBody error = response.getResponseBodyAs(ErrorBody.class);
 				if (error != null && error.error() != null && error.error().code() != null) {
-					return error.error().code();
+					return RefusalCodes.safeCode(error.error().code());
 				}
 			} catch (RuntimeException unreadable) {
 				// Fall through: an unreadable error body is treated as an outage.
@@ -176,8 +194,6 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		}
 		return "RUNTIME_UNAVAILABLE";
 	}
-
-	private record Session(String sessionId, String capability, PresentationProfile profile, Instant startedAt, Instant expiresAt) {}
 
 	private record CreateSessionBody(
 			String profile,

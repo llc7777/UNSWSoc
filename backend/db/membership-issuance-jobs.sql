@@ -1,4 +1,4 @@
--- Apply before starting a production backend with Hibernate schema validation enabled.
+-- Historical reference only. Flyway V1/V2 now owns this table; do not apply this file manually.
 CREATE TABLE membership_issuance_jobs (
     id UUID PRIMARY KEY,
     application_id UUID NOT NULL REFERENCES membership_applications(id),

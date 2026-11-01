@@ -3,6 +3,7 @@ package com.unswsoc.backend.vc;
 import static java.util.Map.entry;
 
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Maps CredWorks' stable refusal codes to a PresentationStatus. Any code not listed here
@@ -13,6 +14,10 @@ import java.util.Map;
  * public CredWorks docs (credential exp and status-list checks); confirm them with CredWorks.
  */
 final class RefusalCodes {
+
+	private static final Set<String> INVALID_CODES = Set.of(
+			"INVALID_SIGNATURE", "BINDING_CHECK_FAILED", "MISSING_DISCLOSURE", "RESULT_CONSUMED",
+			"ENROLMENT_REQUIRED", "RESULT_PENDING");
 
 	private static final Map<String, PresentationStatus> STATUS_BY_CODE = Map.ofEntries(
 			entry("FRESHNESS_CHECK_FAILED", PresentationStatus.EXPIRED),
@@ -37,5 +42,11 @@ final class RefusalCodes {
 	static PresentationStatus statusFor(String code) {
 		// Map.ofEntries rejects null lookups, and a refusal without a code is still a refusal.
 		return code == null ? PresentationStatus.INVALID : STATUS_BY_CODE.getOrDefault(code, PresentationStatus.INVALID);
+	}
+
+	/** Remote strings are untrusted and must not become log or response content. */
+	static String safeCode(String code) {
+		return code != null && (STATUS_BY_CODE.containsKey(code) || INVALID_CODES.contains(code))
+				? code : "UNEXPECTED_RESPONSE";
 	}
 }
