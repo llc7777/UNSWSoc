@@ -134,6 +134,8 @@ creates the complete application schema in an empty database. `V2__upgrade_hiber
 upgrades supported pre-Flyway schemas, including missing nullable additions and the
 issuance job table, and replaces legacy all-status application uniqueness with a
 PENDING-only unique index. Existing rows and identifiers are retained.
+`V3__add_society_profile_links.sql` adds ordered society links without changing existing
+society descriptions, categories or role assignments.
 
 Create future schema changes as a new `V<number>__description.sql` under
 `backend/src/main/resources/db/migration/`. Never edit an applied version: Flyway
@@ -162,7 +164,8 @@ explicit operator operation, not part of a mock reset or ordinary persistent sta
    An existing `uk_user_student_id` must be a valid unique index on `users.student_id`;
    incompatible indexes and duplicate nonnull student IDs are refused before baseline.
    Unknown or incompatible schemas fail rather than receiving an automatic baseline.
-4. After successful preflight, adoption records baseline version 1 and applies V2.
+4. After successful preflight, adoption records baseline version 1 and applies the
+   remaining versioned migrations.
    Verify existing account/society/application IDs and counts, migration history,
    rejected-application reapplication, and rejection of duplicate PENDING applications.
 5. Return `APP_DB_ADOPT_LEGACY=false`. Keep the tested backup until the upgrade is
@@ -268,9 +271,29 @@ Each vote has two options. Attendance records reference two EVENT_CHECK_IN / VAL
 
 Repeating the seeder fills missing fixtures using stable slugs and relationship keys. Existing user, membership, registration, event, and vote states remain authoritative. New activity records require an active user, approved society, and membership valid at the fixed fixture time. Cancelled registrations do not gain attendance records.
 
+## Edit a society page
+
+An executive can open **My society**, select their society when necessary, then
+choose **Edit society page**. Edit the description, category and up to five labelled
+HTTP(S) links, then select **Save changes**. Empty links remove existing links;
+**Uncategorised** clears the category. Open **View society page** to see the saved
+content on the existing society detail page, visible to signed-in portal users.
+
+`GET` and `PUT /executive/societies/{societyId}/profile` require an executive role
+assigned to that exact society. Being another society's executive or a portal
+administrator alone does not grant editing access. Only approved societies can be
+edited. Description, category and links are editable; name, slug and approval status
+are managed separately. The backend validates the complete request before saving.
+
+The description is limited to 2,000 characters; each link has a label of up to 80
+characters and an absolute HTTP(S) URL of up to 2,048 characters without embedded
+credentials. Links are displayed as text and anchors, never rendered as HTML.
+New societies start with no links. Existing executive provisioning is unchanged.
+
 ## Data model and API documentation
 
-The backend has 14 JPA entities and Spring Data repositories. STUDENT and ADMIN are
+The backend has 14 JPA entities and Spring Data repositories, plus an ordered
+`society_links` value collection owned by each society. STUDENT and ADMIN are
 global roles; EXECUTIVE is scoped to one society. Memberships are separate from
 applications; rejected applications may be followed by a new application, while at
 most one PENDING application per student/society pair is allowed by PostgreSQL.
@@ -317,6 +340,12 @@ erDiagram
         uuid reviewed_by_id FK "nullable"
         varchar(500) rejection_reason "nullable"
         timestamptz updated_at
+    }
+    society_links {
+        uuid society_id PK,FK
+        integer position PK
+        varchar(80) label
+        varchar(2048) url
     }
     memberships {
         uuid id PK
@@ -413,6 +442,7 @@ erDiagram
     }
     users o|..o{ societies : requested_by_id
     users o|..o{ societies : reviewed_by_id
+    societies ||..o{ society_links : society_id
     societies ||..o{ memberships : society_id
     users ||..o{ memberships : user_id
     roles ||..o{ role_assignments : role_name
@@ -498,6 +528,10 @@ process; multiple replicas require shared admission state or equivalent gateway 
 | `societies` | `reviewed_by_id` | `uuid` | Yes | FK -> `users.id` |
 | `societies` | `rejection_reason` | `varchar(500)` | Yes |  |
 | `societies` | `updated_at` | `timestamp(6) with time zone` | No |  |
+| `society_links` | `society_id` | `uuid` | No | Composite PK; FK -> `societies.id` |
+| `society_links` | `position` | `integer` | No | Composite PK |
+| `society_links` | `label` | `varchar(80)` | No |  |
+| `society_links` | `url` | `varchar(2048)` | No |  |
 | `memberships` | `id` | `uuid` | No | PK |
 | `memberships` | `expires_at` | `timestamp(6) with time zone` | Yes |  |
 | `memberships` | `joined_at` | `timestamp(6) with time zone` | No |  |
@@ -579,6 +613,8 @@ process; multiple replicas require shared admission state or equivalent gateway 
 | `societies` | CHECK | `status IN ('PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED')` |
 | `societies` | CHECK | `category IN ('FACULTY', 'CULTURAL', 'FAITH', 'SPECIAL_INTEREST', 'SOCIAL_JUSTICE', 'SPORT')`, nullable |
 | `societies` | `idx_society_status_name` | INDEX (`status`, `name`) |
+| `society_links` | PRIMARY KEY | (`society_id`, `position`) |
+| `society_links` | CHECK | `position >= 0 AND position < 5`; nonblank `label` |
 | `memberships` | `uk_membership_user_society` | UNIQUE (`user_id`, `society_id`) |
 | `memberships` | CHECK | `status IN ('ACTIVE', 'EXPIRED', 'REVOKED')` |
 | `memberships` | CHECK | `expires_at IS NULL OR expires_at > joined_at` |
