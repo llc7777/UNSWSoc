@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 class SimulatedVcPlatformClientTest {
 
 	private final MutableClock clock = new MutableClock(Instant.parse("2026-10-10T00:00:00Z"));
-	private final SimulatedVcPlatformClient client = new SimulatedVcPlatformClient(clock);
+	private final SimulatedVcPlatformClient client = new SimulatedVcPlatformClient(clock, new TestVcRequestStore());
 
 	@Test
 	void startedRequestIsLabelledSimulatedAndExpiresAfterTwoMinutes() {

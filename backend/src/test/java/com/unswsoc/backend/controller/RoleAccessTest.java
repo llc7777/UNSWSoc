@@ -42,7 +42,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockHttpSession;
+import org.springframework.session.SessionRepository;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -63,6 +63,7 @@ import org.springframework.web.bind.annotation.RestController;
 class RoleAccessTest {
 
 	@Autowired MockMvc mvc;
+	@Autowired SessionRepository<?> sessions;
 	@Autowired Probes probes;
 	@Autowired UserRepository users;
 	@Autowired RoleRepository roles;
@@ -70,19 +71,19 @@ class RoleAccessTest {
 	@Autowired SocietyRepository societies;
 	@Autowired SimulatedVcPlatformClient wallet;
 
-	private MockHttpSession session;
+	private RedisTestBrowser session;
 	private User user;
 
 	@BeforeEach
 	void signedInStudent() throws Exception {
 		probes.reset();
 		String zid = "z" + ThreadLocalRandom.current().nextInt(1_000_000, 9_999_999);
-		session = new MockHttpSession();
-		String body = mvc.perform(post("/auth/signin/start").session(session).with(csrf()))
+		session = new RedisTestBrowser(mvc, sessions);
+		String body = session.perform(post("/auth/signin/start").with(csrf()))
 				.andReturn().getResponse().getContentAsString();
 		String requestId = JsonPath.read(body, "$.requestId");
 		wallet.present(requestId, SimulatedOutcome.VALID, zid);
-		mvc.perform(post("/auth/signin/result").session(session).with(csrf())
+		session.perform(post("/auth/signin/result").with(csrf())
 				.contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"" + requestId + "\"}"))
 				.andExpect(status().isOk());
 		user = users.findByStudentId(zid).orElseThrow();
@@ -105,12 +106,12 @@ class RoleAccessTest {
 	void theRealSocietyAdminEndpointsAreClosedToStudentsAndOpenToAdmins() throws Exception {
 		String approve = "/admin/societies/" + UUID.randomUUID() + "/approve";
 
-		mvc.perform(get("/admin/societies/pending").session(session)).andExpect(status().isForbidden());
+		session.perform(get("/admin/societies/pending")).andExpect(status().isForbidden());
 		call(approve).andExpect(status().isForbidden());
 
 		assign(RoleName.ADMIN, null);
 
-		mvc.perform(get("/admin/societies/pending").session(session)).andExpect(status().isOk());
+		session.perform(get("/admin/societies/pending")).andExpect(status().isOk());
 	}
 
 	@Test
@@ -144,7 +145,7 @@ class RoleAccessTest {
 
 	@Test
 	void missingCsrfTokenIsToldApartFromADeniedRole() throws Exception {
-		mvc.perform(post("/admin/probe").session(session))
+		session.perform(post("/admin/probe"))
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value("CSRF_INVALID"));
 
@@ -195,11 +196,11 @@ class RoleAccessTest {
 
 	@Test
 	void suspendedStudentLosesTheSessionWithADistinctError() throws Exception {
-		mvc.perform(get("/auth/me").session(session)).andExpect(status().isOk());
+		session.perform(get("/auth/me")).andExpect(status().isOk());
 
 		suspend();
 
-		mvc.perform(get("/auth/me").session(session))
+		session.perform(get("/auth/me"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
 		assertThat(session.isInvalid()).isTrue();
@@ -236,12 +237,12 @@ class RoleAccessTest {
 		assign(RoleName.ADMIN, null);
 		suspend();
 
-		var fresh = new MockHttpSession();
-		String body = mvc.perform(post("/auth/signin/start").session(fresh).with(csrf()))
+		var fresh = new RedisTestBrowser(mvc, sessions);
+		String body = fresh.perform(post("/auth/signin/start").with(csrf()))
 				.andReturn().getResponse().getContentAsString();
 		String requestId = JsonPath.read(body, "$.requestId");
 		wallet.present(requestId, SimulatedOutcome.VALID, user.getStudentId());
-		mvc.perform(post("/auth/signin/result").session(fresh).with(csrf())
+		fresh.perform(post("/auth/signin/result").with(csrf())
 				.contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"" + requestId + "\"}"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
@@ -252,12 +253,12 @@ class RoleAccessTest {
 		assign(RoleName.EXECUTIVE, society());
 		suspend();
 
-		var fresh = new MockHttpSession();
-		String body = mvc.perform(post("/auth/signin/start").session(fresh).with(csrf()))
+		var fresh = new RedisTestBrowser(mvc, sessions);
+		String body = fresh.perform(post("/auth/signin/start").with(csrf()))
 				.andReturn().getResponse().getContentAsString();
 		String requestId = JsonPath.read(body, "$.requestId");
 		wallet.present(requestId, SimulatedOutcome.VALID, user.getStudentId());
-		mvc.perform(post("/auth/signin/result").session(fresh).with(csrf())
+		fresh.perform(post("/auth/signin/result").with(csrf())
 				.contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"" + requestId + "\"}"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
@@ -284,8 +285,8 @@ class RoleAccessTest {
 	void suspendedSessionCallingAPublicEndpointIsEndedWithoutAnError() throws Exception {
 		suspend();
 
-		mvc.perform(post("/auth/signin/start").session(session).with(csrf())).andExpect(status().isOk());
-		mvc.perform(get("/auth/me").session(session)).andExpect(status().isUnauthorized());
+		session.perform(post("/auth/signin/start").with(csrf())).andExpect(status().isOk());
+		session.perform(get("/auth/me")).andExpect(status().isUnauthorized());
 	}
 
 	@Test
@@ -324,7 +325,7 @@ class RoleAccessTest {
 	}
 
 	private ResultActions call(String url) throws Exception {
-		return mvc.perform(post(url).session(session).with(csrf()));
+		return session.perform(post(url).with(csrf()));
 	}
 
 	private Society society() {
