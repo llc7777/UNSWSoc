@@ -172,9 +172,20 @@ class SocietySuspensionTests {
 				() -> service.suspend(admin.getId(), UUID.randomUUID(), "Breach"));
 	}
 
+	// One refused statement per test: PostgreSQL aborts the rest of the transaction after the first failure
 	@Test
-	void databaseRefusesASuspensionWithoutAReason() {
+	void databaseRefusesAReasonOnASocietyThatIsNotSuspended() {
+		societies.flush();
+
 		assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
-				"UPDATE societies SET status = 'SUSPENDED' WHERE id = ?", society.getId()));
+				"UPDATE societies SET suspension_reason = 'Stale', suspended_at = now() WHERE id = ?", society.getId()));
+	}
+
+	@Test
+	void databaseRefusesAReasonWithoutWhenItHappened() {
+		societies.flush();
+
+		assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+				"UPDATE societies SET status = 'SUSPENDED', suspension_reason = 'No time' WHERE id = ?", society.getId()));
 	}
 }
