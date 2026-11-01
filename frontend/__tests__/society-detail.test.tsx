@@ -18,6 +18,7 @@ const CHESS = {
   description: "Weekly games and tournaments.",
   category: "SPECIAL_INTEREST",
   executives: [{ title: "President", displayName: "Emma" }],
+  links: [],
 };
 
 function application(status: "PENDING" | "APPROVED" | "REJECTED") {
@@ -94,6 +95,7 @@ test("says so when a society has no executives", async () => {
         description: "Hackathons.",
         category: null,
         executives: [],
+        links: [],
       }),
     "GET /api/me/applications": () => json([]),
   });

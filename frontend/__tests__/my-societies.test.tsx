@@ -67,6 +67,13 @@ test("someone who runs several societies picks one", async () => {
     "/my-society/coding-id/applications",
   ]);
   expect(replace).not.toHaveBeenCalled();
+  expect(
+    screen.getAllByRole("link", { name: "Edit society page" })
+      .map((link) => link.getAttribute("href")),
+  ).toEqual([
+    "/my-society/chess-id/edit",
+    "/my-society/coding-id/edit",
+  ]);
 });
 
 test("someone who runs no society is told so", async () => {

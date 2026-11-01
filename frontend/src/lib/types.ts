@@ -123,6 +123,19 @@ export type ExecutiveResponse = {
 /** GET /societies/{id} */
 export type SocietyDetailResponse = SocietySummaryResponse & {
   executives: ExecutiveResponse[];
+  links: SocietyLink[];
+};
+
+export type SocietyLink = {
+  label: string;
+  url: string;
+};
+
+/** PUT /executive/societies/{id}/profile body */
+export type UpdateSocietyProfileRequest = {
+  description: string;
+  category: SocietyCategory | null;
+  links: SocietyLink[];
 };
 
 // Membership applications (H18CBANANA-10)
