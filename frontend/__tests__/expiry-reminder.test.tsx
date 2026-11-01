@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { ExpiryReminder } from "../src/components/dashboard/ExpiryReminder";
 
-const NOW = new Date("2026-12-20T00:00:00Z");
+const NOW = Date.parse("2026-12-20T00:00:00Z");
 
 function membership(
   societyName: string,

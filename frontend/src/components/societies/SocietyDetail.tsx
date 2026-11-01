@@ -49,6 +49,7 @@ function formatDate(iso: string) {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "Australia/Sydney",
   });
 }
 
@@ -256,7 +257,7 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
   );
 }
 
-// H18CBANANA-10 and H18CBANANA-51: the student's real membership status, and Apply to join when allowed
+// H18CBANANA-10 and H18CBANANA-52: the student's real membership status, and Apply to join when allowed
 function Membership({
   latest,
   membership,

@@ -136,7 +136,7 @@ export type ApplicationResponse = {
   appliedAt: string;
 };
 
-/** One item in GET /me/memberships: the signed-in student's membership, with its status as of now (H18CBANANA-51) */
+/** One item in GET /me/memberships: the signed-in student's membership, with its status as of now (H18CBANANA-52) */
 export type MyMembershipResponse = {
   societyId: string;
   societyName: string;

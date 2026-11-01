@@ -20,9 +20,11 @@ const STATUS_BADGE = {
   REVOKED: "revoked",
 } as const satisfies Record<MembershipStatus, string>;
 
-/** The signed-in student's memberships with their current status (H18CBANANA-51). */
+/** The signed-in student's memberships with their current status (H18CBANANA-52). */
 export function MyMemberships() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  // Read the clock once, not on every render
+  const [now] = useState(() => Date.now());
 
   useEffect(() => {
     let cancelled = false;
@@ -47,12 +49,12 @@ export function MyMemberships() {
           Societies you belong to, and when each membership ends.
         </p>
       </div>
-      <Memberships load={load} />
+      <Memberships load={load} now={now} />
     </section>
   );
 }
 
-function Memberships({ load }: { load: Load }) {
+function Memberships({ load, now }: { load: Load; now: number }) {
   if (load.state === "loading") {
     return (
       <div className="flex justify-center rounded-lg bg-grey-background py-8">
@@ -92,7 +94,7 @@ function Memberships({ load }: { load: Load }) {
 
   return (
     <>
-      <ExpiryReminder memberships={load.memberships} />
+      <ExpiryReminder memberships={load.memberships} now={now} />
       <Table
         columns={[
           { header: "Society", className: "w-1/2" },
@@ -110,5 +112,6 @@ function formatDate(iso: string) {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "Australia/Sydney",
   });
 }
