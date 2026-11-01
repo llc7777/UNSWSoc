@@ -3,6 +3,7 @@ package com.unswsoc.backend.entity;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -24,6 +25,14 @@ import lombok.NoArgsConstructor;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User {
+
+	/** Given to accounts created at sign-in until the student chooses a name (H18CBANANA-53). */
+	public static final String PLACEHOLDER_DISPLAY_NAME = "UNSW student";
+
+	// Letters (any language), then letters, spaces, hyphens, apostrophes or full stops. No digits, so a zID can't be used.
+	private static final Pattern DISPLAY_NAME = Pattern.compile("[\\p{L}\\p{M}][\\p{L}\\p{M} .'\\-]*");
+	private static final int DISPLAY_NAME_MIN = 2;
+	private static final int DISPLAY_NAME_MAX = 50;
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.UUID)
@@ -69,7 +78,7 @@ public class User {
 		if (studentId == null || studentId.isBlank()) {
 			throw new IllegalArgumentException("studentId must not be blank");
 		}
-		User user = new User("UNSW student", UUID.randomUUID() + "@unsw.invalid", UserStatus.ACTIVE);
+		User user = new User(PLACEHOLDER_DISPLAY_NAME, UUID.randomUUID() + "@unsw.invalid", UserStatus.ACTIVE);
 		user.studentId = studentId;
 		return user;
 	}
@@ -87,6 +96,28 @@ public class User {
 
 	public void setStatus(UserStatus status) {
 		this.status = Objects.requireNonNull(status, "status is required");
+	}
+
+	/** Whether the student still has the sign-in placeholder and should choose a name. */
+	public boolean needsDisplayName() {
+		return PLACEHOLDER_DISPLAY_NAME.equals(displayName);
+	}
+
+	/** The name executives see instead of the student number. Spaces are trimmed and collapsed. */
+	public void changeDisplayName(String name) {
+		String cleaned = name == null ? "" : name.strip().replaceAll("\\s+", " ");
+		if (cleaned.length() < DISPLAY_NAME_MIN || cleaned.length() > DISPLAY_NAME_MAX) {
+			throw new IllegalArgumentException(
+					"Display name must be " + DISPLAY_NAME_MIN + " to " + DISPLAY_NAME_MAX + " characters");
+		}
+		if (!DISPLAY_NAME.matcher(cleaned).matches()) {
+			throw new IllegalArgumentException(
+					"Display name can only use letters, spaces, hyphens, apostrophes and full stops");
+		}
+		if (cleaned.equalsIgnoreCase(PLACEHOLDER_DISPLAY_NAME)) {
+			throw new IllegalArgumentException("Choose a name other than " + PLACEHOLDER_DISPLAY_NAME);
+		}
+		this.displayName = cleaned;
 	}
 
 	@PrePersist
