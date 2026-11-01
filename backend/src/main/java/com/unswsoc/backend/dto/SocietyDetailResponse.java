@@ -14,7 +14,8 @@ public record SocietyDetailResponse(
 		String name,
 		String description,
 		SocietyCategory category,
-		List<ExecutiveResponse> executives) {
+		List<ExecutiveResponse> executives,
+		List<SocietyLinkResponse> links) {
 
 	public static SocietyDetailResponse from(Society society, List<RoleAssignment> executives) {
 		return new SocietyDetailResponse(
@@ -23,6 +24,7 @@ public record SocietyDetailResponse(
 				society.getName(),
 				society.getDescription(),
 				society.getCategory(),
-				executives.stream().map(ExecutiveResponse::from).toList());
+				executives.stream().map(ExecutiveResponse::from).toList(),
+				society.getLinks().stream().map(SocietyLinkResponse::from).toList());
 	}
 }
