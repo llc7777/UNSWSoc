@@ -70,6 +70,14 @@ public class Membership {
 		validateDates();
 	}
 
+	/** The status as of {@code now}: an active membership whose expiry has passed counts as expired. */
+	public MembershipStatus statusAt(Instant now) {
+		if (status == MembershipStatus.ACTIVE && expiresAt != null && !expiresAt.isAfter(now)) {
+			return MembershipStatus.EXPIRED;
+		}
+		return status;
+	}
+
 	// One row tracks the membership lifecycle for each user and society.
 	@PrePersist
 	@PreUpdate
