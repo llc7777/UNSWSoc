@@ -1,6 +1,7 @@
 package com.unswsoc.backend.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -287,7 +288,7 @@ class VoteServiceTests {
 		VoteResponse vote = service.create(executive.getId(), robotics.getId(),
 				request("???", OPENS, CLOSES, NOW, List.of("Yes", "No")));
 
-		assertEquals("robotics-vote", votes.findById(vote.voteId()).orElseThrow().getSlug());
+		assertTrue(votes.findById(vote.voteId()).orElseThrow().getSlug().matches("robotics-vote-[0-9a-z]{6}"));
 	}
 
 	@Test
@@ -305,5 +306,43 @@ class VoteServiceTests {
 		String base = "a".repeat(94) + "-" + "b".repeat(20);
 
 		assertEquals("a".repeat(94) + "-1000", VoteService.fit(base, "-1000"));
+	}
+
+	@Test
+	void expiredMemberCannotSeeVotes() {
+		service.create(executive.getId(), robotics.getId(), presidentVote());
+		memberships.save(new Membership(student, robotics, MembershipStatus.ACTIVE, NOW.minus(60, ChronoUnit.DAYS),
+				NOW.minus(1, ChronoUnit.DAYS)));
+
+		assertThrows(NotSocietyMemberException.class, () -> service.list(student.getId(), robotics.getId()));
+	}
+
+	@Test
+	void memberWhoseTermHasNotStartedCannotSeeVotes() {
+		service.create(executive.getId(), robotics.getId(), presidentVote());
+		memberships.save(new Membership(student, robotics, MembershipStatus.ACTIVE, NOW.plus(1, ChronoUnit.DAYS),
+				NOW.plus(60, ChronoUnit.DAYS)));
+
+		assertThrows(NotSocietyMemberException.class, () -> service.list(student.getId(), robotics.getId()));
+	}
+
+	@Test
+	void membershipTermStartsInclusivelyAndEndsExclusively() {
+		Instant start = Instant.parse("2026-02-01T00:00:00Z");
+		Instant end = Instant.parse("2026-12-31T12:59:59Z");
+		Membership membership = new Membership(student, robotics, MembershipStatus.ACTIVE, start, end);
+
+		assertFalse(VoteService.isCurrent(membership, start.minusNanos(1000)));
+		assertTrue(VoteService.isCurrent(membership, start));
+		assertTrue(VoteService.isCurrent(membership, end.minusNanos(1000)));
+		assertFalse(VoteService.isCurrent(membership, end));
+	}
+
+	@Test
+	void legacyMembershipWithoutExpiryStaysCurrent() {
+		Membership membership = new Membership(student, robotics, MembershipStatus.ACTIVE, NOW.minus(400, ChronoUnit.DAYS),
+				null);
+
+		assertTrue(VoteService.isCurrent(membership, NOW));
 	}
 }

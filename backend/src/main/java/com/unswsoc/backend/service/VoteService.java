@@ -8,10 +8,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 import com.unswsoc.backend.dto.CreateVoteRequest;
 import com.unswsoc.backend.dto.UpdateVoteRequest;
 import com.unswsoc.backend.dto.VoteResponse;
+import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Society;
@@ -38,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class VoteService {
 
 	static final int MAX_SLUG_LENGTH = 100;
+	private static final long SIX_CHAR_MIN = 36L * 36 * 36 * 36 * 36;
 
 	private final VoteRepository votes;
 	private final VoteOptionRepository options;
@@ -139,14 +142,19 @@ public class VoteService {
 		}
 	}
 
+	// A random tail keeps two simultaneous creations of the same title from racing for one slug
 	private String uniqueSlug(Society society, String title) {
 		String titleSlug = SocietyService.slugOf(title);
 		String base = society.getSlug() + "-" + (titleSlug.isEmpty() ? "vote" : titleSlug);
-		String slug = fit(base, "");
-		for (int n = 2; votes.existsBySlug(slug); n++) {
-			slug = fit(base, "-" + n);
-		}
+		String slug;
+		do {
+			slug = fit(base, "-" + randomTail());
+		} while (votes.existsBySlug(slug));
 		return slug;
+	}
+
+	private static String randomTail() {
+		return Long.toString(ThreadLocalRandom.current().nextLong(SIX_CHAR_MIN, SIX_CHAR_MIN * 36), 36);
 	}
 
 	/** Trims the base so base + suffix fits the votes.slug column, whatever the suffix's length. */
@@ -161,9 +169,17 @@ public class VoteService {
 	}
 
 	private boolean isActiveMember(UUID userId, UUID societyId) {
+		Instant now = clock.instant();
 		return memberships.findByUserIdAndSocietyId(userId, societyId)
-				.filter(membership -> membership.getStatus() == MembershipStatus.ACTIVE)
+				.filter(membership -> isCurrent(membership, now))
 				.isPresent();
+	}
+
+	/** ACTIVE is only stored, so the term is checked too: started already, and not yet expired (none means no end). */
+	static boolean isCurrent(Membership membership, Instant now) {
+		return membership.getStatus() == MembershipStatus.ACTIVE
+				&& !membership.getJoinedAt().isAfter(now)
+				&& (membership.getExpiresAt() == null || now.isBefore(membership.getExpiresAt()));
 	}
 
 	private void requireExecutive(UUID userId, UUID societyId) {
