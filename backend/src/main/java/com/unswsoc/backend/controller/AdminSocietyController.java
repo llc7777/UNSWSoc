@@ -5,7 +5,9 @@ import java.util.UUID;
 
 import com.unswsoc.backend.dto.RejectSocietyRequest;
 import com.unswsoc.backend.dto.SocietyResponse;
+import com.unswsoc.backend.dto.SuspendSocietyRequest;
 import com.unswsoc.backend.service.SocietyService;
+import com.unswsoc.backend.service.SocietySuspensionService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,9 +23,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminSocietyController {
 
 	private final SocietyService societies;
+	private final SocietySuspensionService suspensions;
 
-	public AdminSocietyController(SocietyService societies) {
+	public AdminSocietyController(SocietyService societies, SocietySuspensionService suspensions) {
 		this.societies = societies;
+		this.suspensions = suspensions;
 	}
 
 	@GetMapping("/pending")
@@ -46,5 +50,21 @@ public class AdminSocietyController {
 			@PathVariable UUID societyId,
 			@Valid @RequestBody RejectSocietyRequest body) {
 		return SocietyResponse.from(societies.reject(adminId, societyId, body.reason()));
+	}
+
+	@PostMapping("/{societyId}/suspend")
+	@Operation(summary = "Suspend an approved society with a reason its executives can see")
+	public SocietyResponse suspend(
+			@AuthenticationPrincipal(expression = "userId()") UUID adminId,
+			@PathVariable UUID societyId,
+			@Valid @RequestBody SuspendSocietyRequest body) {
+		return SocietyResponse.from(suspensions.suspend(adminId, societyId, body.reason()));
+	}
+
+	@PostMapping("/{societyId}/reactivate")
+	@Operation(summary = "Reactivate a suspended society")
+	public SocietyResponse reactivate(
+			@AuthenticationPrincipal(expression = "userId()") UUID adminId, @PathVariable UUID societyId) {
+		return SocietyResponse.from(suspensions.reactivate(adminId, societyId));
 	}
 }
