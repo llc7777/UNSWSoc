@@ -174,17 +174,20 @@ export function SignInFlow() {
     const deadline = Date.parse(expiresAt);
     let cancelled = false;
     let busy = false;
+    let finished = false;
 
-    const timer = setInterval(async () => {
+    // H18CBANANA-56: one request in flight at a time. At the deadline, make a final
+    // request and let the backend decide, so a wallet answer near expiry still counts.
+    async function tick() {
       const current = Date.now();
       setNow(current);
-      if (current >= deadline) {
-        clearInterval(timer);
-        setScreen({ kind: "expired" });
+      if (busy || finished) {
         return;
       }
-      if (busy) {
-        return;
+      const final = current >= deadline;
+      if (final) {
+        finished = true;
+        clearInterval(timer);
       }
       busy = true;
       try {
@@ -214,17 +217,32 @@ export function SignInFlow() {
             code: poll.code,
             simulated,
           });
+        } else if (final) {
+          setScreen({ kind: "expired" });
         }
       } catch {
-        // A dropped poll is retried on the next tick until the request expires
+        // A dropped poll is retried on the next tick; a dropped final poll ends as expired
+        if (final && !cancelled) {
+          setScreen({ kind: "expired" });
+        }
       } finally {
         busy = false;
       }
-    }, TICK_MS);
+    }
+
+    const timer = setInterval(tick, TICK_MS);
+    // Background tabs throttle timers, so check straight away when the user comes back
+    function onVisible() {
+      if (document.visibilityState === "visible") {
+        void tick();
+      }
+    }
+    document.addEventListener("visibilitychange", onVisible);
 
     return () => {
       cancelled = true;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [screen, refresh, router]);
 

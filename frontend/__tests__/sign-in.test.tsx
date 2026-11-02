@@ -187,6 +187,36 @@ test("an expired request asks to start again", async () => {
   expect(screen.getByRole("button", { name: "Start again" })).toBeDefined();
 });
 
+// H18CBANANA-56: a wallet answer near expiry (or seen late from a background tab) still signs in
+test("a valid result found at the deadline still signs in", async () => {
+  let signedIn = false;
+  let resultCalls = 0;
+  backend({
+    "/api/auth/me": () =>
+      signedIn ? json({ userId: "u-1", roles: ["STUDENT"] }) : signedOut(),
+    "/api/auth/csrf": () => new Response(null, { status: 204 }),
+    "/api/auth/signin/start": () => startResponse(-1000),
+    "/api/auth/signin/result": () => {
+      resultCalls += 1;
+      signedIn = true;
+      return json({
+        userId: "u-1",
+        roles: ["STUDENT"],
+        firstSignIn: false,
+        studentId: "z5123456",
+        verifiedAt: "2026-10-02T03:00:00Z",
+      });
+    },
+  });
+  renderSignIn();
+
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"), {
+    timeout: 4000,
+  });
+  expect(screen.queryByText("This sign-in request has expired")).toBeNull();
+  expect(resultCalls).toBe(1);
+});
+
 test("the highest role picks the nav tabs", () => {
   expect(headerRoleFor(["STUDENT"])).toBe("student");
   expect(headerRoleFor(["STUDENT", "EXECUTIVE"])).toBe("executive");
