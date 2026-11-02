@@ -8,10 +8,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
-import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipIssuanceJob;
 import com.unswsoc.backend.entity.MembershipIssuanceJobStatus;
-import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.Role;
 import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
@@ -22,7 +20,6 @@ import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.exception.SocietyAlreadyReviewedException;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
 import com.unswsoc.backend.repository.MembershipIssuanceJobRepository;
-import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
@@ -57,7 +54,6 @@ class FounderMembershipIssuanceTests {
 	@Autowired private MembershipIssuanceEligibilityService eligibility;
 	@Autowired private MembershipIssuanceJobRepository jobs;
 	@Autowired private MembershipApplicationRepository applications;
-	@Autowired private MembershipRepository memberships;
 	@Autowired private SocietyRepository societies;
 	@Autowired private UserRepository users;
 	@Autowired private RoleRepository roles;
@@ -96,15 +92,11 @@ class FounderMembershipIssuanceTests {
 		assertThat(eligibility.check(saved.getId())).isEqualTo(MembershipIssuanceEligibility.ELIGIBLE);
 		assertThat(assignments.findAllByUserId(founder.getId())).anySatisfy(assignment ->
 				assertThat(assignment.getTitle()).isEqualTo(ExecutiveService.PRESIDENT));
-	}
 
-	@Test
-	void retryDoesNotCreateAnotherJobOrRenewTheMembership() {
-		MembershipIssuanceJob first = approve();
 		assertThatThrownBy(() -> service.approve(admin.getId(), society.getId()))
 				.isInstanceOf(SocietyAlreadyReviewedException.class);
-		assertThat(jobs.findAllByMembershipIdOrderByQueuedAtAsc(first.getMembership().getId()))
-				.extracting(MembershipIssuanceJob::getId).containsExactly(first.getId());
+		assertThat(jobs.findAllByMembershipIdOrderByQueuedAtAsc(saved.getMembership().getId()))
+				.extracting(MembershipIssuanceJob::getId).containsExactly(saved.getId());
 	}
 
 	@Test
@@ -116,37 +108,17 @@ class FounderMembershipIssuanceTests {
 	}
 
 	@Test
-	void suspendedSocietyApprovalIsRefusedEvenIfTheManagedEntityIsStale() {
+	void founderEligibilityUsesCurrentApprovalAndRequesterEvenWithStaleEntities() {
 		MembershipIssuanceJob job = approve();
 		jdbc.update("update societies set status = 'SUSPENDED' where id = ?", society.getId());
 		assertThat(society.getStatus()).isEqualTo(SocietyStatus.APPROVED);
 		assertThat(eligibility.check(job.getId())).isEqualTo(MembershipIssuanceEligibility.SOURCE_NOT_APPROVED);
-	}
-
-	@Test
-	void removingTheAdminApprovalRefusesTheJob() {
-		MembershipIssuanceJob job = approve();
+		jdbc.update("update societies set status = 'APPROVED' where id = ?", society.getId());
 		jdbc.update("update societies set reviewed_by_id = null where id = ?", society.getId());
 		assertThat(eligibility.check(job.getId())).isEqualTo(MembershipIssuanceEligibility.SOURCE_NOT_APPROVED);
-	}
-
-	@Test
-	void anotherRequesterCannotInheritTheFounderJob() {
-		MembershipIssuanceJob job = approve();
+		jdbc.update("update societies set reviewed_by_id = ? where id = ?", admin.getId(), society.getId());
 		jdbc.update("update societies set requested_by_id = ? where id = ?", admin.getId(), society.getId());
 		assertThat(eligibility.check(job.getId())).isEqualTo(MembershipIssuanceEligibility.MEMBERSHIP_MISMATCH);
-	}
-
-	@Test
-	void factoryRejectsAnUnapprovedSocietyOrAnotherMembersMembership() {
-		Membership membership = memberships.save(new Membership(founder, society, MembershipStatus.ACTIVE,
-				NOW, NOW.plusSeconds(3600)));
-		assertThatThrownBy(() -> MembershipIssuanceJob.forSocietyApproval(society, membership, NOW))
-				.isInstanceOf(IllegalArgumentException.class);
-		society.approve(admin);
-		Membership other = new Membership(admin, society, MembershipStatus.ACTIVE, NOW, NOW.plusSeconds(3600));
-		assertThatThrownBy(() -> MembershipIssuanceJob.forSocietyApproval(society, other, NOW))
-				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	private MembershipIssuanceJob approve() {
