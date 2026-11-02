@@ -17,6 +17,7 @@ import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.MembershipProofSnapshot;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
@@ -58,7 +59,8 @@ class MembershipProofServiceTest {
                 MembershipProofResult.Status.VERIFIED, null, CredWorksMembershipProofClientTest.MEMBER, societyId,
                 java.math.BigDecimal.valueOf(now.plusSeconds(60).getEpochSecond())));
         Membership current = new Membership(holder, society, MembershipStatus.ACTIVE, now.minusSeconds(30), now.plusSeconds(30));
-        when(members.findById(CredWorksMembershipProofClientTest.MEMBER)).thenReturn(Optional.of(current));
+        when(members.findProofSnapshot(CredWorksMembershipProofClientTest.MEMBER, owner, RoleName.EXECUTIVE))
+                .thenAnswer(ignored -> Optional.of(snapshot(current)));
         assertThat(service.result(owner, societyId, request).status()).isEqualTo(MembershipProofResult.Status.VERIFIED);
         holder.setStatus(UserStatus.SUSPENDED);
         assertThat(service.result(owner, societyId, request).status()).isEqualTo(MembershipProofResult.Status.REFUSED);
@@ -67,10 +69,12 @@ class MembershipProofServiceTest {
                 new Membership(holder, society, MembershipStatus.REVOKED, now.minusSeconds(30), now.plusSeconds(30)),
                 new Membership(holder, society, MembershipStatus.ACTIVE, now.minusSeconds(30), now),
                 new Membership(holder, society, MembershipStatus.ACTIVE, now.plusSeconds(1), now.plusSeconds(30))}) {
-            when(members.findById(CredWorksMembershipProofClientTest.MEMBER)).thenReturn(Optional.of(invalid));
+            when(members.findProofSnapshot(CredWorksMembershipProofClientTest.MEMBER, owner, RoleName.EXECUTIVE))
+                    .thenAnswer(ignored -> Optional.of(snapshot(invalid)));
             assertThat(service.result(owner, societyId, request).status()).isEqualTo(MembershipProofResult.Status.REFUSED);
         }
-        when(members.findById(CredWorksMembershipProofClientTest.MEMBER)).thenReturn(Optional.of(current));
+        when(members.findProofSnapshot(CredWorksMembershipProofClientTest.MEMBER, owner, RoleName.EXECUTIVE))
+                .thenAnswer(ignored -> Optional.of(snapshot(current)));
         var slowClock = mock(Clock.class);
         when(slowClock.instant()).thenReturn(now);
         var slowService = new MembershipProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider,
@@ -81,6 +85,11 @@ class MembershipProofServiceTest {
                     return true;
                 });
         assertThat(slowService.result(owner, societyId, request).reasonCode()).isEqualTo("EVIDENCE_STALE");
+    }
+
+    private MembershipProofSnapshot snapshot(Membership member) {
+        return new MembershipProofSnapshot(member.getSociety().getId(), member.getStatus(), member.getJoinedAt(),
+                member.getExpiresAt(), member.getUser().getStatus(), member.getSociety().getStatus(), UserStatus.ACTIVE, owner);
     }
 
     @Test

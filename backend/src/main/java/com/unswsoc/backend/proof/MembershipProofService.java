@@ -1,6 +1,5 @@
 package com.unswsoc.backend.proof;
 
-import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.SocietyStatus;
@@ -19,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -76,7 +76,7 @@ public class MembershipProofService {
         }
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public MembershipProofResult result(UUID owner, UUID society, String request) {
         authorize(owner, society);
         var claim = store.claim(owner, society, request, config.fingerprint(), clock.instant());
@@ -95,7 +95,7 @@ public class MembershipProofService {
                     : CredWorksMembershipProofClient.unavailable();
             if (decision.status() == MembershipProofResult.Status.VERIFIED) {
                 var evidence = decision;
-                decision = currentMembership(decision.membership(), decision.society(), society);
+                decision = currentMembership(decision.membership(), decision.society(), owner, society);
                 if (decision.status() == MembershipProofResult.Status.VERIFIED) {
                     deadline = config.simulated() ? BigDecimal.valueOf(claim.expiresAt().getEpochSecond()) : evidence.deadline();
                     if (decision.deadline() != null && deadline != null) {
@@ -124,7 +124,7 @@ public class MembershipProofService {
         return result;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public MembershipProofResult simulate(UUID owner, UUID society, String request, UUID membership, Outcome outcome) {
         authorize(owner, society);
         if (!config.simulated()) {
@@ -149,21 +149,22 @@ public class MembershipProofService {
         };
     }
 
-    private CredWorksMembershipProofClient.Decision currentMembership(UUID id, UUID claimedSociety, UUID society) {
+    private CredWorksMembershipProofClient.Decision currentMembership(UUID id, UUID claimedSociety, UUID owner, UUID society) {
         if (!society.equals(claimedSociety)) {
             return CredWorksMembershipProofClient.refused("SOCIETY_MISMATCH");
         }
-        Membership member = memberships.findById(id).orElse(null);
+        var member = memberships.findProofSnapshot(id, owner, RoleName.EXECUTIVE).orElse(null);
         Instant now = clock.instant();
-        if (member == null || !society.equals(member.getSociety().getId())) {
+        if (member == null || !society.equals(member.societyId())) {
             return CredWorksMembershipProofClient.refused("SOCIETY_MISMATCH");
         }
-        if (member.getSociety().getStatus() != SocietyStatus.APPROVED
-                || member.getUser().getStatus() != UserStatus.ACTIVE
-                || member.statusAt(now) != MembershipStatus.ACTIVE || member.getJoinedAt().isAfter(now)) {
+        if (member.societyStatus() != SocietyStatus.APPROVED || member.holderStatus() != UserStatus.ACTIVE
+                || member.requesterStatus() != UserStatus.ACTIVE || member.executiveAssignment() == null
+                || member.membershipStatus() != MembershipStatus.ACTIVE || member.joinedAt().isAfter(now)
+                || member.expiresAt() != null && !member.expiresAt().isAfter(now)) {
             return CredWorksMembershipProofClient.refused("MEMBERSHIP_NOT_CURRENT");
         }
-        Instant expires = member.getExpiresAt();
+        Instant expires = member.expiresAt();
         BigDecimal deadline = expires == null ? null : BigDecimal.valueOf(expires.getEpochSecond())
                 .add(BigDecimal.valueOf(expires.getNano(), 9));
         return new CredWorksMembershipProofClient.Decision(MembershipProofResult.Status.VERIFIED, null, id, society, deadline);
