@@ -6,6 +6,7 @@ package com.unswsoc.backend.vc;
  */
 public enum SimulatedOutcome {
 	VALID(null),
+	// Examples of each failed check: CredWorks uses these codes for more than expiry and revocation
 	EXPIRED("FRESHNESS_CHECK_FAILED"),
 	REVOKED("STATUS_CHECK_FAILED"),
 	TAMPERED("INVALID_SIGNATURE"),

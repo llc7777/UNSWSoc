@@ -10,8 +10,11 @@ import java.util.Set;
  * (including INVALID_SIGNATURE, BINDING_CHECK_FAILED, MISSING_DISCLOSURE, RESULT_CONSUMED and
  * codes added later) is INVALID, so an unknown refusal can never grant access.
  *
- * <p>FRESHNESS_CHECK_FAILED as expired and STATUS_CHECK_FAILED as revoked are inferred from the
- * public CredWorks docs (credential exp and status-list checks); confirm them with CredWorks.
+ * <p>Confirmed by CredWorks (31 Oct 2026): FRESHNESS_CHECK_FAILED is any time-validity failure
+ * (expired, not yet valid, or a proof that is too old or future-dated), and STATUS_CHECK_FAILED is any
+ * status-check failure (revoked, suspended, or an invalid status reference). They map to EXPIRED and
+ * REVOKED only as the closest status; neither code proves expiry or revocation, so the wording shown
+ * to students (RefusalReason and the frontend) names the check that failed, not a cause.
  */
 final class RefusalCodes {
 
