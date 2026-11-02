@@ -12,8 +12,8 @@ import { ApiError, apiFetch } from "@/lib/api";
 // The results on Storyboard 2, in its order. Values are SimulatedOutcome in the backend.
 const RESULTS = [
   { value: "VALID", label: "Valid credential" },
-  { value: "EXPIRED", label: "Expired credential" },
-  { value: "REVOKED", label: "Revoked credential" },
+  { value: "EXPIRED", label: "Fails validity/freshness check" },
+  { value: "REVOKED", label: "Fails status check" },
   { value: "UNTRUSTED_ISSUER", label: "Invalid · untrusted issuer" },
   { value: "SERVICE_OUTAGE", label: "EDU_VC unreachable or error" },
 ] as const;
