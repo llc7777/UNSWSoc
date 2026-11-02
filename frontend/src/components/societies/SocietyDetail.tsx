@@ -11,7 +11,11 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
 import { ApiError, apiFetch } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
-import type { ApplicationResponse, SocietyDetailResponse } from "@/lib/types";
+import type {
+  ApplicationResponse,
+  MyMembershipResponse,
+  SocietyDetailResponse,
+} from "@/lib/types";
 
 type Load =
   | { state: "loading" }
@@ -45,6 +49,7 @@ function formatDate(iso: string) {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "Australia/Sydney",
   });
 }
 
@@ -60,6 +65,32 @@ async function loadMyApplications() {
   return (await response.json()) as ApplicationResponse[];
 }
 
+async function loadMyMemberships() {
+  const response = await apiFetch("/me/memberships");
+  return (await response.json()) as MyMembershipResponse[];
+}
+
+type MembershipState =
+  | "active"
+  | "pending"
+  | "expired"
+  | "revoked"
+  | "rejected"
+  | "none";
+
+/** An active membership comes first, then a pending application, then a past membership or rejection. */
+function membershipState(
+  latest: ApplicationResponse | undefined,
+  membership: MyMembershipResponse | undefined,
+): MembershipState {
+  if (membership?.status === "ACTIVE") return "active";
+  if (latest?.status === "PENDING") return "pending";
+  if (membership?.status === "EXPIRED") return "expired";
+  if (membership?.status === "REVOKED") return "revoked";
+  if (latest?.status === "REJECTED") return "rejected";
+  return "none";
+}
+
 /**
  * One society's public page: description, category and executives, no member data,
  * and the Apply to join panel (Storyboard 3).
@@ -69,6 +100,9 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [applications, setApplications] = useState<
     ApplicationResponse[] | null
+  >(null);
+  const [memberships, setMemberships] = useState<
+    MyMembershipResponse[] | null
   >(null);
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string>();
@@ -93,6 +127,13 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
       .catch(() => {
         if (!cancelled) setApplications([]);
       });
+    loadMyMemberships()
+      .then((mine) => {
+        if (!cancelled) setMemberships(mine);
+      })
+      .catch(() => {
+        if (!cancelled) setMemberships([]);
+      });
     return () => {
       cancelled = true;
     };
@@ -113,6 +154,9 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
       setApplyError(applyErrorMessage(error));
       loadMyApplications()
         .then(setApplications)
+        .catch(() => undefined);
+      loadMyMemberships()
+        .then(setMemberships)
         .catch(() => undefined);
     } finally {
       setApplying(false);
@@ -140,6 +184,9 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
   const { society } = load;
   const latest =
     applications === null ? undefined : latestFor(applications, society.id);
+  const membership = memberships?.find(
+    (found) => found.societyId === society.id,
+  );
 
   return (
     <>
@@ -178,7 +225,8 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
         <div className="flex flex-col gap-4">
           <Membership
             latest={latest}
-            ready={applications !== null}
+            membership={membership}
+            ready={applications !== null && memberships !== null}
             applying={applying}
             onApply={apply}
           />
@@ -209,26 +257,37 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
   );
 }
 
-// H18CBANANA-10: Apply to join, or why you can't (Storyboard 3 frames 2 and 5)
+// H18CBANANA-10 and H18CBANANA-52: the student's real membership status, and Apply to join when allowed
 function Membership({
   latest,
+  membership,
   ready,
   applying,
   onApply,
 }: {
   latest: ApplicationResponse | undefined;
+  membership: MyMembershipResponse | undefined;
   ready: boolean;
   applying: boolean;
   onApply: () => void;
 }) {
-  const pending = latest?.status === "PENDING";
-  const member = latest?.status === "APPROVED";
-  const rejected = latest?.status === "REJECTED";
+  const state = membershipState(latest, membership);
+  const blocked = state === "active" || state === "pending";
 
   return (
     <TextTile title="Membership">
       <div className="flex flex-col items-start gap-3">
-        {pending && latest !== undefined && (
+        {state === "active" && membership !== undefined && (
+          <>
+            <p>
+              {membership.expiresAt === null
+                ? "You are a member of this society."
+                : `You are a member of this society until ${formatDate(membership.expiresAt)}.`}
+            </p>
+            <StatusBadge variant="active">Member</StatusBadge>
+          </>
+        )}
+        {state === "pending" && latest !== undefined && (
           <>
             <p>
               You applied on {formatDate(latest.appliedAt)}. You cannot apply
@@ -237,24 +296,41 @@ function Membership({
             <StatusBadge variant="pending">Application pending</StatusBadge>
           </>
         )}
-        {member && (
+        {state === "expired" && membership !== undefined && (
           <>
-            <p>You are a member of this society.</p>
-            <StatusBadge variant="active">Member</StatusBadge>
+            <p>
+              {membership.expiresAt === null
+                ? "Your membership has expired."
+                : `Your membership expired on ${formatDate(membership.expiresAt)}.`}{" "}
+              Apply again to renew it.
+            </p>
+            <StatusBadge variant="expired" />
           </>
         )}
-        {!pending && !member && (
+        {state === "revoked" && (
+          <>
+            <p>
+              Your membership was revoked by the society&apos;s executives. You
+              can apply again.
+            </p>
+            <StatusBadge variant="revoked" />
+          </>
+        )}
+        {state === "rejected" && (
+          <p>Your last application was not approved. You can apply again.</p>
+        )}
+        {state === "none" && (
           <p>
-            {rejected
-              ? "Your last application was not approved. You can apply again."
-              : "Open to all current UNSW students. Executives will review your application."}
+            Open to all current UNSW students. Executives will review your
+            application.
           </p>
         )}
-        <Button
-          onClick={onApply}
-          disabled={!ready || pending || member || applying}
-        >
-          {applying ? "Applying..." : "Apply to join"}
+        <Button onClick={onApply} disabled={!ready || blocked || applying}>
+          {applying
+            ? "Applying..."
+            : state === "expired"
+              ? "Apply to renew"
+              : "Apply to join"}
         </Button>
       </div>
     </TextTile>
