@@ -134,7 +134,7 @@ creates the complete application schema in an empty database. `V2__upgrade_hiber
 upgrades supported pre-Flyway schemas, including missing nullable additions and the
 issuance job table, and replaces legacy all-status application uniqueness with a
 PENDING-only unique index. Existing rows and identifiers are retained.
-`V3__add_society_profile_links.sql` adds ordered society links without changing existing
+`V3__sprint2_schema.sql` adds ordered society links without changing existing
 society descriptions, categories or role assignments.
 
 Create future schema changes as a new `V<number>__description.sql` under
@@ -270,25 +270,6 @@ A fresh environment contains the following records. Business dates and relations
 Each vote has two options. Attendance records reference two EVENT_CHECK_IN / VALID results; ballots reference three VOTING_ELIGIBILITY / VALID results. These five activity results have no application link and contain no raw credential data.
 
 Repeating the seeder fills missing fixtures using stable slugs and relationship keys. Existing user, membership, registration, event, and vote states remain authoritative. New activity records require an active user, approved society, and membership valid at the fixed fixture time. Cancelled registrations do not gain attendance records.
-
-## Edit a society page
-
-An executive can open **My society**, select their society when necessary, then
-choose **Edit society page**. Edit the description, category and up to five labelled
-HTTP(S) links, then select **Save changes**. Empty links remove existing links;
-**Uncategorised** clears the category. Open **View society page** to see the saved
-content on the existing society detail page, visible to signed-in portal users.
-
-`GET` and `PUT /executive/societies/{societyId}/profile` require an executive role
-assigned to that exact society. Being another society's executive or a portal
-administrator alone does not grant editing access. Only approved societies can be
-edited. Description, category and links are editable; name, slug and approval status
-are managed separately. The backend validates the complete request before saving.
-
-The description is limited to 2,000 characters; each link has a label of up to 80
-characters and an absolute HTTP(S) URL of up to 2,048 characters without embedded
-credentials. Links are displayed as text and anchors, never rendered as HTML.
-New societies start with no links. Existing executive provisioning is unchanged.
 
 ## Data model and API documentation
 
