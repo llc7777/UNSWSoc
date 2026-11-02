@@ -6,9 +6,11 @@ Open **Membership credentials** from the dashboard. The owner explicitly request
 
 ## Runtime setup still required
 
-The team has not provisioned its CredWorks issuer/verifier or registered an approved membership configuration. Real membership issuance therefore defaults to disabled. Do not mark #12 complete based on the simulator or mocked management responses.
+The team still needs to verify its CredWorks issuer/verifier setup and register an approved membership configuration. Real membership issuance therefore defaults to disabled. Do not mark #12 complete based on the simulator or mocked management responses.
 
-An operator must provision the partner runtime, its issuer database and HTTPS issuer domain, register a membership definition, obtain its signed issuer authorization and configure the runtime to use it. Use the upstream [partner setup](https://github.com/TDS-Digital-ID/credworks-integration/blob/build/poc/docs/partner/quickstart.md), [definitions](https://github.com/TDS-Digital-ID/credworks-integration/blob/build/poc/docs/partner/definitions.md) and [API](https://github.com/TDS-Digital-ID/credworks-integration/blob/build/poc/docs/partner/api.md). This adapter was checked against upstream commit `f65b98e6de2f79bfaf70fa5bc211cc78c254d00e`.
+The course operator now supplies team addresses and a private starter package, so buying a separate domain is no longer a prerequisite. Follow the current [team setup guide](https://credworks.xyz/developers): extract the complete starter, keep its tunnel credential private, start Docker, and run `./setup` from that folder. Windows setup uses a Docker-enabled WSL2 Linux terminal. Preserve the setup state and Docker volumes when retrying setup. The automated `TEAM_READY: Eligibility checked` result verifies synthetic student eligibility, not custom membership issuance or Android wallet receipt.
+
+An operator must confirm the partner issuer runtime, its database and assigned HTTPS address, register a membership definition, obtain its signed issuer authorization and configure the runtime to use it. Use the upstream [partner setup](https://credworks.xyz/developers/partner-quickstart), [definitions](https://credworks.xyz/developers/partner-definitions) and [API](https://credworks.xyz/developers/partner-api). This adapter was checked against upstream commit `f65b98e6de2f79bfaf70fa5bc211cc78c254d00e`; compatibility with the supplied starter still requires live verification.
 
 Proposed subject mapping, pending operator approval:
 
@@ -44,6 +46,8 @@ Each attempt records its operation ID, configuration, recipient, deadline and se
 
 States are `SENDING`, `OFFERED`, `ISSUED`, `EXPIRED`, `FAILED` and `UNCERTAIN`. `WAITING_FOR_HOLDER` means no attempt exists. Provider POSTs are never automatically retried. A missing or malformed response may follow a successful upstream write, so it becomes `UNCERTAIN`. A process crash leaves `SENDING`; an explicit status refresh after 60 seconds classifies that stranded attempt as uncertain. Neither state permits another offer. A committed offer reference can be polled repeatedly after an application restart.
 
+The operator's update allowing presentation-result retrieval to be retried with the same session credentials does not establish idempotency for membership issuance POSTs. Keep issuance recovery conservative until the issuer's contract explicitly supports retrying the same operation.
+
 For an uncertain attempt, an operator must inspect the exact application attempt and runtime ledger, preserve both databases, and correlate the existing issuance before deciding how to recover it. Do not reset an attempt or delete runtime state to retry. This change intentionally provides no button to override ambiguity.
 
 CredWorks returns 409 `ISSUER_ISSUANCE_NOT_ISSUED` for offered, redeemed or failed protocol state. A token redeemed just before offer expiry can remain live for another 300 seconds in the pinned runtime. Real offers therefore become retryable only after that window and a new positive not-issued response. An outage or unknown issuance never counts as confirmed expiry. Verify this bound again when upgrading the runtime. Simulation uses its own explicit terminal expiry.
@@ -52,7 +56,7 @@ Issuance is not ongoing access authorization. #20 must verify the credential and
 
 ## Real acceptance checklist
 
-1. Register and approve the definition and configuration above. Record the non-secret configuration ID and protected config file path in Jira.
+1. Complete the private team starter setup, then register and approve the definition and configuration above. Record the non-secret configuration ID and protected config file path in Jira.
 2. Sign in with the supported Android wallet and approve that user's membership. Confirm one durable job exists.
 3. Request the offer and receive the credential on the Galaxy Tab S8 if compatible, otherwise on a supported Android device. Verify the correct membership, society, holder and validity interval in the wallet.
 4. Check the exact runtime issuance status, including receipt visibility in the wallet. Repeat polling and the offer request without creating duplicates.
