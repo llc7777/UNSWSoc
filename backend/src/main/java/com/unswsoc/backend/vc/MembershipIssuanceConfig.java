@@ -11,8 +11,8 @@ class MembershipIssuanceConfig {
 
 	@Bean
 	@ConditionalOnProperty(name = "unswsoc.vc.mode", havingValue = "simulated", matchIfMissing = true)
-	SimulatedMembershipCredentialIssuer simulatedMembershipCredentialIssuer() {
-		return new SimulatedMembershipCredentialIssuer(Clock.systemUTC());
+	SimulatedMembershipCredentialIssuer simulatedMembershipCredentialIssuer(Clock clock) {
+		return new SimulatedMembershipCredentialIssuer(clock);
 	}
 
 	@Bean

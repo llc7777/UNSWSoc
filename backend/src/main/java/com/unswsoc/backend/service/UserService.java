@@ -12,6 +12,7 @@ import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
@@ -42,13 +43,15 @@ public class UserService {
 	private final RoleRepository roles;
 	private final RoleAssignmentRepository roleAssignments;
 	private final CredentialVerificationResultRepository verifications;
+	private final Clock clock;
 
 	public UserService(UserRepository users, RoleRepository roles, RoleAssignmentRepository roleAssignments,
-			CredentialVerificationResultRepository verifications) {
+			CredentialVerificationResultRepository verifications, Clock clock) {
 		this.users = users;
 		this.roles = roles;
 		this.roleAssignments = roleAssignments;
 		this.verifications = verifications;
+		this.clock = clock;
 	}
 
 	/** The user ID only, for callers that do not care whether the account is new. */
@@ -84,7 +87,7 @@ public class UserService {
 	 */
 	@Transactional
 	public Instant recordSignInVerification(UUID userId) {
-		Instant verifiedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+		Instant verifiedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
 		verifications.save(new CredentialVerificationResult(users.getReferenceById(userId), null,
 				VerificationPurpose.STUDENT_ELIGIBILITY, VerificationStatus.VALID, verifiedAt));
 		return verifiedAt;
