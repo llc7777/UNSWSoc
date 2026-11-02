@@ -11,6 +11,7 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
 import { ApiError, apiFetch } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
+import { useMyMemberships } from "@/lib/useMyMemberships";
 import type {
   ApplicationResponse,
   MyMembershipResponse,
@@ -21,6 +22,11 @@ type Load =
   | { state: "loading" }
   | { state: "error"; message: string }
   | { state: "ready"; society: SocietyDetailResponse };
+
+type Applications =
+  | { state: "loading" }
+  | { state: "error" }
+  | { state: "ready"; applications: ApplicationResponse[] };
 
 const back = { href: "/societies", label: "All societies" };
 
@@ -65,11 +71,6 @@ async function loadMyApplications() {
   return (await response.json()) as ApplicationResponse[];
 }
 
-async function loadMyMemberships() {
-  const response = await apiFetch("/me/memberships");
-  return (await response.json()) as MyMembershipResponse[];
-}
-
 type MembershipState =
   | "active"
   | "pending"
@@ -98,12 +99,12 @@ function membershipState(
  */
 export function SocietyDetail({ societyId }: { societyId: string }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [applications, setApplications] = useState<
-    ApplicationResponse[] | null
-  >(null);
-  const [memberships, setMemberships] = useState<
-    MyMembershipResponse[] | null
-  >(null);
+  const [applications, setApplications] = useState<Applications>({
+    state: "loading",
+  });
+  const [applicationsAttempt, setApplicationsAttempt] = useState(0);
+  const { load: membershipLoad, reload: reloadMemberships } =
+    useMyMemberships();
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string>();
   const [submitted, setSubmitted] = useState(false);
@@ -119,25 +120,30 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
         if (!cancelled)
           setLoad({ state: "error", message: loadErrorMessage(error) });
       });
-    // If this fails the Apply button stays available; the backend still refuses duplicates
-    loadMyApplications()
-      .then((mine) => {
-        if (!cancelled) setApplications(mine);
-      })
-      .catch(() => {
-        if (!cancelled) setApplications([]);
-      });
-    loadMyMemberships()
-      .then((mine) => {
-        if (!cancelled) setMemberships(mine);
-      })
-      .catch(() => {
-        if (!cancelled) setMemberships([]);
-      });
     return () => {
       cancelled = true;
     };
   }, [societyId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadMyApplications()
+      .then((mine) => {
+        if (!cancelled) setApplications({ state: "ready", applications: mine });
+      })
+      .catch(() => {
+        // Unknown, not empty: a pending application must not look like none
+        if (!cancelled) setApplications({ state: "error" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [applicationsAttempt]);
+
+  function recheckStatus() {
+    setApplicationsAttempt((count) => count + 1);
+    reloadMemberships();
+  }
 
   async function apply() {
     setApplying(true);
@@ -148,16 +154,17 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
         { method: "POST" },
       );
       const created = (await response.json()) as ApplicationResponse;
-      setApplications((current) => [...(current ?? []), created]);
+      setApplications((current) => ({
+        state: "ready",
+        applications: [
+          ...(current.state === "ready" ? current.applications : []),
+          created,
+        ],
+      }));
       setSubmitted(true);
     } catch (error) {
       setApplyError(applyErrorMessage(error));
-      loadMyApplications()
-        .then(setApplications)
-        .catch(() => undefined);
-      loadMyMemberships()
-        .then(setMemberships)
-        .catch(() => undefined);
+      recheckStatus();
     } finally {
       setApplying(false);
     }
@@ -183,10 +190,17 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
 
   const { society } = load;
   const latest =
-    applications === null ? undefined : latestFor(applications, society.id);
-  const membership = memberships?.find(
-    (found) => found.societyId === society.id,
-  );
+    applications.state === "ready"
+      ? latestFor(applications.applications, society.id)
+      : undefined;
+  const membership =
+    membershipLoad.state === "ready"
+      ? membershipLoad.memberships.find(
+          (found) => found.societyId === society.id,
+        )
+      : undefined;
+  const statusFailed =
+    applications.state === "error" || membershipLoad.state === "error";
 
   return (
     <>
@@ -226,7 +240,11 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
           <Membership
             latest={latest}
             membership={membership}
-            ready={applications !== null && memberships !== null}
+            ready={
+              applications.state === "ready" && membershipLoad.state === "ready"
+            }
+            failed={statusFailed}
+            onRetry={recheckStatus}
             applying={applying}
             onApply={apply}
           />
@@ -262,15 +280,36 @@ function Membership({
   latest,
   membership,
   ready,
+  failed,
+  onRetry,
   applying,
   onApply,
 }: {
   latest: ApplicationResponse | undefined;
   membership: MyMembershipResponse | undefined;
   ready: boolean;
+  failed: boolean;
+  onRetry: () => void;
   applying: boolean;
   onApply: () => void;
 }) {
+  // H18CBANANA-67: unknown status is not "not a member", so applying waits until it is known
+  if (failed) {
+    return (
+      <TextTile title="Membership">
+        <div className="flex flex-col items-start gap-3">
+          <p>
+            We couldn&apos;t check your membership for this society, so
+            applying is paused.
+          </p>
+          <Button variant="outline" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
+      </TextTile>
+    );
+  }
+
   const state = membershipState(latest, membership);
   const blocked = state === "active" || state === "pending";
 
