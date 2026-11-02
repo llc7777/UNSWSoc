@@ -11,6 +11,7 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
 import { ApiError, apiFetch } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
+import { isSocietyLinkUrl } from "@/lib/society-links";
 import type {
   ApplicationResponse,
   MyMembershipResponse,
@@ -182,6 +183,7 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
   }
 
   const { society } = load;
+  const links = society.links.filter((link) => isSocietyLinkUrl(link.url));
   const latest =
     applications === null ? undefined : latestFor(applications, society.id);
   const membership = memberships?.find(
@@ -205,6 +207,25 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
           <TextTile title="About" subtitle={categoryLabel(society.category)}>
             <p className="whitespace-pre-line">{society.description}</p>
           </TextTile>
+
+          {links.length > 0 && (
+            <TextTile title="Links">
+              <ul className="flex flex-col gap-2">
+                {links.map((link, index) => (
+                  <li key={`${link.url}-${index}`}>
+                    <a
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="break-words underline focus-ring"
+                    >
+                      {link.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </TextTile>
+          )}
 
           {society.executives.length === 0 ? (
             <p className="text-secondary-text">No executives listed yet.</p>

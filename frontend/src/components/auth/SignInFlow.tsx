@@ -24,9 +24,11 @@ export const TICK_MS = 1000;
 
 // RefusalReason codes from the backend (the contract with this map)
 const REFUSALS: Record<string, string> = {
+  // H18CBANANA-54: these codes cover more than expiry and revocation, so say which check failed
   CREDENTIAL_EXPIRED:
-    "Your student credential has expired. Renew it in your wallet and try again.",
-  CREDENTIAL_REVOKED: "Your student credential has been revoked.",
+    "Your credential isn't within its valid dates, or the proof from your wallet was too old or dated in the future. Check your wallet and your device's date and time, then try again.",
+  CREDENTIAL_REVOKED:
+    "Your credential's status couldn't be confirmed. It may be suspended or no longer valid, or its status record couldn't be checked. Contact UNSW if this keeps happening.",
   CREDENTIAL_INVALID: "Your credential could not be verified.",
   ISSUER_UNTRUSTED: "Your credential could not be verified.",
   ACCOUNT_SUSPENDED:

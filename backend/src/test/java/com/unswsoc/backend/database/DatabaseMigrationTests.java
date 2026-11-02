@@ -45,7 +45,7 @@ class DatabaseMigrationTests {
 			int migrationCount = flyway.info().pending().length;
 			LegacySchemaAdoption.migrate(flyway, false);
 			assertEquals(migrationCount, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
-			assertEquals(15, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
+			assertEquals(16, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
 			assertCurrentPendingIndex(connection);
@@ -53,6 +53,45 @@ class DatabaseMigrationTests {
 			assertEquals("validate", environment.getProperty("spring.jpa.hibernate.ddl-auto"));
 			LegacySchemaAdoption.migrate(flyway, false);
 			assertEquals(migrationCount, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+		});
+	}
+
+	@Test
+	void versionTwoUpgradeAddsOrderedLinksWithoutChangingExistingSocietyData() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
+					.locations("classpath:db/migration").target("2").load().migrate();
+			UUID society = UUID.randomUUID();
+			execute(connection, "INSERT INTO societies(id,slug,name,description,category,status,created_at,updated_at) "
+					+ "VALUES ('" + society + "','existing-profile','Existing society','Keep this description',"
+					+ "'CULTURAL','APPROVED',now(),now())");
+			String before;
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT md5(row_to_json(s)::text) FROM societies s WHERE id = '" + society + "'")) {
+				result.next();
+				before = result.getString(1);
+			}
+			int migrationCount = flyway(schema).info().all().length;
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+			assertEquals(migrationCount, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(0, count(connection, "SELECT count(*) FROM society_links"));
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT md5(row_to_json(s)::text) FROM societies s WHERE id = '" + society + "'")) {
+				result.next();
+				assertEquals(before, result.getString(1));
+			}
+			execute(connection, "INSERT INTO society_links(society_id,position,label,url) VALUES ('"
+					+ society + "',0,'Website','https://example.test')");
+			assertEquals("23505", assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO society_links(society_id,position,label,url) VALUES ('" + society
+							+ "',0,'Duplicate','https://duplicate.example.test')")).getSQLState());
+			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO society_links(society_id,position,label,url) VALUES ('" + UUID.randomUUID()
+							+ "',0,'Missing society','https://example.test')")).getSQLState());
+			assertEquals("23514", assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO society_links(society_id,position,label,url) VALUES ('" + society
+							+ "',5,'Sixth link','https://example.test')")).getSQLState());
+			validateWithHibernate(schema);
 		});
 	}
 
@@ -104,7 +143,7 @@ class DatabaseMigrationTests {
 	@Test
 	void founderUpgradePreservesApplicationJobsAndEnforcesOneApprovalSource() throws Exception {
 		withIsolatedSchema((schema, connection) -> {
-			Flyway.configure().configuration(flyway(schema).getConfiguration()).target("2").load().migrate();
+			Flyway.configure().configuration(flyway(schema).getConfiguration()).target("3").load().migrate();
 			UUID holder = UUID.randomUUID();
 			UUID admin = UUID.randomUUID();
 			UUID society = UUID.randomUUID();
