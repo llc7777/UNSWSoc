@@ -675,6 +675,9 @@ commits. This story is not complete until real issuance is wired and verified.
 
 ## Project structure
 
+The executive membership proof flow, API, separate verifier configuration and
+remaining real-wallet acceptance are documented in [Membership proof](docs/membership-proof.md).
+
 - `backend/`: Spring Boot controllers, services, entities, repositories, VC adapters,
   Flyway migrations and JUnit tests.
 - `frontend/`: Next.js portal, shared TypeScript components and Vitest tests.
