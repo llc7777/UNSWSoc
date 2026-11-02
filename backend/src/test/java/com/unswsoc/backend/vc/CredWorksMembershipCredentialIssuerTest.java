@@ -69,22 +69,17 @@ class CredWorksMembershipCredentialIssuerTest {
 	}
 
 	@Test
-	void pendingIsNotIssuedAndExactCommittedStatusIsRepeatable() {
+	void statusReadsDistinguishPendingIssuedAndUnexpectedResponses() {
 		String endpoint = "http://runtime.test/management/issuer/issuances/" + ID + "/status";
 		server.expect(requestTo(endpoint)).andRespond(withStatus(HttpStatus.CONFLICT)
 				.contentType(MediaType.APPLICATION_JSON).body("{\"error\":{\"code\":\"ISSUER_ISSUANCE_NOT_ISSUED\"}}"));
 		server.expect(requestTo(endpoint)).andRespond(withSuccess("{\"issuance_id\":\"" + ID
 				+ "\",\"credential_id\":\"https://issuer.test/credentials/" + ID + "\",\"state\":\"active\"}", MediaType.APPLICATION_JSON));
-		assertThat(issuer.fetchIssuanceStatus(ID).status()).isEqualTo(MembershipIssuanceStatus.PENDING);
-		assertThat(issuer.fetchIssuanceStatus(ID).status()).isEqualTo(MembershipIssuanceStatus.ISSUED);
-		server.verify();
-	}
-
-	@Test
-	void unexpectedConflictDoesNotBecomePendingAndReferenceCannotAlterPath() {
-		server.expect(requestTo("http://runtime.test/management/issuer/issuances/" + ID + "/status"))
+		server.expect(requestTo(endpoint))
 				.andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON)
 						.body("{\"error\":{\"code\":\"ISSUER_STATE_UNAVAILABLE\"}}"));
+		assertThat(issuer.fetchIssuanceStatus(ID).status()).isEqualTo(MembershipIssuanceStatus.PENDING);
+		assertThat(issuer.fetchIssuanceStatus(ID).status()).isEqualTo(MembershipIssuanceStatus.ISSUED);
 		assertThatThrownBy(() -> issuer.fetchIssuanceStatus(ID)).isInstanceOf(VcPlatformException.class);
 		assertThatThrownBy(() -> issuer.fetchIssuanceStatus("../another")).isInstanceOf(VcPlatformException.class);
 		server.verify();

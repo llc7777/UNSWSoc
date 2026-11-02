@@ -21,21 +21,12 @@ test("test mode only reports issuance after explicit simulated receipt", async (
   expect(fetchMock.mock.calls[2][0]).toBe("/api/me/membership-credentials/job-1/simulate-receipt");
 });
 
-test("unknown outcome gives no automatic retry or wallet link", async () => {
-  vi.stubGlobal("fetch", fetchMock);
-  fetchMock.mockResolvedValueOnce(response([{ ...waiting, state: "UNCERTAIN", canStart: false, simulated: false }]));
-  render(<MembershipCredentials />);
-  expect(await screen.findByText(/Contact the team before requesting another offer/)).toBeDefined();
-  expect(screen.queryByRole("button", { name: "Get wallet credential" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "Open in wallet" })).toBeNull();
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-});
-
-test("real offers open the wallet and a failed refresh preserves the last confirmed state", async () => {
+test("real offer refresh preserves confirmed state during an outage and stops after an uncertain outcome", async () => {
   vi.stubGlobal("fetch", fetchMock);
   fetchMock.mockResolvedValueOnce(response([{ ...waiting, state: "OFFERED", canStart: false, simulated: false }]))
     .mockResolvedValueOnce(response({ ...waiting, state: "OFFERED", canStart: false, simulated: false, walletUri: "openid-credential-offer://?credential_offer_uri=https%3A%2F%2Fissuer.test" }))
-    .mockResolvedValueOnce(response({}, 503));
+    .mockResolvedValueOnce(response({}, 503))
+    .mockResolvedValueOnce(response({ ...waiting, state: "UNCERTAIN", canStart: false, simulated: false }));
   render(<MembershipCredentials />);
   fireEvent.click(await screen.findByRole("button", { name: "Check status" }));
   expect(await screen.findByRole("link", { name: "Open in wallet" })).toBeDefined();
@@ -43,4 +34,10 @@ test("real offers open the wallet and a failed refresh preserves the last confir
   fireEvent.click(screen.getByRole("button", { name: "Check status" }));
   expect(await screen.findByRole("alert")).toBeDefined();
   expect(screen.queryByText(/The issuer has issued/)).toBeNull();
+  expect(screen.getByRole("link", { name: "Open in wallet" })).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+  expect(await screen.findByText(/Contact the team before requesting another offer/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Get wallet credential" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Open in wallet" })).toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(4);
 });
