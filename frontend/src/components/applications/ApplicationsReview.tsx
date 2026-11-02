@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { Dialog, DialogClose } from "@/components/shared/Dialog";
+import { TextAreaField } from "@/components/shared/InputField";
 import { PageHeading } from "@/components/shared/PageHeading";
 import { PageTab } from "@/components/shared/PageTab";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -124,6 +125,54 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
       );
     } finally {
       setRefreshingMembers(false);
+    }
+  }
+
+  // Revokes a membership with the executive's reason, then replaces that row with the saved one
+  async function revoke(member: MemberResponse, reason: string) {
+    setDeciding(member.membershipId);
+    setProblem(undefined);
+    try {
+      const response = await apiFetch(
+        `${base}/members/${member.membershipId}/revoke`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason }),
+        },
+      );
+      const revoked = (await response.json()) as MemberResponse;
+      setLoad((current) =>
+        current.state === "ready"
+          ? {
+              ...current,
+              members: current.members.map((m) =>
+                m.membershipId === revoked.membershipId ? revoked : m,
+              ),
+            }
+          : current,
+      );
+      setNotice({
+        variant: "error",
+        message: `${member.displayName}'s membership revoked · status Revoked`,
+      });
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        (error.status === 404 || error.status === 409)
+      ) {
+        // Someone else revoked it first, or it is gone: show what is true now
+        await refreshMembers();
+        setProblem(
+          `${member.displayName}'s membership was already changed. The member list is up to date.`,
+        );
+      } else {
+        setProblem(
+          `${member.displayName}'s membership could not be revoked. Try again.`,
+        );
+      }
+    } finally {
+      setDeciding(undefined);
     }
   }
 
@@ -358,6 +407,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
               { header: "Member", className: "w-1/3" },
               { header: "Joined", className: "w-1/5" },
               { header: "Membership" },
+              { header: "", className: "w-1/6" },
             ]}
             rows={load.members.map((member) => ({
               id: member.membershipId,
@@ -367,6 +417,14 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
                   {formatDate(member.joinedAt)}
                 </span>,
                 <MembershipBadge key="membership" member={member} />,
+                member.status === "REVOKED" ? null : (
+                  <RevokeDialog
+                    key="revoke"
+                    member={member}
+                    disabled={deciding === member.membershipId}
+                    onRevoke={revoke}
+                  />
+                ),
               ],
             }))}
           />
@@ -378,7 +436,20 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
 
 function MembershipBadge({ member }: { member: MemberResponse }) {
   if (member.status === "EXPIRED") return <StatusBadge variant="expired" />;
-  if (member.status === "REVOKED") return <StatusBadge variant="revoked" />;
+  if (member.status === "REVOKED") {
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <StatusBadge variant="revoked" />
+        {member.revokedAt !== null && (
+          <span className="text-footnote text-secondary-text">
+            Revoked {formatDate(member.revokedAt)}
+            {member.revocationReason !== null &&
+              ` · ${member.revocationReason}`}
+          </span>
+        )}
+      </div>
+    );
+  }
   return (
     <StatusBadge variant="active">
       {member.expiresAt === null
@@ -439,5 +510,68 @@ function DecisionDialog({
         </>
       }
     />
+  );
+}
+
+function RevokeDialog({
+  member,
+  disabled,
+  onRevoke,
+}: {
+  member: MemberResponse;
+  disabled: boolean;
+  onRevoke: (member: MemberResponse, reason: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string>();
+
+  function confirm() {
+    if (reason.trim() === "") {
+      setError("Give a reason for revoking this membership.");
+      return;
+    }
+    onRevoke(member, reason.trim());
+    setOpen(false);
+    setReason("");
+    setError(undefined);
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <Button
+          variant="destructive"
+          disabled={disabled}
+          aria-label={`Revoke ${member.displayName}`}
+        >
+          Revoke
+        </Button>
+      }
+      title={`Revoke ${member.displayName}'s membership?`}
+      description="They lose access straight away and their credential stops working. They'll see the revocation on their dashboard, but not your reason."
+      actions={
+        <>
+          <DialogClose asChild>
+            <Button variant="outline">Cancel</Button>
+          </DialogClose>
+          <Button variant="destructive" onClick={confirm}>
+            Revoke
+          </Button>
+        </>
+      }
+    >
+      <TextAreaField
+        label="Reason"
+        helper="Only your society's executives can see this."
+        maxLength={500}
+        rows={3}
+        value={reason}
+        error={error}
+        onChange={(event) => setReason(event.target.value)}
+      />
+    </Dialog>
   );
 }

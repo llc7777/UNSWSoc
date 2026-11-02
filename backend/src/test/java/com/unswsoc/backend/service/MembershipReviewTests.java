@@ -25,6 +25,8 @@ import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
 import com.unswsoc.backend.exception.ApplicationNotFoundException;
+import com.unswsoc.backend.exception.MembershipAlreadyRevokedException;
+import com.unswsoc.backend.exception.MembershipNotFoundException;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.MembershipIssuanceJobRepository;
@@ -139,6 +141,102 @@ class MembershipReviewTests {
 		memberships.save(new Membership(applicant, society, MembershipStatus.ACTIVE, NOW, NOW.plus(Duration.ofDays(30))));
 
 		assertThat(reviews.executiveSocieties(applicant.getId())).isEmpty();
+	}
+
+	@Test
+	void executiveRevokesAMembershipAndTheRowRecordsWhoWhenAndWhy() {
+		Membership membership = member(applicant);
+
+		Membership revoked = reviews.revoke(exec.getId(), society.getId(), membership.getId(), "  Left the club  ");
+
+		assertThat(revoked.getStatus()).isEqualTo(MembershipStatus.REVOKED);
+		assertThat(revoked.getRevokedAt()).isEqualTo(NOW);
+		assertThat(revoked.getRevokedBy().getId()).isEqualTo(exec.getId());
+		assertThat(revoked.getRevocationReason()).isEqualTo("Left the club");
+		entityManager.flush();
+		entityManager.clear();
+		Membership stored = memberships.findById(membership.getId()).orElseThrow();
+		assertThat(stored.getStatus()).isEqualTo(MembershipStatus.REVOKED);
+		assertThat(stored.statusAt(NOW.plus(Duration.ofDays(1)))).isEqualTo(MembershipStatus.REVOKED);
+		assertThat(stored.getRevocationReason()).isEqualTo("Left the club");
+	}
+
+	@Test
+	void aRevocationWithoutAUsableReasonChangesNothing() {
+		Membership membership = member(applicant);
+
+		for (String reason : new String[] {null, "", "   ", "x".repeat(Membership.MAX_REASON_LENGTH + 1)}) {
+			assertThatThrownBy(() -> reviews.revoke(exec.getId(), society.getId(), membership.getId(), reason))
+					.isInstanceOf(IllegalArgumentException.class);
+		}
+
+		assertThat(membership.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
+		assertThat(membership.getRevokedAt()).isNull();
+		assertThat(reviews.revoke(exec.getId(), society.getId(), membership.getId(), "x".repeat(Membership.MAX_REASON_LENGTH))
+				.getRevocationReason()).hasSize(Membership.MAX_REASON_LENGTH);
+	}
+
+	@Test
+	void onlyTheSocietysOwnExecutivesCanRevoke() {
+		Membership membership = member(applicant);
+
+		assertThatThrownBy(() -> reviews.revoke(otherExec.getId(), society.getId(), membership.getId(), "Not mine"))
+				.isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> reviews.revoke(applicant.getId(), society.getId(), membership.getId(), "Self"))
+				.isInstanceOf(AccessDeniedException.class);
+
+		assertThat(membership.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
+		assertThat(membership.getRevokedAt()).isNull();
+	}
+
+	@Test
+	void aMembershipOfAnotherSocietyIsNotFoundEvenForAnExecutive() {
+		Membership elsewhere = memberships.save(new Membership(
+				applicant, otherSociety, MembershipStatus.ACTIVE, NOW.minus(Duration.ofDays(10)), END_OF_YEAR));
+
+		assertThatThrownBy(() -> reviews.revoke(exec.getId(), society.getId(), elsewhere.getId(), "Wrong society"))
+				.isInstanceOf(MembershipNotFoundException.class);
+		assertThatThrownBy(() -> reviews.revoke(exec.getId(), society.getId(), UUID.randomUUID(), "No such member"))
+				.isInstanceOf(MembershipNotFoundException.class);
+
+		assertThat(elsewhere.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
+	}
+
+	@Test
+	void aMembershipWhoseTermHasRunOutCanStillBeRevoked() {
+		Membership lapsed = memberships.save(new Membership(
+				applicant, society, MembershipStatus.ACTIVE, NOW.minus(Duration.ofDays(400)), NOW.minus(Duration.ofDays(35))));
+		assertThat(lapsed.statusAt(NOW)).isEqualTo(MembershipStatus.EXPIRED);
+
+		reviews.revoke(exec.getId(), society.getId(), lapsed.getId(), "Removed for conduct");
+
+		assertThat(lapsed.statusAt(NOW)).isEqualTo(MembershipStatus.REVOKED);
+	}
+
+	@Test
+	void revokingTwiceIsRefusedAndKeepsTheFirstRecord() {
+		Membership membership = member(applicant);
+		reviews.revoke(exec.getId(), society.getId(), membership.getId(), "First reason");
+
+		assertThatThrownBy(() -> reviews.revoke(exec.getId(), society.getId(), membership.getId(), "Second reason"))
+				.isInstanceOf(MembershipAlreadyRevokedException.class);
+
+		assertThat(membership.getRevocationReason()).isEqualTo("First reason");
+	}
+
+	@Test
+	void approvingAgainAfterARevocationStartsAFreshTermAndClearsTheRecord() {
+		Membership membership = member(applicant);
+		reviews.revoke(exec.getId(), society.getId(), membership.getId(), "Removed");
+		MembershipApplication again = apply(applicant, society, NOW.minus(Duration.ofHours(1)));
+
+		Membership renewed = reviews.approve(exec.getId(), society.getId(), again.getId());
+
+		assertThat(renewed.getId()).isEqualTo(membership.getId());
+		assertThat(renewed.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
+		assertThat(renewed.getRevokedAt()).isNull();
+		assertThat(renewed.getRevokedBy()).isNull();
+		assertThat(renewed.getRevocationReason()).isNull();
 	}
 
 	@Test
@@ -360,6 +458,10 @@ class MembershipReviewTests {
 				.isInstanceOf(ApplicationAlreadyDecidedException.class);
 		assertThat(application.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
 		assertThat(memberships.findByUserIdAndSocietyId(applicant.getId(), society.getId())).isEmpty();
+	}
+
+	private Membership member(User who) {
+		return memberships.save(new Membership(who, society, MembershipStatus.ACTIVE, NOW.minus(Duration.ofDays(10)), END_OF_YEAR));
 	}
 
 	private User user(String displayName) {

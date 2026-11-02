@@ -13,6 +13,8 @@ import java.util.concurrent.TimeUnit;
 
 import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.MembershipApplication;
+import com.unswsoc.backend.entity.MembershipStatus;
+import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.Role;
 import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
@@ -21,6 +23,7 @@ import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
+import com.unswsoc.backend.exception.MembershipAlreadyRevokedException;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.MembershipIssuanceJobRepository;
@@ -136,6 +139,29 @@ class MembershipReviewConcurrencyTests {
 		assertThat(saved.getStatus()).isEqualTo(ApplicationStatus.APPROVED);
 		assertThat(memberships.findByUserIdAndSocietyId(applicant.getId(), society.getId())).isPresent();
 		assertThat(issuanceJobs.findByApplicationId(application.getId())).isPresent();
+	}
+
+	@Test
+	void secondExecutiveRevokingTheSameMemberWaitsAndThenSeesItRevoked() throws Exception {
+		Membership membership = memberships.save(new Membership(applicant, society, MembershipStatus.ACTIVE,
+				Instant.now().minus(Duration.ofDays(1)), Instant.now().plus(Duration.ofDays(30))));
+		CountDownLatch revokedButNotCommitted = new CountDownLatch(1);
+		TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+		CompletableFuture<Void> first = CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
+			reviews.revoke(firstExec.getId(), society.getId(), membership.getId(), "First reason");
+			revokedButNotCommitted.countDown();
+			pause(Duration.ofMillis(500));
+		}));
+		assertThat(revokedButNotCommitted.await(10, TimeUnit.SECONDS)).isTrue();
+
+		assertThatThrownBy(() -> reviews.revoke(secondExec.getId(), society.getId(), membership.getId(), "Second reason"))
+				.isInstanceOf(MembershipAlreadyRevokedException.class);
+		first.get(10, TimeUnit.SECONDS);
+
+		Membership saved = memberships.findById(membership.getId()).orElseThrow();
+		assertThat(saved.getStatus()).isEqualTo(MembershipStatus.REVOKED);
+		assertThat(saved.getRevocationReason()).isEqualTo("First reason");
+		assertThat(saved.getRevokedBy().getId()).isEqualTo(firstExec.getId());
 	}
 
 	@Test

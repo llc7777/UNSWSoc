@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
+import com.unswsoc.backend.config.RequestIdFilter;
 import com.unswsoc.backend.dto.ExecutiveSocietyResponse;
 import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.Membership;
@@ -19,11 +20,15 @@ import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
 import com.unswsoc.backend.exception.ApplicationNotFoundException;
+import com.unswsoc.backend.exception.MembershipAlreadyRevokedException;
+import com.unswsoc.backend.exception.MembershipNotFoundException;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.MembershipIssuanceJobRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** Lets a society's executives see and decide its pending membership applications (H18CBANANA-11). */
 @Service
 public class MembershipReviewService {
+
+	private static final Logger log = LoggerFactory.getLogger(MembershipReviewService.class);
 
 	/** Memberships run to the end of the calendar year they start in, like a society's annual term. */
 	static final ZoneId SYDNEY = ZoneId.of("Australia/Sydney");
@@ -96,6 +103,25 @@ public class MembershipReviewService {
 						application.getApplicant(), application.getSociety(), MembershipStatus.ACTIVE, now, expiresAt)));
 		// Commit the intent with approval. No remote issuer call can roll back the membership.
 		issuanceJobs.save(new MembershipIssuanceJob(application, membership, now));
+		return membership;
+	}
+
+	/**
+	 * Revokes a member's membership, with a reason for the executives. The credential is not usable afterwards:
+	 * every later eligibility check sees a membership that is not active (see MembershipIssuanceEligibilityService).
+	 * The row records who and when, and the reason is kept out of the log line because it is free text.
+	 */
+	@Transactional
+	public Membership revoke(UUID executiveId, UUID societyId, UUID membershipId, String reason) {
+		requireExecutive(executiveId, societyId);
+		Membership membership = memberships.findForUpdate(membershipId, societyId)
+				.orElseThrow(() -> new MembershipNotFoundException(membershipId));
+		if (membership.getStatus() == MembershipStatus.REVOKED) {
+			throw new MembershipAlreadyRevokedException(membershipId);
+		}
+		membership.revoke(users.getReferenceById(executiveId), reason, clock.instant());
+		log.info("event=membership_revoked membershipId={} societyId={} revokedBy={} requestId={}",
+				membershipId, societyId, executiveId, RequestIdFilter.current());
 		return membership;
 	}
 

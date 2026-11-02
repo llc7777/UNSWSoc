@@ -43,7 +43,7 @@ class DatabaseMigrationTests {
 		withIsolatedSchema((schema, connection) -> {
 			Flyway flyway = flyway(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 			assertEquals(15, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
@@ -51,7 +51,7 @@ class DatabaseMigrationTests {
 			validateWithHibernate(schema);
 			assertEquals("validate", environment.getProperty("spring.jpa.hibernate.ddl-auto"));
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 		});
 	}
 
@@ -71,7 +71,7 @@ class DatabaseMigrationTests {
 				before = result.getString(1);
 			}
 			LegacySchemaAdoption.migrate(flyway(schema), false);
-			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM society_links"));
 			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
 					"SELECT md5(row_to_json(s)::text) FROM societies s WHERE id = '" + society + "'")) {
@@ -89,6 +89,44 @@ class DatabaseMigrationTests {
 			assertEquals("23514", assertThrows(SQLException.class, () -> execute(connection,
 					"INSERT INTO society_links(society_id,position,label,url) VALUES ('" + society
 							+ "',5,'Sixth link','https://example.test')")).getSQLState());
+			validateWithHibernate(schema);
+		});
+	}
+
+	@Test
+	void revocationRecordMigrationKeepsExistingRevokedRowsAndRefusesAnInconsistentRecord() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
+					.locations("classpath:db/migration").target("3").load().migrate();
+			UUID member = UUID.randomUUID();
+			UUID executive = UUID.randomUUID();
+			UUID society = UUID.randomUUID();
+			UUID membership = UUID.randomUUID();
+			execute(connection, "INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES ('"
+					+ member + "','Member','member@revoke.test','ACTIVE',now(),now()), ('"
+					+ executive + "','Executive','exec@revoke.test','ACTIVE',now(),now())");
+			execute(connection, "INSERT INTO societies(id,slug,name,description,status,created_at,updated_at) VALUES ('"
+					+ society + "','revoke-society','Revoke society','About','APPROVED',now(),now())");
+			// Revoked before the record existed, so it has none
+			execute(connection, "INSERT INTO memberships(id,user_id,society_id,status,joined_at) VALUES ('"
+					+ membership + "','" + member + "','" + society + "','REVOKED',now())");
+
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+
+			assertEquals(1, count(connection, "SELECT count(*) FROM memberships WHERE id = '" + membership
+					+ "' AND status = 'REVOKED' AND revoked_at IS NULL AND revoked_by_id IS NULL"));
+			String row = "UPDATE memberships SET %s WHERE id = '" + membership + "'";
+			// Who without when, a reason without when, and a blank reason are all refused
+			for (String inconsistent : new String[] {"revoked_by_id = '" + executive + "'",
+					"revocation_reason = 'No date'", "revoked_at = now(), revoked_by_id = '" + executive
+					+ "', revocation_reason = '   '"}) {
+				assertEquals("23514", assertThrows(SQLException.class,
+						() -> execute(connection, row.formatted(inconsistent))).getSQLState(), inconsistent);
+			}
+			assertDoesNotThrow(() -> execute(connection, row.formatted("revoked_at = now(), revoked_by_id = '"
+					+ executive + "', revocation_reason = 'Removed'")));
+			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection, row.formatted(
+					"revoked_by_id = '" + UUID.randomUUID() + "'"))).getSQLState());
 			validateWithHibernate(schema);
 		});
 	}
@@ -135,7 +173,7 @@ class DatabaseMigrationTests {
 			assertCurrentPendingIndex(connection);
 			validateWithHibernate(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history"));
+			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history"));
 		});
 	}
 
@@ -433,6 +471,12 @@ class DatabaseMigrationTests {
 		}
 		assertEquals(0, count(connection, "SELECT count(*) FROM pg_constraint WHERE conrelid = "
 				+ "'membership_applications'::regclass AND conname = 'uk_application_applicant_society'"));
+	}
+
+	/** Every versioned migration on the classpath, so adding one never means editing the expected totals. */
+	private static int migrationCount() throws java.io.IOException {
+		return new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
+				.getResources("classpath:db/migration/V*.sql").length;
 	}
 
 	private Flyway flyway(String schema) {
