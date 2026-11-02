@@ -149,7 +149,7 @@ test("a refused credential shows the reason and creates no session", async () =>
         {
           status: 401,
           code: "CREDENTIAL_REVOKED",
-          message: "Credential has been revoked",
+          message: "Credential status check failed",
           requestId: "r",
         },
         401,
@@ -158,9 +158,13 @@ test("a refused credential shows the reason and creates no session", async () =>
   renderSignIn();
 
   expect(
-    await screen.findByText("Credential revoked", {}, { timeout: 4000 }),
+    await screen.findByText(
+      "Credential status check failed",
+      {},
+      { timeout: 4000 },
+    ),
   ).toBeDefined();
-  expect(screen.getByText(/has been revoked/)).toBeDefined();
+  expect(screen.getByText(/status couldn't be confirmed/)).toBeDefined();
   expect(replace).not.toHaveBeenCalled();
 });
 
