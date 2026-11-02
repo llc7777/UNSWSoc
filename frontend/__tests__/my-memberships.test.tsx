@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { MyMemberships } from "../src/components/dashboard/MyMemberships";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -75,13 +81,48 @@ test("shows the empty state when the student has no memberships", async () => {
   ).toBeDefined();
 });
 
-test("says so when memberships can't be loaded", async () => {
-  backend(json({ status: 500 }, 500));
+test("a failed load can be retried", async () => {
+  let checks = 0;
+  fetchMock.mockImplementation(async () =>
+    checks++ === 0 ? json({ status: 500 }, 500) : json([]),
+  );
   render(<MyMemberships />);
 
   expect(
-    await screen.findByText(
-      "We couldn't load your memberships. Refresh the page to try again.",
-    ),
+    await screen.findByText("We couldn't load your memberships."),
   ).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+  expect(
+    await screen.findByText("You aren't a member of any society yet."),
+  ).toBeDefined();
+});
+
+test("an open dashboard drops the reminder once the membership ends", async () => {
+  let checks = 0;
+  const active = {
+    societyId: "chess-id",
+    societyName: "Chess Club",
+    joinedAt: "2026-02-01T00:00:00Z",
+  };
+  fetchMock.mockImplementation(async () =>
+    checks++ === 0
+      ? json([
+          {
+            ...active,
+            status: "ACTIVE",
+            expiresAt: new Date(Date.now() + 200).toISOString(),
+          },
+        ])
+      : json([
+          { ...active, status: "EXPIRED", expiresAt: "2026-11-02T00:00:00Z" },
+        ]),
+  );
+  render(<MyMemberships />);
+
+  expect(await screen.findByText("A membership ends soon")).toBeDefined();
+  expect(
+    await screen.findByText("Expired", {}, { timeout: 3000 }),
+  ).toBeDefined();
+  expect(screen.queryByText("A membership ends soon")).toBeNull();
 });
