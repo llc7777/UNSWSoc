@@ -8,6 +8,7 @@ import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.entity.VerificationPurpose;
 import com.unswsoc.backend.entity.VerificationStatus;
+import com.unswsoc.backend.exception.InvalidDisplayNameException;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
@@ -19,6 +20,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -94,6 +96,19 @@ public class UserService {
 	@Transactional(readOnly = true)
 	public Optional<String> displayNameOf(UUID userId) {
 		return users.findById(userId).map(User::getDisplayName);
+	}
+
+	/** Saves the student's chosen display name and returns it as stored (H18CBANANA-53). */
+	@Transactional
+	public String changeDisplayName(UUID userId, String displayName) {
+		User user = users.findById(userId)
+				.orElseThrow(() -> new AccessDeniedException("Account no longer exists"));
+		try {
+			user.changeDisplayName(displayName);
+		} catch (IllegalArgumentException invalid) {
+			throw new InvalidDisplayNameException(invalid.getMessage());
+		}
+		return user.getDisplayName();
 	}
 
 	/** Whether the account is active or suspended right now, or empty if it no longer exists. */

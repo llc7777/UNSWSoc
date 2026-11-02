@@ -234,7 +234,15 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           {notice.message}
         </Toast>
       )}
-      <PageHeading title={load.societyName} subtitle="Manage your society" />
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <PageHeading title={load.societyName} subtitle="Manage your society" />
+        <Button
+          href={`/my-society/${encodeURIComponent(societyId)}/edit`}
+          variant="outline"
+        >
+          Edit society page
+        </Button>
+      </div>
       <div className="flex flex-col gap-8">
         <div className="flex max-w-5xl items-end border-b border-border-grey">
           <PageTab

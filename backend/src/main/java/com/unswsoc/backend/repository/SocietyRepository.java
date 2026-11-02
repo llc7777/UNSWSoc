@@ -4,9 +4,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import jakarta.persistence.LockModeType;
+
 import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 
@@ -23,6 +24,11 @@ public interface SocietyRepository extends JpaRepository<Society, UUID> {
 	/** Locks the row, so changes to the same society (its executives, its review) happen one at a time. */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<Society> findLockedById(UUID id);
+
+	// Serialize complete profile replacements before loading the ordered links collection.
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT s FROM Society s WHERE s.id = :id")
+	Optional<Society> findByIdForProfileUpdate(@Param("id") UUID id);
 
 	boolean existsBySlug(String slug);
 
