@@ -25,7 +25,7 @@ class UserDisplayNameTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"O'Brien", "Mary-Jane", "J. Smith", "Zoë", "Zoe\u0308", "李明"})
+	@ValueSource(strings = {"O'Brien", "Mary-Jane", "J. Smith", "Zoë", "Zoe\u0308", "李明", "김민준"})
 	void namesWithAccentsAndPunctuationAreAllowed(String name) {
 		User user = User.forStudentId("z1234567");
 
@@ -36,7 +36,7 @@ class UserDisplayNameTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = {"", "   ", "A", "z1234567", "Alex 2", "-Alex", "alex@unsw", "unsw STUDENT",
-			"\u034F\u034F"})
+			"\u034F\u034F", "\u3164\u3164", "\u115F\u115F", "\u1160\u1160", "\uFFA0\uFFA0"})
 	void invalidNamesAreRefused(String name) {
 		User user = User.forStudentId("z1234567");
 

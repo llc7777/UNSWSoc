@@ -132,11 +132,23 @@ test("the name rules match the backend", () => {
   expect(displayNameError("Alex N.")).toBeUndefined();
   expect(displayNameError("O'Brien")).toBeUndefined();
   expect(displayNameError("Zoe\u0308")).toBeUndefined();
+  expect(displayNameError("김민준")).toBeUndefined();
   expect(displayNameError("A")).toBe("Use 2 to 50 characters.");
   // Invisible combining characters on their own are not a name
   expect(displayNameError("\u034F\u034F")).toBe(
     "Use letters, spaces, hyphens, apostrophes or full stops only. No numbers.",
   );
+  // Hangul fillers are letters but invisible
+  for (const filler of [
+    "\u3164\u3164",
+    "\u115F\u115F",
+    "\u1160\u1160",
+    "\uFFA0\uFFA0",
+  ]) {
+    expect(displayNameError(filler)).toBe(
+      "Use letters, spaces, hyphens, apostrophes or full stops only. No numbers.",
+    );
+  }
   expect(displayNameError("unsw student")).toBe(
     "Choose a name other than UNSW student.",
   );

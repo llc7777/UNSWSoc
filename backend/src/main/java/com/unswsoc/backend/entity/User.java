@@ -32,6 +32,8 @@ public class User {
 	// Starts with a visible letter (any language), then letters, combining marks, spaces, hyphens, apostrophes or
 	// full stops. No digits, so a zID can't be used.
 	private static final Pattern DISPLAY_NAME = Pattern.compile("\\p{L}[\\p{L}\\p{M} .'\\-]*");
+	// Hangul fillers are Unicode letters but render as nothing, so a name of them looks blank to executives
+	private static final Pattern INVISIBLE_LETTERS = Pattern.compile("[\\u115F\\u1160\\u3164\\uFFA0]");
 	private static final int DISPLAY_NAME_MIN = 2;
 	private static final int DISPLAY_NAME_MAX = 50;
 
@@ -111,7 +113,7 @@ public class User {
 			throw new IllegalArgumentException(
 					"Display name must be " + DISPLAY_NAME_MIN + " to " + DISPLAY_NAME_MAX + " characters");
 		}
-		if (!DISPLAY_NAME.matcher(cleaned).matches()) {
+		if (!DISPLAY_NAME.matcher(cleaned).matches() || INVISIBLE_LETTERS.matcher(cleaned).find()) {
 			throw new IllegalArgumentException(
 					"Display name can only use letters, spaces, hyphens, apostrophes and full stops");
 		}

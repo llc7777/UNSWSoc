@@ -9,6 +9,8 @@ import { useAuth } from "@/lib/auth";
 
 // Must start with a visible letter; combining marks are only allowed after one
 const NAME_PATTERN = /^\p{L}[\p{L}\p{M} .'-]*$/u;
+// Hangul fillers are Unicode letters but render as nothing, so a name of them looks blank to executives
+const INVISIBLE_LETTERS = /[\u115F\u1160\u3164\uFFA0]/u;
 
 /** The same rules as User.changeDisplayName, so most mistakes show before saving. The backend still checks. */
 export function displayNameError(name: string) {
@@ -16,7 +18,7 @@ export function displayNameError(name: string) {
   if (cleaned.length < 2 || cleaned.length > 50) {
     return "Use 2 to 50 characters.";
   }
-  if (!NAME_PATTERN.test(cleaned)) {
+  if (!NAME_PATTERN.test(cleaned) || INVISIBLE_LETTERS.test(cleaned)) {
     return "Use letters, spaces, hyphens, apostrophes or full stops only. No numbers.";
   }
   if (cleaned.toLowerCase() === "unsw student") {
