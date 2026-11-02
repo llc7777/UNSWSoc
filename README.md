@@ -692,6 +692,9 @@ commits. This story is not complete until real issuance is wired and verified.
 
 ## Project structure
 
+Prepare an offline operator proposal for the three-claim membership contract with
+the [membership runtime handoff guide](docs/membership-runtime-handoff.md).
+
 - `backend/`: Spring Boot controllers, services, entities, repositories, VC adapters,
   Flyway migrations and JUnit tests.
 - `frontend/`: Next.js portal, shared TypeScript components and Vitest tests.
