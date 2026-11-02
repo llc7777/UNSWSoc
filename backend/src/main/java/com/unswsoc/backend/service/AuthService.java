@@ -162,7 +162,13 @@ public class AuthService {
 	}
 
 	private SignInRefusedException refuse(RefusalReason reason, String vcCode, HttpSession session, UUID userId) {
-		checkLog.record(CredentialCheckAction.SIGN_IN, CredentialCheckResult.REFUSED, vcCode, userId, null, null);
+		// An unbound or unknown request ID means no credential was checked, and anyone can send one, so it is
+		// a warning line only: the permanent log records checks, not guesses. A presentation also gets one entry
+		// however many polls see its final result: only the poll that consumed the request (the one holding a
+		// session to end, see coordinator.clear) records it, so overlapping polls cannot log it twice.
+		if (session != null && !NOT_A_CHECK.contains(vcCode)) {
+			checkLog.record(CredentialCheckAction.SIGN_IN, CredentialCheckResult.REFUSED, vcCode, userId, null, null);
+		}
 		if (session != null) {
 			session.invalidate();
 		}

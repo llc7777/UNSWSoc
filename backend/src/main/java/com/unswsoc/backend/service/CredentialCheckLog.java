@@ -58,12 +58,16 @@ public class CredentialCheckLog {
 	 */
 	public void record(CredentialCheckAction action, CredentialCheckResult result, String reason,
 			UUID userId, UUID societyId, UUID eventId) {
+		// Only a short code of capitals, digits and underscores is stored. Anything else, such as free text from
+		// a remote service, is replaced, so it can neither overflow the column nor carry a claim value. The same
+		// code is what the failure line reports, so a rejected write never echoes the original text.
+		String code = reason != null && REASON_CODE.matcher(reason).matches() ? reason : UNKNOWN;
 		try {
-			var check = new CredentialCheck(clock.instant(), action, result, reason, userId, societyId, eventId,
+			var check = new CredentialCheck(clock.instant(), action, result, code, userId, societyId, eventId,
 					RequestIdFilter.current());
 			separateTransaction.executeWithoutResult(status -> checks.save(check));
 		} catch (RuntimeException e) {
-			log.error("event=credential_check_log_failed action={} result={} reason={}", action, result, reason, e);
+			log.error("event=credential_check_log_failed action={} result={} reason={}", action, result, code, e);
 		}
 	}
 

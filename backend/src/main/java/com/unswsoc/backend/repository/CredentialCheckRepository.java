@@ -6,7 +6,7 @@ import com.unswsoc.backend.entity.CredentialCheck;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.repository.Repository;
 
-/** Insert and read only: the log has no update or delete, in code or (see V4) in the database. */
+/** Insert and read only: the log has no update or delete, in code or (see V5) in the database. */
 public interface CredentialCheckRepository
 		extends Repository<CredentialCheck, UUID>, JpaSpecificationExecutor<CredentialCheck> {
 

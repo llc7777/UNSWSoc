@@ -33,8 +33,11 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
@@ -49,6 +52,7 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
 class CredentialCheckLogTest {
 
 	@Autowired MockMvc mvc;
@@ -220,9 +224,64 @@ class CredentialCheckLogTest {
 	}
 
 	@Test
-	void aFailureToWriteTheLogDoesNotBlockTheCheck() {
-		// A reason longer than the column makes the insert fail; the caller still carries on.
-		checkLog.record(CredentialCheckAction.SIGN_IN, CredentialCheckResult.PASSED, "X".repeat(500), user.getId(), null, null);
+	void aReasonThatIsNotAPlainCodeIsStoredAsUnknownSoItCannotOverflowOrCarryAValue() throws Exception {
+		assign(RoleName.ADMIN, null);
+		UUID society = society().getId();
+		for (String reason : new String[] {"X".repeat(500), null, "", "has spaces and z1234567", "lower_case"}) {
+			checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, reason, user.getId(), society, null);
+		}
+		checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, "CREDENTIAL_REVOKED", user.getId(), society, null);
+
+		search("/admin/credential-checks?societyId=" + society).andExpect(jsonPath("$.totalElements").value(6));
+		search("/admin/credential-checks?societyId=" + society + "&size=1")
+				.andExpect(jsonPath("$.content[0].reason").value("CREDENTIAL_REVOKED"));
+		assertThat(count("select count(*) from credential_check_log where society_id = '" + society + "' and reason = 'UNKNOWN'"))
+				.isEqualTo(5);
+	}
+
+	@Test
+	void requestsThatNeverReachedACredentialCheckAreNotLogged() throws Exception {
+		long before = count("select count(*) from credential_check_log");
+		var stranger = new RedisTestBrowser(mvc, sessions);
+
+		// Someone else's request ID, and one that does not exist: nothing was verified, so nothing is logged
+		String someonesRequest = start(browser);
+		result(stranger, someonesRequest).andExpect(status().isUnauthorized());
+		result(stranger, UUID.randomUUID().toString()).andExpect(status().isUnauthorized());
+
+		assertThat(count("select count(*) from credential_check_log")).isEqualTo(before);
+	}
+
+	@Test
+	void entriesWithTheSameTimestampKeepOneOrderAcrossPages() throws Exception {
+		assign(RoleName.ADMIN, null);
+		UUID society = society().getId();
+		java.time.Instant same = java.time.Instant.parse("2026-11-01T00:00:00Z");
+		for (int i = 0; i < 6; i++) {
+			jdbc.update("insert into credential_check_log (id, checked_at, action, result, reason, society_id) "
+					+ "values (gen_random_uuid(), ?, 'EVENT_CHECK_IN', 'PASSED', 'VERIFIED', ?)",
+					java.sql.Timestamp.from(same), society);
+		}
+
+		java.util.Set<String> seen = new java.util.HashSet<>();
+		for (int page = 0; page < 3; page++) {
+			String body = search("/admin/credential-checks?societyId=" + society + "&size=2&page=" + page)
+					.andReturn().getResponse().getContentAsString();
+			seen.addAll(JsonPath.<java.util.List<String>>read(body, "$.content[*].id"));
+		}
+		assertThat(seen).hasSize(6);
+	}
+
+	@Test
+	void aFailureToWriteTheLogDoesNotBlockTheCheckAndNeverEchoesTheOriginalReason(CapturedOutput output) {
+		String raw = "free text with " + zid;
+
+		// A null action makes the write fail, as a database error would
+		org.junit.jupiter.api.Assertions.assertDoesNotThrow(() ->
+				checkLog.record(null, CredentialCheckResult.REFUSED, raw, user.getId(), null, null));
+
+		assertThat(output.getOut()).contains("event=credential_check_log_failed").contains("reason=UNKNOWN")
+				.doesNotContain(raw).doesNotContain(zid);
 	}
 
 	private org.springframework.test.web.servlet.ResultActions search(String url) throws Exception {

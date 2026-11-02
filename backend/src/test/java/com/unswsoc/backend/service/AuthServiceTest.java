@@ -8,9 +8,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 import com.unswsoc.backend.config.SessionUser;
+import com.unswsoc.backend.entity.CredentialCheckAction;
+import com.unswsoc.backend.entity.CredentialCheckResult;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.exception.RefusalReason;
 import com.unswsoc.backend.exception.SignInRefusedException;
@@ -121,6 +124,39 @@ class AuthServiceTest {
 
 		assertThat(session.isInvalid()).isFalse();
 		verifyNoInteractions(users, contexts, csrf);
+	}
+
+	@Test
+	void onlyThePollThatConsumedTheRequestLogsItsRefusal() {
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(
+				PresentationResult.refused(PresentationStatus.EXPIRED, "FRESHNESS_CHECK_FAILED", true));
+		// Two polls saw the same final result; the request can only be consumed once.
+		when(coordinator.clear(anyString(), anyString())).thenReturn(true, false);
+		var otherSession = new MockHttpSession();
+		var otherReq = new MockHttpServletRequest();
+		otherReq.setSession(otherSession);
+		when(coordinator.isBound(otherSession.getId(), REQUEST_ID)).thenReturn(true);
+
+		assertThatThrownBy(() -> service.completeSignIn(REQUEST_ID, req, res)).isInstanceOf(SignInRefusedException.class);
+		assertThatThrownBy(() -> service.completeSignIn(REQUEST_ID, otherReq, new MockHttpServletResponse()))
+				.isInstanceOf(SignInRefusedException.class);
+
+		verify(checkLog, times(1)).record(CredentialCheckAction.SIGN_IN, CredentialCheckResult.REFUSED,
+				"FRESHNESS_CHECK_FAILED", null, null, null);
+	}
+
+	@Test
+	void aRequestThatWasNeverBoundOrIsUnknownIsNotLogged() {
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(
+				PresentationResult.refused(PresentationStatus.INVALID, "REQUEST_NOT_FOUND", true));
+		assertRefused(RefusalReason.INVALID);
+
+		var stranger = new MockHttpServletRequest();
+		stranger.setSession(new MockHttpSession());
+		assertThatThrownBy(() -> service.completeSignIn(REQUEST_ID, stranger, new MockHttpServletResponse()))
+				.isInstanceOf(SignInRefusedException.class);
+
+		verifyNoInteractions(checkLog);
 	}
 
 	@Test
