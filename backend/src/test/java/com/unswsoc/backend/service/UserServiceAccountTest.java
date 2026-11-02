@@ -16,7 +16,9 @@ import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -27,12 +29,14 @@ import org.springframework.dao.DataIntegrityViolationException;
 class UserServiceAccountTest {
 
 	private static final String ZID = "z1234567";
+	private static final Instant NOW = Instant.parse("2026-12-31T13:00:00.123456789Z");
 
 	private final UserRepository users = mock(UserRepository.class);
 	private final RoleRepository roles = mock(RoleRepository.class);
 	private final RoleAssignmentRepository assignments = mock(RoleAssignmentRepository.class);
 	private final CredentialVerificationResultRepository verifications = mock(CredentialVerificationResultRepository.class);
-	private final UserService service = new UserService(users, roles, assignments, verifications);
+	private final UserService service = new UserService(users, roles, assignments, verifications,
+			Clock.fixed(NOW, ZoneOffset.UTC));
 
 	@Test
 	void firstSignInCreatesTheAccount() {
@@ -49,13 +53,14 @@ class UserServiceAccountTest {
 	}
 
 	@Test
-	void signInVerificationIsSavedAsOutcomeMetadataOnly() {
+	void signInVerificationUsesSharedClockAndSavesOnlyOutcomeMetadata() {
 		UUID userId = UUID.randomUUID();
 		when(users.getReferenceById(userId)).thenReturn(User.forStudentId(ZID));
 		var saved = ArgumentCaptor.forClass(CredentialVerificationResult.class);
 
 		Instant verifiedAt = service.recordSignInVerification(userId);
 
+		assertThat(verifiedAt).isEqualTo(Instant.parse("2026-12-31T13:00:00.123456Z"));
 		verify(verifications).save(saved.capture());
 		assertThat(saved.getValue().getVerificationPurpose()).isEqualTo(VerificationPurpose.STUDENT_ELIGIBILITY);
 		assertThat(saved.getValue().getVerificationStatus()).isEqualTo(VerificationStatus.VALID);

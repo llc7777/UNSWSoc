@@ -724,6 +724,35 @@ concurrent renewal/revocation with its claim and send workflow. There is still n
 dispatcher or public eligibility/status endpoint, and no real issuer call is made.
 No database migration is needed for this check.
 
+## Time and date policy
+
+Store business timestamps as UTC instants. Services and VC adapters use the shared
+Spring `Clock` bean from `ClockConfig`; its default is `Clock.systemUTC()`. Tests can
+replace that bean to exercise exact expiry and calendar boundaries without sleeping.
+
+Membership applications, review decisions, Sydney year-end membership terms,
+membership expiry, issuance eligibility and Redis sign-in coordination already use
+this clock. The remaining reconciliation makes sign-in verification records and VC
+bean wiring use it too. Verification timestamps retain PostgreSQL microsecond precision.
+
+`User.createdAt` / `updatedAt` and `Society.createdAt` / `updatedAt` deliberately use
+wall time in JPA lifecycle callbacks. They describe when application data was saved,
+not credential verification, membership validity, cooldowns or eligibility. Society
+profile edits also touch `updatedAt` so changing only its links updates the parent
+record. These persistence timestamps are not controlled by a fixed business clock;
+do not use them to decide expiry or access.
+
+Date labels in sign-in, applications, membership, dashboard and society flows reuse
+`frontend/src/lib/dates.ts`, with locale `en-AU` and timezone `Australia/Sydney`.
+Format the complete API instant directly; do not strip its offset or derive the
+calendar year in the browser's timezone. Sydney daylight saving is handled by `Intl`.
+The backend clock stays in UTC; Sydney rules apply when deriving a business calendar
+date or displaying one.
+
+The reconciliation is covered by `UserServiceAccountTest`, `VcPlatformConfigTest`,
+`MembershipIssuanceConfigTest` and frontend date/sign-in regressions. Existing
+membership boundary tests and the profile links-only timestamp test remain in place.
+
 ## Git workflow
 
 `dev` is the integration branch. Create feature and fix branches from the latest
