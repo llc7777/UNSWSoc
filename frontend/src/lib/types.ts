@@ -46,6 +46,8 @@ export type MeResponse = {
   roles: RoleName[];
   // Added by the sessions story (H18CBANANA-6). A backend without it leaves them out.
   displayName?: string;
+  // H18CBANANA-53: true while the account still has the sign-in placeholder name
+  displayNameRequired?: boolean;
   sessionTimeoutSeconds?: number;
 };
 
