@@ -1,0 +1,208 @@
+package com.unswsoc.backend.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+
+import com.unswsoc.backend.dto.VoteResultsResponse;
+import com.unswsoc.backend.dto.VoteResultsResponse.OptionResult;
+import com.unswsoc.backend.entity.Membership;
+import com.unswsoc.backend.entity.MembershipStatus;
+import com.unswsoc.backend.entity.Role;
+import com.unswsoc.backend.entity.RoleAssignment;
+import com.unswsoc.backend.entity.RoleName;
+import com.unswsoc.backend.entity.Society;
+import com.unswsoc.backend.entity.SocietyStatus;
+import com.unswsoc.backend.entity.User;
+import com.unswsoc.backend.entity.UserStatus;
+import com.unswsoc.backend.entity.Vote;
+import com.unswsoc.backend.entity.VoteBallot;
+import com.unswsoc.backend.entity.VoteOption;
+import com.unswsoc.backend.entity.VoteStatus;
+import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.RoleAssignmentRepository;
+import com.unswsoc.backend.repository.RoleRepository;
+import com.unswsoc.backend.repository.SocietyRepository;
+import com.unswsoc.backend.repository.UserRepository;
+import com.unswsoc.backend.repository.VoteBallotRepository;
+import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Import(VoteResultsService.class)
+class VoteResultsTests {
+
+	private static final Instant NOW = Instant.parse("2026-10-12T02:00:00Z");
+	private static final Instant JAN = Instant.parse("2026-01-01T00:00:00Z");
+	private static final Instant LAST_WEEK = Instant.parse("2026-10-05T02:00:00Z");
+	private static final Instant YESTERDAY = Instant.parse("2026-10-11T02:00:00Z");
+	private static final Instant TOMORROW = Instant.parse("2026-10-13T02:00:00Z");
+	/** 31 Dec 2026, 23:59:59 in Sydney (UTC+11). */
+	private static final Instant END_OF_YEAR = Instant.parse("2026-12-31T12:59:59Z");
+
+	@TestConfiguration
+	static class FixedClock {
+		@Bean
+		@Primary
+		Clock clock() {
+			return Clock.fixed(NOW, ZoneOffset.UTC);
+		}
+	}
+
+	@Autowired
+	private VoteResultsService results;
+
+	@Autowired
+	private UserRepository users;
+
+	@Autowired
+	private SocietyRepository societies;
+
+	@Autowired
+	private MembershipRepository memberships;
+
+	@Autowired
+	private RoleRepository roleTypes;
+
+	@Autowired
+	private RoleAssignmentRepository roles;
+
+	@Autowired
+	private VoteRepository votes;
+
+	@Autowired
+	private VoteOptionRepository options;
+
+	@Autowired
+	private VoteBallotRepository ballots;
+
+	private Society chess;
+	private User executive;
+	private User member;
+	private User outsider;
+
+	@BeforeEach
+	void createSociety() {
+		chess = society("Results Chess Club");
+		executive = user("Results Executive");
+		member = user("Results Member");
+		outsider = user("Results Outsider");
+		memberships.save(new Membership(executive, chess, MembershipStatus.ACTIVE, JAN, END_OF_YEAR));
+		memberships.save(new Membership(member, chess, MembershipStatus.ACTIVE, JAN, END_OF_YEAR));
+		Role role = roleTypes.findById(RoleName.EXECUTIVE)
+				.orElseGet(() -> roleTypes.save(new Role(RoleName.EXECUTIVE)));
+		roles.save(new RoleAssignment(executive, role, chess, "President"));
+	}
+
+	private Society society(String name) {
+		return societies.save(new Society(SocietyService.slugOf(name), name, "About " + name,
+				SocietyStatus.APPROVED));
+	}
+
+	private User user(String name) {
+		return users.save(new User(name, SocietyService.slugOf(name) + "@example.test", UserStatus.ACTIVE));
+	}
+
+	private Vote vote(String slug, Society society, VoteStatus status, Instant opensAt, Instant closesAt) {
+		return votes.save(new Vote(slug, society, "President 2027", "Choose the next president",
+				opensAt, closesAt, status));
+	}
+
+	private VoteOption option(Vote vote, String label, int position) {
+		return options.save(new VoteOption(vote, label, position));
+	}
+
+	private void ballot(VoteOption option, String voterName) {
+		ballots.save(new VoteBallot(option, user(voterName), null, LAST_WEEK));
+	}
+
+	private static void assertStatus(ThrowingCall call, HttpStatus expected) {
+		assertThatThrownBy(call::run).isInstanceOfSatisfying(ResponseStatusException.class,
+				refused -> assertThat(refused.getStatusCode()).isEqualTo(expected));
+	}
+
+	@FunctionalInterface
+	private interface ThrowingCall {
+		void run();
+	}
+
+	@Test
+	void closedVoteShowsCountsPerOptionInOrder() {
+		Vote vote = vote("results-closed", chess, VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
+		VoteOption alex = option(vote, "Alex", 1);
+		VoteOption sam = option(vote, "Sam", 2);
+		option(vote, "Jo", 3);
+		ballot(alex, "Results Voter One");
+		ballot(alex, "Results Voter Two");
+		ballot(sam, "Results Voter Three");
+
+		VoteResultsResponse response = results.results(member.getId(), chess.getId(), vote.getId());
+
+		assertThat(response.closed()).isTrue();
+		assertThat(response.totalBallots()).isEqualTo(3);
+		assertThat(response.options()).extracting(OptionResult::label, OptionResult::votes)
+				.containsExactly(tuple("Alex", 2L), tuple("Sam", 1L), tuple("Jo", 0L));
+	}
+
+	@Test
+	void voteWhoseCloseTimeHasPassedCountsAsClosed() {
+		Vote vote = vote("results-past-close", chess, VoteStatus.OPEN, LAST_WEEK, YESTERDAY);
+		option(vote, "Alex", 1);
+
+		assertThat(results.results(member.getId(), chess.getId(), vote.getId()).closed()).isTrue();
+	}
+
+	@Test
+	void executiveSeesLiveCountsWhileTheVoteIsOpen() {
+		Vote vote = vote("results-live", chess, VoteStatus.OPEN, YESTERDAY, TOMORROW);
+		ballot(option(vote, "Alex", 1), "Results Voter One");
+
+		VoteResultsResponse response = results.results(executive.getId(), chess.getId(), vote.getId());
+
+		assertThat(response.closed()).isFalse();
+		assertThat(response.totalBallots()).isEqualTo(1);
+	}
+
+	@Test
+	void memberMustWaitUntilTheVoteCloses() {
+		Vote vote = vote("results-early", chess, VoteStatus.OPEN, YESTERDAY, TOMORROW);
+		option(vote, "Alex", 1);
+
+		assertStatus(() -> results.results(member.getId(), chess.getId(), vote.getId()), HttpStatus.CONFLICT);
+	}
+
+	@Test
+	void nonMemberAndLapsedMemberAreRefused() {
+		Vote vote = vote("results-private", chess, VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
+		User lapsed = user("Results Lapsed");
+		memberships.save(new Membership(lapsed, chess, MembershipStatus.ACTIVE, JAN, LAST_WEEK));
+
+		assertStatus(() -> results.results(outsider.getId(), chess.getId(), vote.getId()), HttpStatus.FORBIDDEN);
+		assertStatus(() -> results.results(lapsed.getId(), chess.getId(), vote.getId()), HttpStatus.FORBIDDEN);
+	}
+
+	@Test
+	void draftVoteAndAnotherSocietysVoteAreNotFound() {
+		Vote draft = vote("results-draft", chess, VoteStatus.DRAFT, YESTERDAY, TOMORROW);
+		Vote other = vote("results-other", society("Results Film Club"), VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
+
+		assertStatus(() -> results.results(executive.getId(), chess.getId(), draft.getId()), HttpStatus.NOT_FOUND);
+		assertStatus(() -> results.results(executive.getId(), chess.getId(), other.getId()), HttpStatus.NOT_FOUND);
+	}
+}
