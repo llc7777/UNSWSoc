@@ -69,10 +69,14 @@ function renderSignIn() {
 test.each([
   [
     "CREDENTIAL_EXPIRED",
-    "Sign-in refused: your credential has expired",
+    "Validity/freshness check failed",
     ["No session created"],
   ],
-  ["CREDENTIAL_REVOKED", "Credential revoked", ["No session created"]],
+  [
+    "CREDENTIAL_REVOKED",
+    "Credential status check failed",
+    ["No session created"],
+  ],
   [
     "ISSUER_UNTRUSTED",
     "We could not verify this credential",
@@ -109,6 +113,24 @@ test.each([
   expect(replace).not.toHaveBeenCalled();
 });
 
+test.each([
+  ["CREDENTIAL_EXPIRED", "Validity/freshness check failed", /expired/i],
+  ["CREDENTIAL_REVOKED", "Credential status check failed", /revoked/i],
+])(
+  "refusal %s never claims a cause the code does not prove",
+  async (code, title, claim) => {
+    backendRefusing(code);
+    renderSignIn();
+
+    const heading = await screen.findByRole(
+      "heading",
+      { name: title },
+      { timeout: 4000 },
+    );
+    expect(heading.parentElement?.textContent).not.toMatch(claim);
+  },
+);
+
 test("an unknown refusal code is never shown as a success", async () => {
   backendRefusing("SOMETHING_NEW");
   renderSignIn();
@@ -129,7 +151,7 @@ test("outside test mode a refusal has no simulated label", async () => {
 
   await screen.findByRole(
     "heading",
-    { name: "Sign-in refused: your credential has expired" },
+    { name: "Validity/freshness check failed" },
     { timeout: 4000 },
   );
   expect(screen.queryByText("Simulated · test mode")).toBeNull();
