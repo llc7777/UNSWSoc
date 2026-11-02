@@ -43,7 +43,7 @@ test("a refusal is sent without a zID", async () => {
   fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
   render(<SimulatedWallet requestId="req-1" />);
 
-  fireEvent.click(screen.getByLabelText("Revoked credential"));
+  fireEvent.click(screen.getByLabelText("Fails status check"));
   start();
 
   expect(await screen.findByText("Result sent")).toBeDefined();
@@ -66,7 +66,7 @@ test("an expired or answered request says to start again", async () => {
   fetchMock.mockResolvedValueOnce(new Response(null, { status: 409 }));
   render(<SimulatedWallet requestId="req-1" />);
 
-  fireEvent.click(screen.getByLabelText("Expired credential"));
+  fireEvent.click(screen.getByLabelText("Fails validity/freshness check"));
   start();
 
   expect(
