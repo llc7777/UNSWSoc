@@ -144,7 +144,7 @@ class SocietyDirectoryTests {
 		assertEquals(List.of("title", "displayName"), fieldsOf(ExecutiveResponse.class));
 		assertEquals(List.of("id", "slug", "name", "description", "category"),
 				fieldsOf(SocietySummaryResponse.class));
-		assertEquals(List.of("id", "slug", "name", "description", "category", "executives"),
+		assertEquals(List.of("id", "slug", "name", "description", "category", "executives", "links"),
 				fieldsOf(SocietyDetailResponse.class));
 	}
 
