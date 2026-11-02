@@ -7,7 +7,8 @@ import { PageHeading } from "@/components/shared/PageHeading";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
-const NAME_PATTERN = /^[\p{L}\p{M}][\p{L}\p{M} .'-]*$/u;
+// Must start with a visible letter; combining marks are only allowed after one
+const NAME_PATTERN = /^\p{L}[\p{L}\p{M} .'-]*$/u;
 
 /** The same rules as User.changeDisplayName, so most mistakes show before saving. The backend still checks. */
 export function displayNameError(name: string) {

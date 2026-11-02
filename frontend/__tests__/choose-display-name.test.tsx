@@ -131,7 +131,12 @@ test("an account that already has a name goes straight to the page", async () =>
 test("the name rules match the backend", () => {
   expect(displayNameError("Alex N.")).toBeUndefined();
   expect(displayNameError("O'Brien")).toBeUndefined();
+  expect(displayNameError("Zoe\u0308")).toBeUndefined();
   expect(displayNameError("A")).toBe("Use 2 to 50 characters.");
+  // Invisible combining characters on their own are not a name
+  expect(displayNameError("\u034F\u034F")).toBe(
+    "Use letters, spaces, hyphens, apostrophes or full stops only. No numbers.",
+  );
   expect(displayNameError("unsw student")).toBe(
     "Choose a name other than UNSW student.",
   );

@@ -29,8 +29,9 @@ public class User {
 	/** Given to accounts created at sign-in until the student chooses a name (H18CBANANA-53). */
 	public static final String PLACEHOLDER_DISPLAY_NAME = "UNSW student";
 
-	// Letters (any language), then letters, spaces, hyphens, apostrophes or full stops. No digits, so a zID can't be used.
-	private static final Pattern DISPLAY_NAME = Pattern.compile("[\\p{L}\\p{M}][\\p{L}\\p{M} .'\\-]*");
+	// Starts with a visible letter (any language), then letters, combining marks, spaces, hyphens, apostrophes or
+	// full stops. No digits, so a zID can't be used.
+	private static final Pattern DISPLAY_NAME = Pattern.compile("\\p{L}[\\p{L}\\p{M} .'\\-]*");
 	private static final int DISPLAY_NAME_MIN = 2;
 	private static final int DISPLAY_NAME_MAX = 50;
 
