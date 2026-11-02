@@ -49,7 +49,8 @@ const CLAIM_LABELS: Record<string, string> = {
 
 type Screen =
   | { kind: "starting" }
-  | { kind: "signing-in"; request: SignInStartResponse }
+  // deadline is the browser time at which the backend's expiresAt is reached
+  | { kind: "signing-in"; request: SignInStartResponse; deadline: number }
   | { kind: "account-ready"; studentId: string; verifiedAt: Date }
   | { kind: "refused"; message: string; code?: string; simulated: boolean }
   | { kind: "expired" }
@@ -65,10 +66,29 @@ function csrfHeader(): Record<string, string> {
   return match ? { "X-XSRF-TOKEN": decodeURIComponent(match[1]) } : {};
 }
 
+// How long a pending answer is trusted past the deadline before showing "expired".
+// Covers the Date header's one-second rounding and the time a request takes.
+export const DEADLINE_GRACE_MS = 2000;
+
 async function startRequest() {
   await apiFetch("/auth/csrf");
+  const sentAt = Date.now();
   const response = await apiFetch("/auth/signin/start", { method: "POST" });
-  return (await response.json()) as SignInStartResponse;
+  const receivedAt = Date.now();
+  const request = (await response.json()) as SignInStartResponse;
+  return {
+    request,
+    deadline:
+      Date.parse(request.expiresAt) -
+      clockOffset(response, (sentAt + receivedAt) / 2),
+  };
+}
+
+// H18CBANANA-56: the browser's clock can differ from the backend's, so the countdown is
+// measured on backend time. The Date header is rounded down to the second, hence +500.
+function clockOffset(response: Response, localTime: number) {
+  const serverTime = Date.parse(response.headers.get("Date") ?? "");
+  return Number.isNaN(serverTime) ? 0 : serverTime + 500 - localTime;
 }
 
 // Plain fetch so the refusal code in the 401 body can be read
@@ -149,10 +169,10 @@ export function SignInFlow() {
   useEffect(() => {
     let cancelled = false;
     startRequest()
-      .then((request) => {
+      .then(({ request, deadline }) => {
         if (!cancelled) {
           setNow(Date.now());
-          setScreen({ kind: "signing-in", request });
+          setScreen({ kind: "signing-in", request, deadline });
         }
       })
       .catch(() => {
@@ -170,24 +190,28 @@ export function SignInFlow() {
     if (screen.kind !== "signing-in") {
       return;
     }
-    const { requestId, expiresAt, simulated } = screen.request;
-    const deadline = Date.parse(expiresAt);
+    const { requestId, simulated } = screen.request;
+    const { deadline } = screen;
     let cancelled = false;
     let busy = false;
     let finished = false;
 
-    // H18CBANANA-56: one request in flight at a time. At the deadline, make a final
-    // request and let the backend decide, so a wallet answer near expiry still counts.
-    async function tick() {
-      const current = Date.now();
-      setNow(current);
-      if (busy || finished) {
-        return;
-      }
-      const final = current >= deadline;
-      if (final) {
+    // Called when a check has no final answer. Past the deadline (plus grace for clock
+    // rounding) the backend should have answered, so stop and show the expired screen.
+    function giveUpIfPastDeadline() {
+      if (!cancelled && Date.now() >= deadline + DEADLINE_GRACE_MS) {
         finished = true;
         clearInterval(timer);
+        setScreen({ kind: "expired" });
+      }
+    }
+
+    // H18CBANANA-56: one request in flight at a time. Keep checking through the deadline
+    // and let the backend decide the outcome, so a wallet answer near expiry still counts.
+    async function tick() {
+      setNow(Date.now());
+      if (busy || finished) {
+        return;
       }
       busy = true;
       try {
@@ -217,14 +241,12 @@ export function SignInFlow() {
             code: poll.code,
             simulated,
           });
-        } else if (final) {
-          setScreen({ kind: "expired" });
+        } else {
+          giveUpIfPastDeadline();
         }
       } catch {
-        // A dropped poll is retried on the next tick; a dropped final poll ends as expired
-        if (final && !cancelled) {
-          setScreen({ kind: "expired" });
-        }
+        // A dropped poll is retried on the next tick until the deadline has passed
+        giveUpIfPastDeadline();
       } finally {
         busy = false;
       }
@@ -308,7 +330,7 @@ export function SignInFlow() {
   return (
     <SigningIn
       request={screen.request}
-      msLeft={Date.parse(screen.request.expiresAt) - now}
+      msLeft={screen.deadline - now}
     />
   );
 }

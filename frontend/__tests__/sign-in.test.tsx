@@ -217,6 +217,54 @@ test("a valid result found at the deadline still signs in", async () => {
   expect(resultCalls).toBe(1);
 });
 
+// H18CBANANA-56: the countdown follows the backend's clock, not the browser's
+test("a browser clock ahead of the backend does not end the request early", async () => {
+  let signedIn = false;
+  let resultCalls = 0;
+  backend({
+    "/api/auth/me": () =>
+      signedIn ? json({ userId: "u-1", roles: ["STUDENT"] }) : signedOut(),
+    "/api/auth/csrf": () => new Response(null, { status: 204 }),
+    "/api/auth/signin/start": () => {
+      // By the browser's clock the request has already expired; the backend's clock
+      // is 10 seconds behind, so about 9 seconds remain.
+      const response = startResponse(-1000);
+      response.headers.set(
+        "Date",
+        new Date(Date.now() - 10_000).toUTCString(),
+      );
+      return response;
+    },
+    "/api/auth/signin/result": () => {
+      resultCalls += 1;
+      if (resultCalls < 3) {
+        return json({ status: "PENDING" }, 202);
+      }
+      signedIn = true;
+      return json({
+        userId: "u-1",
+        roles: ["STUDENT"],
+        firstSignIn: false,
+        studentId: "z5123456",
+        verifiedAt: "2026-10-02T03:00:00Z",
+      });
+    },
+  });
+  renderSignIn();
+
+  await vi.waitFor(
+    () =>
+      expect(document.body.textContent).toMatch(
+        /Request expires in 00:0[89]/,
+      ),
+    { timeout: 4000 },
+  );
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"), {
+    timeout: 6000,
+  });
+  expect(screen.queryByText("This sign-in request has expired")).toBeNull();
+});
+
 test("the highest role picks the nav tabs", () => {
   expect(headerRoleFor(["STUDENT"])).toBe("student");
   expect(headerRoleFor(["STUDENT", "EXECUTIVE"])).toBe("executive");
