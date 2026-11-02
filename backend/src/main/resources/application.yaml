@@ -69,6 +69,11 @@ unswsoc:
     enabled: ${MEMBERSHIP_ISSUANCE_ENABLED:false}
     configuration-id: ${MEMBERSHIP_CONFIGURATION_ID:}
     issuer-origin: ${MEMBERSHIP_ISSUER_ORIGIN:}
+  membership-expiry:
+    enabled: ${MEMBERSHIP_EXPIRY_ENABLED:true}
+    # How long after startup the first run happens, then the gap between runs
+    initial-delay: ${MEMBERSHIP_EXPIRY_INITIAL_DELAY:PT1M}
+    interval: ${MEMBERSHIP_EXPIRY_INTERVAL:PT1H}
   vc:
     redis-namespace: ${VC_REDIS_NAMESPACE:unswsoc:vc}
     # EDU_VC client: "simulated" (test mode, default) or "credworks" (real CredWorks runtime)
