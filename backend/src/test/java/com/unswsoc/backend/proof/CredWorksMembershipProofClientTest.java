@@ -6,6 +6,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -44,8 +45,14 @@ class CredWorksMembershipProofClientTest {
                 .andExpect(header("X-Session-Capability", "c".repeat(43))).andRespond(withServerError());
         server.expect(requestTo("http://verifier.test/management/sessions/" + "s".repeat(43) + "/result"))
                 .andExpect(header("X-Session-Capability", "c".repeat(43)))
+                .andRespond(withStatus(org.springframework.http.HttpStatus.REQUEST_TIMEOUT)
+                        .body("{\"error\":{\"code\":\"REQUEST_DEADLINE\"}}")
+                        .contentType(MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://verifier.test/management/sessions/" + "s".repeat(43) + "/result"))
+                .andExpect(header("X-Session-Capability", "c".repeat(43)))
                 .andRespond(withSuccess(new ObjectMapper().writeValueAsString(body()), MediaType.APPLICATION_JSON));
         assertThat(client.start(REQUEST, NOW.minusSeconds(1)).expiresAt()).isEqualTo(NOW.plusSeconds(120));
+        assertThat(client.result(REQUEST, claim()).status()).isEqualTo(MembershipProofResult.Status.UNAVAILABLE);
         assertThat(client.result(REQUEST, claim()).status()).isEqualTo(MembershipProofResult.Status.UNAVAILABLE);
         assertThat(client.result(REQUEST, claim()).status()).isEqualTo(MembershipProofResult.Status.VERIFIED);
         server.verify();

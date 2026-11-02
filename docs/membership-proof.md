@@ -39,6 +39,8 @@ The adapter targets the retained-result contract in the
 [CredWorks runtime documentation at revision 239edc2](https://github.com/TDS-Digital-ID/credworks-integration/blob/239edc2278835685da1c7bbae64a2cbd50885ed6/apps/partner-runtime/openapi.json).
 Result POSTs may be repeated with the same bearer token, session capability and
 empty body while valid. Older read-once runtimes cannot establish retry acceptance.
+HTTP 408 request deadlines, rate limits and provider outages keep the same request
+available for retry; they are not credential refusals.
 Do not link this proof result to issuance in another service while it is being used.
 
 ## API and lifecycle

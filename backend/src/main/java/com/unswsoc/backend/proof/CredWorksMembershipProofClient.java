@@ -78,7 +78,7 @@ public class CredWorksMembershipProofClient {
             if (response.status() == 409 && "RESULT_PENDING".equals(errorCode(response.body()))) {
                 return new Decision(MembershipProofResult.Status.PENDING, null, null, null);
             }
-            if (response.status() >= 500 || response.status() == 429) {
+            if (response.status() >= 500 || response.status() == 429 || response.status() == 408) {
                 return unavailable();
             }
             if (response.status() != 200) {
