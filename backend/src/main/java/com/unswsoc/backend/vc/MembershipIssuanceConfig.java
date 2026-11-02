@@ -29,8 +29,8 @@ class MembershipIssuanceConfig {
 		if (!enabled) {
 			return new UnavailableMembershipCredentialIssuer();
 		}
-		String url = environment.getRequiredProperty("unswsoc.vc.credworks.management-url");
-		String token = environment.getRequiredProperty("unswsoc.vc.credworks.management-token");
+		String url = environment.getRequiredProperty("unswsoc.membership-issuance.management-url");
+		String token = environment.getRequiredProperty("unswsoc.membership-issuance.management-token");
 		String origin = environment.getRequiredProperty("unswsoc.membership-issuance.issuer-origin");
 		String configuration = environment.getRequiredProperty("unswsoc.membership-issuance.configuration-id");
 		if (url.isBlank() || token.isBlank() || origin.isBlank() || configuration.isBlank()) {
