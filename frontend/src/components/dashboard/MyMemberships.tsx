@@ -6,6 +6,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
 import { apiFetch } from "@/lib/api";
+import { formatSydneyDate } from "@/lib/dates";
 import type { MembershipStatus, MyMembershipResponse } from "@/lib/types";
 import { ExpiryReminder } from "./ExpiryReminder";
 
@@ -87,7 +88,7 @@ function Memberships({ load, now }: { load: Load; now: number }) {
       membership.societyName,
       membership.expiresAt === null
         ? "No expiry"
-        : formatDate(membership.expiresAt),
+        : formatSydneyDate(membership.expiresAt),
       <StatusBadge key="status" variant={STATUS_BADGE[membership.status]} />,
     ],
   }));
@@ -105,13 +106,4 @@ function Memberships({ load, now }: { load: Load; now: number }) {
       />
     </>
   );
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "Australia/Sydney",
-  });
 }
