@@ -276,14 +276,27 @@ class CredWorksVcPlatformClientTest {
 	}
 
 	@Test
-	void ambiguousFailureIsNeverRetriedAgainstTheNonIdempotentProvider() {
+	void lostResultIsRetriedWithTheSameProtectedSessionBeforeValidation() {
 		String requestId = startSignIn();
-		server.expect(requestTo(RESULT_URL)).andRespond(request -> {
-			throw new IOException("connection lost after provider consumed the result");
-		});
+		server.expect(requestTo(RESULT_URL)).andExpect(header("X-Session-Capability", CAPABILITY))
+				.andRespond(request -> {
+					throw new IOException("connection lost after provider delivered the result");
+				});
+		server.expect(requestTo(RESULT_URL)).andExpect(header("X-Session-Capability", CAPABILITY))
+				.andRespond(error(HttpStatus.SERVICE_UNAVAILABLE, "EVIDENCE_UNAVAILABLE"));
+		server.expect(requestTo(RESULT_URL)).andExpect(header("X-Session-Capability", CAPABILITY))
+				.andRespond(error(HttpStatus.TOO_MANY_REQUESTS, "SESSION_CAPACITY"));
+		server.expect(requestTo(RESULT_URL)).andExpect(header("X-Session-Capability", CAPABILITY))
+				.andRespond(error(HttpStatus.REQUEST_TIMEOUT, "REQUEST_DEADLINE"));
+		server.expect(requestTo(RESULT_URL)).andExpect(header("X-Session-Capability", CAPABILITY))
+				.andRespond(verified(requestId, evidence(), Map.of("enrolled", true,
+						"institution_id", "unsw", "student_id", "z1234567")));
 
-		assertThat(client.fetchResult(requestId).status()).isEqualTo(PresentationStatus.FAILED);
-		assertThat(client.fetchResult(requestId).reasonCode()).isEqualTo("RESULT_UNCERTAIN");
+		for (int outage = 0; outage < 4; outage++) {
+			assertThat(client.fetchResult(requestId).reasonCode()).isEqualTo("RUNTIME_UNAVAILABLE");
+		}
+		assertThat(client.fetchResult(requestId).isValid()).isTrue();
+		assertThat(client.fetchResult(requestId).reasonCode()).isEqualTo("REQUEST_NOT_FOUND");
 		server.verify();
 	}
 

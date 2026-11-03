@@ -80,14 +80,10 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 			return unavailable(claim.state(), false);
 		}
 		PresentationResult result = consumeResult(requestId, claim.request());
-		if (result.status() == PresentationStatus.PENDING) {
+		if (result.status() == PresentationStatus.PENDING || "RUNTIME_UNAVAILABLE".equals(result.reasonCode())) {
+			// Current CredWorks retains ordinary results. Re-read the same protected session after an outage.
 			return sessions.release(requestId, claim.owner(), clock.instant())
 					? result : unavailable(VcRequestStore.State.UNCERTAIN, false);
-		}
-		if ("RUNTIME_UNAVAILABLE".equals(result.reasonCode())) {
-			// The provider may have consumed its result before the connection failed.
-			sessions.uncertain(requestId, claim.owner(), clock.instant());
-			return result;
 		}
 		return sessions.complete(requestId, claim.owner(), clock.instant())
 				? result : unavailable(VcRequestStore.State.UNCERTAIN, false);
@@ -113,7 +109,10 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 					.retrieve()
 					.body(ResultBody.class);
 		} catch (RestClientException e) {
-			String code = errorCode(e);
+			String code = e instanceof RestClientResponseException response
+					&& (response.getStatusCode().is5xxServerError() || response.getStatusCode().value() == 429
+							|| response.getStatusCode().value() == 408)
+					? "RUNTIME_UNAVAILABLE" : errorCode(e);
 			if (RESULT_PENDING.equals(code)) {
 				return PresentationResult.pending(false);
 			}

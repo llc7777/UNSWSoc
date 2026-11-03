@@ -18,13 +18,13 @@ class MembershipIssuanceConfig {
 
 	@Bean
 	@ConditionalOnProperty(name = "unswsoc.vc.mode", havingValue = "simulated", matchIfMissing = true)
-	SimulatedMembershipCredentialIssuer simulatedMembershipCredentialIssuer() {
-		return new SimulatedMembershipCredentialIssuer(Clock.systemUTC());
+	SimulatedMembershipCredentialIssuer simulatedMembershipCredentialIssuer(Clock clock) {
+		return new SimulatedMembershipCredentialIssuer(clock);
 	}
 
 	@Bean
 	@ConditionalOnProperty(name = "unswsoc.vc.mode", havingValue = "credworks")
-	MembershipCredentialIssuer credWorksMembershipCredentialIssuer(Environment environment,
+	MembershipCredentialIssuer credWorksMembershipCredentialIssuer(Environment environment, Clock clock,
 			@Value("${unswsoc.membership-issuance.enabled:false}") boolean enabled) {
 		if (!enabled) {
 			return new UnavailableMembershipCredentialIssuer();
@@ -41,6 +41,6 @@ class MembershipIssuanceConfig {
 		factory.setReadTimeout(Duration.ofSeconds(5));
 		return new CredWorksMembershipCredentialIssuer(RestClient.builder().baseUrl(url)
 				.defaultHeader("Authorization", "Bearer " + token).requestFactory(factory).build(),
-				URI.create(origin), Clock.systemUTC());
+				URI.create(origin), clock);
 	}
 }

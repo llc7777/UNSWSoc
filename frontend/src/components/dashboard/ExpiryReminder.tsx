@@ -1,4 +1,5 @@
 import { AlertBanner } from "@/components/shared/AlertBanner";
+import { formatSydneyDate } from "@/lib/dates";
 import type { MyMembershipResponse } from "@/lib/types";
 
 const REMINDER_DAYS = 14;
@@ -42,20 +43,11 @@ export function ExpiryReminder({
       <ul className="flex flex-col gap-1">
         {soon.map(({ membership, ends }) => (
           <li key={membership.societyId}>
-            {membership.societyName} ends on {formatDate(ends)}.
+            {membership.societyName} ends on {formatSydneyDate(ends)}.
           </li>
         ))}
       </ul>
       <p>Apply again from the society&apos;s page once it expires to renew.</p>
     </AlertBanner>
   );
-}
-
-function formatDate(time: number) {
-  return new Date(time).toLocaleDateString("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "Australia/Sydney",
-  });
 }

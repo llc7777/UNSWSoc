@@ -199,7 +199,7 @@ Redis also coordinates presentation allocation and cooldown per browser session.
 Concurrent starts across instances reuse one presentation, and polling checks its
 shared browser binding instead of a potentially stale HTTP session wrapper.
 
-Lua scripts claim a request atomically before a destructive provider call:
+Lua scripts claim a request atomically before a provider result read:
 `PENDING -> PROCESSING -> COMPLETED`. A nonfinal provider result releases the claim
 back to PENDING; competing polls receive pending status. A fencing owner token and
 bounded processing lease prevent competing consumers from finalizing the same request.
@@ -207,13 +207,23 @@ TTL and an explicit deadline check reject expired requests. Sensitive fields exp
 at the request deadline and are removed on terminal transitions; short-lived outcome
 markers distinguish terminal/replayed requests without retaining capability values.
 
-An external consume call cannot share a transaction with Redis. A timeout, uncertain
-remote outcome, or expired processing lease therefore becomes terminal UNCERTAIN;
-it is not blindly retried against a non-idempotent provider. The user starts a new
-sign-in after refusal. This avoids an indefinitely locked request and duplicate
-confirmation, but cannot guarantee exactly-once remote consumption or recover an
-external result lost between provider success and a crash. Membership issuance
-remains a separate, explicitly limited contract below.
+The current CredWorks ordinary result endpoint retains delivery for retries and
+rechecks authority, status and evidence deadlines on every read. A lost response,
+HTTP 408/429 or upstream 5xx releases our processing claim for a retry with the exact
+same session and private capability, without allocating another presentation.
+The browser receives retryable HTTP 503 with `Retry-After`; its binding and pre-auth
+session survive, and no account/session callback runs during an outage. The explicit
+simulator's SERVICE_OUTAGE outcome uses the same availability response until expiry.
+
+Only result retrieval is retryable. Once validation finishes, our request becomes
+terminal before account callbacks begin, so a replay cannot repeat account or session
+effects. An expired processing lease or crash remains terminal UNCERTAIN rather than
+loosening ownership fencing. Original request and evidence deadlines still apply.
+Use a runtime implementing the retained-result contract in
+[CredWorks revision 239edc2](https://github.com/TDS-Digital-ID/credworks-integration/blob/239edc2278835685da1c7bbae64a2cbd50885ed6/apps/partner-runtime/src/sessions.ts#L324);
+the older read-once runtime cannot provide response-loss recovery. Membership offer
+creation remains a separate operation without an idempotency guarantee and is never
+automatically retried by this change.
 
 Redis has a dedicated named volume with AOF and `appendfsync everysec`. A backend
 restart can reuse surviving Redis state. Redis restart recovery relies on its AOF;
@@ -684,11 +694,11 @@ can have only one job, including under concurrent approvals. The society must
 still be approved by an admin and its requester must match the membership holder.
 Changing presidents later does not create another founder job.
 
-Flyway migration `V6__founder_membership_issuance.sql` preserves existing
-application jobs while adding the founder source and its constraints. V6 follows
-the applied V3 society-links schema and avoids the V4/V5 numbers currently used by
-other pending MRs. Recheck the next available version immediately before merge;
-these unmerged migration numbers are provisional. Never append new DDL to applied
+Flyway migration `V8__founder_membership_issuance.sql` preserves existing
+application jobs while adding the founder source and its constraints. V8 follows
+the applied V3 society-links schema and avoids the V4/V5/V6 numbers currently used
+by other pending MRs. V8 was unused when checked, but is provisional. Recheck
+the next available version immediately before merge. Never append new DDL to applied
 V3. Hibernate validates the resulting schema without changing it.
 
 The job starts at `WAITING_FOR_HOLDER`, not `PENDING` or `ISSUED`. Approval does not
@@ -706,7 +716,7 @@ start an offer and refresh its status; the dashboard provides the wallet handoff
 Old queued terms cannot issue a credential for a renewed or revoked membership.
 Real wallet receipt and compatibility remain acceptance work, so the story stays open.
 
-The unmerged `V7__membership_issuance_attempts.sql` migration creates the durable
+The unmerged `V9__membership_issuance_attempts.sql` migration creates the durable
 issuance-attempt store after the founder migration. Its version must be rechecked
 against `dev` before merge too.
 
@@ -730,6 +740,9 @@ The public issuer origin can differ from its private management URL. Do not expo
 the private connection, tokens, raw credentials or capabilities in tickets or logs.
 
 ## Project structure
+
+The executive membership proof flow, API, separate verifier configuration and
+remaining real-wallet acceptance are documented in [Membership proof](docs/membership-proof.md).
 
 - `backend/`: Spring Boot controllers, services, entities, repositories, VC adapters,
   Flyway migrations and JUnit tests.
@@ -761,6 +774,35 @@ claim, an issuance result or a reservation. It must not be cached as permission
 for later dispatch. The delivery service rechecks eligibility before dispatch and
 coordinates its immutable attempt with the sending marker. The eligibility check
 itself does not change stored state or make an issuer call.
+
+## Time and date policy
+
+Store business timestamps as UTC instants. Services and VC adapters use the shared
+Spring `Clock` bean from `ClockConfig`; its default is `Clock.systemUTC()`. Tests can
+replace that bean to exercise exact expiry and calendar boundaries without sleeping.
+
+Membership applications, review decisions, Sydney year-end membership terms,
+membership expiry, issuance eligibility and Redis sign-in coordination already use
+this clock. The remaining reconciliation makes sign-in verification records and VC
+bean wiring use it too. Verification timestamps retain PostgreSQL microsecond precision.
+
+`User.createdAt` / `updatedAt` and `Society.createdAt` / `updatedAt` deliberately use
+wall time in JPA lifecycle callbacks. They describe when application data was saved,
+not credential verification, membership validity, cooldowns or eligibility. Society
+profile edits also touch `updatedAt` so changing only its links updates the parent
+record. These persistence timestamps are not controlled by a fixed business clock;
+do not use them to decide expiry or access.
+
+Date labels in sign-in, applications, membership, dashboard and society flows reuse
+`frontend/src/lib/dates.ts`, with locale `en-AU` and timezone `Australia/Sydney`.
+Format the complete API instant directly; do not strip its offset or derive the
+calendar year in the browser's timezone. Sydney daylight saving is handled by `Intl`.
+The backend clock stays in UTC; Sydney rules apply when deriving a business calendar
+date or displaying one.
+
+The reconciliation is covered by `UserServiceAccountTest`, `VcPlatformConfigTest`,
+`MembershipIssuanceConfigTest` and frontend date/sign-in regressions. Existing
+membership boundary tests and the profile links-only timestamp test remain in place.
 
 ## Git workflow
 

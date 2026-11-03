@@ -71,6 +71,19 @@ unswsoc:
     management-token: ${MEMBERSHIP_ISSUANCE_MANAGEMENT_TOKEN:}
     configuration-id: ${MEMBERSHIP_CONFIGURATION_ID:}
     issuer-origin: ${MEMBERSHIP_ISSUER_ORIGIN:}
+  membership-proof:
+    mode: ${MEMBERSHIP_PROOF_MODE:disabled}
+    management-url: ${MEMBERSHIP_PROOF_MANAGEMENT_URL:}
+    management-token: ${MEMBERSHIP_PROOF_MANAGEMENT_TOKEN:}
+    configuration-id: ${MEMBERSHIP_PROOF_CONFIGURATION_ID:}
+    profile: ${MEMBERSHIP_PROOF_PROFILE:}
+    definition-id: ${MEMBERSHIP_PROOF_DEFINITION_ID:}
+    definition-version: ${MEMBERSHIP_PROOF_DEFINITION_VERSION:}
+    credential-type: ${MEMBERSHIP_PROOF_CREDENTIAL_TYPE:}
+    issuer-did: ${MEMBERSHIP_PROOF_ISSUER_DID:}
+    verifier-did: ${MEMBERSHIP_PROOF_VERIFIER_DID:}
+    issuer-key-thumbprint: ${MEMBERSHIP_PROOF_ISSUER_KEY_THUMBPRINT:}
+    verifier-key-thumbprint: ${MEMBERSHIP_PROOF_VERIFIER_KEY_THUMBPRINT:}
   membership-expiry:
     enabled: ${MEMBERSHIP_EXPIRY_ENABLED:true}
     # How long after startup the first run happens, then the gap between runs

@@ -10,7 +10,7 @@ The team still needs to verify its CredWorks issuer/verifier setup and register 
 
 The course operator now supplies team addresses and a private starter package, so buying a separate domain is no longer a prerequisite. Follow the current [team setup guide](https://credworks.xyz/developers): extract the complete starter, keep its tunnel credential private, start Docker, and run `./setup` from that folder. Windows setup uses a Docker-enabled WSL2 Linux terminal. Preserve the setup state and Docker volumes when retrying setup. The automated `TEAM_READY: Eligibility checked` result verifies synthetic student eligibility, not custom membership issuance or Android wallet receipt.
 
-An operator must confirm the partner issuer runtime, its database and assigned HTTPS address, register a membership definition, obtain its signed issuer authorization and configure the runtime to use it. Use the upstream [partner setup](https://credworks.xyz/developers/partner-quickstart), [definitions](https://credworks.xyz/developers/partner-definitions) and [API](https://credworks.xyz/developers/partner-api). This adapter was checked against upstream commit `f65b98e6de2f79bfaf70fa5bc211cc78c254d00e`; compatibility with the supplied starter still requires live verification.
+An operator must confirm the partner issuer runtime, its database and assigned HTTPS address, register a membership definition, obtain its signed issuer authorization and configure the runtime to use it. Use the upstream [partner setup](https://credworks.xyz/developers/partner-quickstart), [definitions](https://credworks.xyz/developers/partner-definitions) and [API](https://credworks.xyz/developers/partner-api). This adapter was checked against upstream commit `239edc2278835685da1c7bbae64a2cbd50885ed6`; compatibility with the supplied starter still requires live verification.
 
 Proposed subject mapping, pending operator approval:
 
@@ -20,17 +20,34 @@ Proposed subject mapping, pending operator approval:
 | `society_id` | string | That membership's society UUID |
 | `member` | boolean | Literal `true`, only after current eligibility checks |
 
-The definition should require those three claims, allow the full membership term (up to a calendar year), and define a selective disclosure profile suitable for #20. Choose a definition ID under the actual registered issuer namespace, an immutable version and credential type. Do not register placeholder origins or assume the example is already authorized. No zID, name or email is sent in the membership credential.
+The definition should require those three claims, cover the full membership term
+and define a selective disclosure profile suitable for #20. The current registry
+bounds its maximum validity at 31,536,000 seconds (365 days). Resolve any longer
+term, including a 366-day calendar year, with the operator before enabling
+issuance. Choose a definition ID under the actual registered issuer namespace,
+an immutable version and credential type. Do not register placeholder origins or
+assume the example is already authorized. No zID, name or email is sent in the
+membership credential.
 
-In a protected local `.env` file, set the existing `VC_MODE=credworks`, management URL/token and Education trust pins, plus:
+In a protected local `.env` file, configure Education sign-in with `VC_MODE=credworks`,
+`VC_MANAGEMENT_URL`, `VC_MANAGEMENT_TOKEN` and its Education trust pins. Membership
+issuance requires its own management connection. After operator approval, set:
 
 ```dotenv
 MEMBERSHIP_ISSUANCE_ENABLED=true
+MEMBERSHIP_ISSUANCE_MANAGEMENT_URL=<private issuer management base URL>
+MEMBERSHIP_ISSUANCE_MANAGEMENT_TOKEN=<protected issuer management token>
 MEMBERSHIP_CONFIGURATION_ID=<exact registered runtime configuration ID>
 MEMBERSHIP_ISSUER_ORIGIN=https://<actual issuer hostname>
 ```
 
-Both Docker startup modes pass these settings through. Keep the runtime management API on a private network reachable by the backend. Never paste its bearer token into Jira, chat, source control or an MR. Keep issuer state and the application PostgreSQL database persistent and backed up.
+Both Docker startup modes pass these settings through. Issuance never falls back
+to Education's management credentials. If the operator approves a shared runtime,
+set both connection groups explicitly. The public issuer origin may differ from
+the private management URL. Membership proof has separate verifier settings in
+the [proof guide](membership-proof.md#modes-and-operator-configuration).
+
+Keep the runtime management API on a private network reachable by the backend. Never paste its bearer token into Jira, chat, source control or an MR. Keep issuer state and the application PostgreSQL database persistent and backed up.
 
 ## Holder authorization and privacy
 

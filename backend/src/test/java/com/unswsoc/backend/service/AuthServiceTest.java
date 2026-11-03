@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -197,6 +198,17 @@ class AuthServiceTest {
 	void validResultCreatesAccountAndSession() {
 		UUID userId = validResultFor("z1234567", true);
 		String preAuthId = session.getId();
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(
+				PresentationResult.refused(PresentationStatus.FAILED, "RUNTIME_UNAVAILABLE", false),
+				PresentationResult.valid(new VerifiedClaims("unsw", "z1234567"), false));
+		assertThatThrownBy(() -> service.completeSignIn(REQUEST_ID, req, res))
+				.isInstanceOfSatisfying(SignInUnavailableException.class,
+						e -> assertThat(e.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+		assertThat(session.isInvalid()).isFalse();
+		assertThat(session.getId()).isEqualTo(preAuthId);
+		assertThat(session.getAttribute(AuthService.PENDING_REQUEST)).isEqualTo(REQUEST_ID);
+		verify(coordinator, never()).clear(anyString(), anyString());
+		verifyNoInteractions(users, contexts, csrf);
 
 		var signedIn = service.completeSignIn(REQUEST_ID, req, res).orElseThrow();
 
