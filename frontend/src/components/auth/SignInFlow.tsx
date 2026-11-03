@@ -211,43 +211,54 @@ export function SignInFlow() {
         return;
       }
       busy = true;
+      let poll: PollResult;
       try {
-        const poll = await pollResult(requestId);
-        if (cancelled) {
-          return;
-        }
-        if (poll.kind === "signed-in") {
-          clearInterval(timer);
-          if (poll.result.firstSignIn) {
-            // Show what was stored first. refresh() runs on "Go to my dashboard",
-            // since a signed-in `me` redirects straight to the dashboard.
-            setScreen({
-              kind: "account-ready",
-              studentId: poll.result.studentId,
-              verifiedAt: new Date(poll.result.verifiedAt),
-            });
-          } else {
-            await refresh();
-            router.replace("/dashboard");
-          }
-        } else if (poll.kind === "refused") {
-          clearInterval(timer);
-          setScreen({
-            kind: "refused",
-            message: (poll.code && REFUSALS[poll.code]) || DEFAULT_REFUSAL,
-            code: poll.code,
-            simulated,
-          });
-        } else {
-          giveUpIfPastDeadline();
-        }
+        poll = await pollResult(requestId);
       } catch {
         // A dropped or timed-out poll is retried on the next tick until the deadline
         // has passed, then ends on the expired screen
         giveUpIfPastDeadline();
+        return;
       } finally {
         busy = false;
       }
+      if (cancelled) {
+        return;
+      }
+      if (poll.kind === "pending") {
+        giveUpIfPastDeadline();
+        return;
+      }
+
+      // A final answer uses up the request: no more checks from the timer or from the
+      // tab becoming visible, and nothing after this point can show "expired".
+      finished = true;
+      clearInterval(timer);
+      if (poll.kind === "refused") {
+        setScreen({
+          kind: "refused",
+          message: (poll.code && REFUSALS[poll.code]) || DEFAULT_REFUSAL,
+          code: poll.code,
+          simulated,
+        });
+        return;
+      }
+      if (poll.result.firstSignIn) {
+        // Show what was stored first. refresh() runs on "Go to my dashboard",
+        // since a signed-in `me` redirects straight to the dashboard.
+        setScreen({
+          kind: "account-ready",
+          studentId: poll.result.studentId,
+          verifiedAt: new Date(poll.result.verifiedAt),
+        });
+        return;
+      }
+      try {
+        await refresh();
+      } catch {
+        // Signed in on the server either way; the dashboard loads the user itself
+      }
+      router.replace("/dashboard");
     }
 
     const timer = setInterval(tick, TICK_MS);
