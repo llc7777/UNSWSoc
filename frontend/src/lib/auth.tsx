@@ -12,10 +12,14 @@ import type { HeaderRole } from "@/components/shared/Header";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { MeResponse, RoleName } from "@/lib/types";
 
+export type AuthStatus = "loading" | "signed-in" | "signed-out" | "unavailable";
+
 type AuthState = {
   me: MeResponse | null;
+  status: AuthStatus;
   loading: boolean;
-  refresh: () => Promise<MeResponse | null>;
+  refresh: () => Promise<void>;
+  forget: () => void;
   signOut: () => Promise<void>;
 };
 
@@ -45,8 +49,12 @@ export function roleLabelFor(roles: RoleName[]) {
 // null when nobody is signed in (401)
 async function loadMe(): Promise<MeResponse | null> {
   try {
-    const response = await apiFetch("/auth/me");
-    return (await response.json()) as MeResponse;
+    const response = await apiFetch("/auth/me", { signal: AbortSignal.timeout(10_000) });
+    const body: unknown = await response.json();
+    if (typeof body !== "object" || body === null || !("userId" in body) || typeof body.userId !== "string") {
+      throw new Error("Malformed /auth/me response")
+    }
+    return body as MeResponse;
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       return null;
@@ -58,38 +66,45 @@ async function loadMe(): Promise<MeResponse | null> {
 /** Loads the signed-in user (GET /auth/me) and shares it with every page. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<MeResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<AuthStatus>("loading");
 
-  const refresh = useCallback(async () => {
-    const user = await loadMe().catch(() => null);
-    setMe(user);
-    setLoading(false);
-    return user;
+   // H18CBANANA-57: only a 401 signs the user out. Any other failure keeps the current
+  // user (if any) and marks the backend unavailable, so the page is not thrown away.
+  const load = useCallback(async (isCancelled: () => boolean = () => false) => {
+    try {
+      const user = await loadMe();
+      if (isCancelled()) return;
+      setMe(user);
+      setStatus(user === null ? "signed-out" : "signed-in");
+    } catch {
+      if (isCancelled()) return;
+      setStatus("unavailable");
+    }
   }, []);
 
+  const refresh = useCallback(() => load(), [load]);
+
+  const forget = useCallback(() => {
+    setMe(null);
+    setStatus("signed-out");  
+  }, [])
+  
   const signOut = useCallback(async () => {
     await apiFetch("/auth/csrf");
     await apiFetch("/auth/logout", { method: "POST" });
-    setMe(null);
-  }, []);
+    forget();
+  }, [forget]);
 
   useEffect(() => {
     let cancelled = false;
-    loadMe()
-      .catch(() => null)
-      .then((user) => {
-        if (!cancelled) {
-          setMe(user);
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    void load(() => cancelled);
+      return () => {
+        cancelled = true;
+      };
+  }, [load]);
 
   return (
-    <AuthContext.Provider value={{ me, loading, refresh, signOut }}>
+    <AuthContext.Provider value={{ me, status, loading: status == "loading", refresh, forget, signOut }}>
       {children}
     </AuthContext.Provider>
   );
