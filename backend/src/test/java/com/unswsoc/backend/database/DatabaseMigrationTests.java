@@ -141,9 +141,46 @@ class DatabaseMigrationTests {
 	}
 
 	@Test
-	void founderUpgradePreservesApplicationJobsAndEnforcesOneApprovalSource() throws Exception {
+	void versionThreeUpgradePreservesExactIdentifiersAndNullableUniqueIndex() throws Exception {
 		withIsolatedSchema((schema, connection) -> {
 			Flyway.configure().configuration(flyway(schema).getConfiguration()).target("3").load().migrate();
+			execute(connection, studentAccount(UUID.randomUUID(), "lower@example.test", "z1234567"));
+			execute(connection, studentAccount(UUID.randomUUID(), "upper@example.test", "Z1234567"));
+			execute(connection, studentAccount(UUID.randomUUID(), "null-one@example.test", null));
+			execute(connection, studentAccount(UUID.randomUUID(), "null-two@example.test", null));
+			String rows = userRowsFingerprint(connection);
+			String index;
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT pg_get_indexdef('uk_user_student_id'::regclass)")) {
+				result.next();
+				index = result.getString(1);
+			}
+
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+
+			assertEquals(rows, userRowsFingerprint(connection));
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT pg_get_indexdef('uk_user_student_id'::regclass)")) {
+				result.next();
+				assertEquals(index, result.getString(1));
+			}
+			assertEquals(128, count(connection, "SELECT character_maximum_length FROM information_schema.columns "
+					+ "WHERE table_schema = '" + schema + "' AND table_name = 'users' AND column_name = 'student_id'"));
+			execute(connection, studentAccount(UUID.randomUUID(), "opaque@example.test", "opaque_" + "Ab9".repeat(12) + "X"));
+			execute(connection, studentAccount(UUID.randomUUID(), "maximum@example.test", "x".repeat(128)));
+			assertEquals("23505", assertThrows(SQLException.class, () -> execute(connection,
+					studentAccount(UUID.randomUUID(), "duplicate@example.test", "z1234567"))).getSQLState());
+			assertEquals("22001", assertThrows(SQLException.class, () -> execute(connection,
+					studentAccount(UUID.randomUUID(), "too-long@example.test", "x".repeat(129)))).getSQLState());
+			validateWithHibernate(schema);
+		});
+	}
+
+
+	@Test
+	void founderUpgradePreservesApplicationJobsAndEnforcesOneApprovalSource() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().configuration(flyway(schema).getConfiguration()).target("10").load().migrate();
 			UUID holder = UUID.randomUUID();
 			UUID admin = UUID.randomUUID();
 			UUID society = UUID.randomUUID();

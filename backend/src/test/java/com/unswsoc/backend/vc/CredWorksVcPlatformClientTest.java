@@ -82,19 +82,24 @@ class CredWorksVcPlatformClientTest {
 		assertThat(request.simulated()).isFalse();
 	}
 
-	@Test
-	void verifiedResultReturnsTheDisclosedClaims() {
+	@ParameterizedTest
+	@MethodSource("studentIdentifiers")
+	void verifiedResultReturnsTheDisclosedClaims(String studentId) {
 		String requestId = startSignIn();
 		server.expect(requestTo(RESULT_URL))
 				.andExpect(method(HttpMethod.POST))
 				.andExpect(header("X-Session-Capability", CAPABILITY))
-				.andRespond(verified(requestId, evidence(), Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567")));
+				.andRespond(verified(requestId, evidence(), Map.of("enrolled", true, "institution_id", "unsw", "student_id", studentId)));
 
 		PresentationResult result = client.fetchResult(requestId);
 
 		assertThat(result.isValid()).isTrue();
 		assertThat(result.simulated()).isFalse();
-		assertThat(result.claims()).isEqualTo(new VerifiedClaims("unsw", "z1234567"));
+		assertThat(result.claims()).isEqualTo(new VerifiedClaims("unsw", studentId));
+	}
+
+	static Stream<String> studentIdentifiers() {
+		return Stream.of("z1234567", "opaque_" + "Ab9".repeat(12) + "X", "x".repeat(128));
 	}
 
 	@ParameterizedTest
@@ -156,13 +161,20 @@ class CredWorksVcPlatformClientTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({"institution_id,other", "enrolled,true", "extra_claim,unexpected"})
-	void wrongInstitutionTypesAndExtraDisclosuresAreRefused(String field, String value) {
+	@MethodSource("invalidDisclosures")
+	void wrongInstitutionTypesAndExtraDisclosuresAreRefused(String field, Object value) {
 		String requestId = startSignIn();
 		Map<String, Object> claims = new LinkedHashMap<>(Map.of("enrolled", true, "institution_id", "unsw", "student_id", "z1234567"));
 		claims.put(field, value);
 		server.expect(requestTo(RESULT_URL)).andRespond(verified(requestId, evidence(), claims));
 		assertThat(client.fetchResult(requestId).isValid()).isFalse();
+	}
+
+	static Stream<Arguments> invalidDisclosures() {
+		return Stream.of(Arguments.of("institution_id", "other"), Arguments.of("enrolled", "true"),
+				Arguments.of("extra_claim", "unexpected"), Arguments.of("student_id", 42),
+				Arguments.of("student_id", "x".repeat(129)), Arguments.of("student_id", " leading"),
+				Arguments.of("student_id", "id\u0000x"));
 	}
 
 	@Test
