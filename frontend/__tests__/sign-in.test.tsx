@@ -4,9 +4,11 @@ import { SignInFlow } from "../src/components/auth/SignInFlow";
 import { AuthProvider, headerRoleFor } from "../src/lib/auth";
 
 const replace = vi.fn();
+// One object, like Next's router, so effects that depend on it are not restarted every render
+const router = { replace };
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace }),
+  useRouter: () => router,
   usePathname: () => "/sign-in",
 }));
 
@@ -40,15 +42,20 @@ function startResponse(expiresInMs = 120_000) {
   });
 }
 
-type Routes = Record<string, () => Response>;
+type Routes = Record<
+  string,
+  (init?: RequestInit) => Response | Promise<Response>
+>;
 
 function backend(routes: Routes) {
-  fetchMock.mockImplementation(async (input) => {
+  fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     const key = Object.keys(routes).find((path) => url.endsWith(path));
-    return key ? routes[key]() : new Response(null, { status: 404 });
+    return key ? routes[key](init) : new Response(null, { status: 404 });
   });
 }
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function renderSignIn() {
   render(
@@ -267,6 +274,63 @@ test("a browser clock ahead of the backend does not end the request early", asyn
   });
   expect(screen.queryByText("This sign-in request has expired")).toBeNull();
 });
+
+// H18CBANANA-56 review: time the backend spends starting the request is not clock skew
+test("a slow start with matching clocks keeps the full countdown", async () => {
+  backend({
+    "/api/auth/me": signedOut,
+    "/api/auth/csrf": () => new Response(null, { status: 204 }),
+    "/api/auth/signin/start": async () => {
+      await wait(5000);
+      // The backend stamps Date as it sends the response, with a minute left
+      const response = startResponse(60_000);
+      response.headers.set("Date", new Date().toUTCString());
+      return response;
+    },
+    "/api/auth/signin/result": () => json({ status: "PENDING" }, 202),
+  });
+  renderSignIn();
+
+  // Measuring from when the request was sent would show about 00:57 here
+  await vi.waitFor(
+    () =>
+      expect(document.body.textContent).toMatch(
+        /Request expires in 01:0[01]/,
+      ),
+    { timeout: 8000 },
+  );
+}, 15_000);
+
+// H18CBANANA-56 review: a stalled result check must not hold the page at 00:00
+test("a stalled result check past the deadline ends on the expired screen", async () => {
+  let resultCalls = 0;
+  backend({
+    "/api/auth/me": signedOut,
+    "/api/auth/csrf": () => new Response(null, { status: 204 }),
+    "/api/auth/signin/start": () => startResponse(-1000),
+    "/api/auth/signin/result": (init) => {
+      resultCalls += 1;
+      // Never answers; only the page's own timeout ends it
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("The operation timed out.", "TimeoutError")),
+        );
+      });
+    },
+  });
+  renderSignIn();
+
+  expect(
+    await screen.findByText(
+      "This sign-in request has expired",
+      {},
+      { timeout: 9000 },
+    ),
+  ).toBeDefined();
+  expect(screen.getByRole("button", { name: "Start again" })).toBeDefined();
+  // Still one request in flight at a time
+  expect(resultCalls).toBe(1);
+}, 15_000);
 
 test("the highest role picks the nav tabs", () => {
   expect(headerRoleFor(["STUDENT"])).toBe("student");

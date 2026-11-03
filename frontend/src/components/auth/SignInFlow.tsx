@@ -71,25 +71,28 @@ function csrfHeader(): Record<string, string> {
 // Covers the Date header's one-second rounding and the time a request takes.
 export const DEADLINE_GRACE_MS = 2000;
 
+// A result check that takes longer than this is abandoned, so a stalled request can
+// never hold up the next check or the expired screen.
+export const POLL_TIMEOUT_MS = 5000;
+
 async function startRequest() {
   await apiFetch("/auth/csrf");
-  const sentAt = Date.now();
   const response = await apiFetch("/auth/signin/start", { method: "POST" });
   const receivedAt = Date.now();
   const request = (await response.json()) as SignInStartResponse;
   return {
     request,
-    deadline:
-      Date.parse(request.expiresAt) -
-      clockOffset(response, (sentAt + receivedAt) / 2),
+    deadline: Date.parse(request.expiresAt) - clockOffset(response, receivedAt),
   };
 }
 
 // H18CBANANA-56: the browser's clock can differ from the backend's, so the countdown is
-// measured on backend time. The Date header is rounded down to the second, hence +500.
-function clockOffset(response: Response, localTime: number) {
+// measured on backend time. The backend writes the Date header as it sends the response,
+// after any processing, so it is compared with when the response arrived, not when the
+// request was sent. The header is rounded down to the second, hence +500.
+function clockOffset(response: Response, receivedAt: number) {
   const serverTime = Date.parse(response.headers.get("Date") ?? "");
-  return Number.isNaN(serverTime) ? 0 : serverTime + 500 - localTime;
+  return Number.isNaN(serverTime) ? 0 : serverTime + 500 - receivedAt;
 }
 
 // Plain fetch so the refusal code in the 401 body can be read
@@ -103,6 +106,7 @@ async function pollResult(requestId: string): Promise<PollResult> {
     },
     body: JSON.stringify({ requestId }),
     credentials: "same-origin",
+    signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
   });
   if (response.status === 202) {
     return { kind: "pending" };
@@ -238,7 +242,8 @@ export function SignInFlow() {
           giveUpIfPastDeadline();
         }
       } catch {
-        // A dropped poll is retried on the next tick until the deadline has passed
+        // A dropped or timed-out poll is retried on the next tick until the deadline
+        // has passed, then ends on the expired screen
         giveUpIfPastDeadline();
       } finally {
         busy = false;
