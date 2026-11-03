@@ -1,12 +1,10 @@
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import type { MyMembershipResponse } from "@/lib/types";
-
-const REMINDER_DAYS = 14;
-const DAY_MS = 24 * 60 * 60 * 1000;
+import { REMINDER_WINDOW_MS } from "@/lib/useMyMemberships";
 
 /** Active memberships that end within the next 14 days, soonest first. */
 function endingSoon(memberships: MyMembershipResponse[], now: number) {
-  const cutoff = now + REMINDER_DAYS * DAY_MS;
+  const cutoff = now + REMINDER_WINDOW_MS;
   return memberships
     .flatMap((membership) =>
       membership.status === "ACTIVE" && membership.expiresAt !== null

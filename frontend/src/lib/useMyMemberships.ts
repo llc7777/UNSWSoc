@@ -13,17 +13,27 @@ export type MembershipsLoad =
 const MAX_TIMER_MS = 2_147_483_647;
 // Wait a moment past the expiry so the backend agrees it has passed
 const EXPIRY_GRACE_MS = 1000;
+/** How long before expiry the dashboard reminder appears (H18CBANANA-30). */
+export const REMINDER_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+// An ACTIVE answer for a membership that has already ended is checked again a few times, then trusted,
+// so a backend whose clock is behind can't cause endless refreshing
+const MAX_STALE_RECHECKS = 3;
 
-/** When the soonest active membership on the list ends, if any end in the future. */
-function nextExpiry(memberships: MyMembershipResponse[], now: number) {
+/** When each active membership on the list ends. */
+function activeEnds(memberships: MyMembershipResponse[]) {
+  return memberships.flatMap((membership) =>
+    membership.status === "ACTIVE" && membership.expiresAt !== null
+      ? [Date.parse(membership.expiresAt)]
+      : [],
+  );
+}
+
+/** The soonest of these times that is still after `after`, if any. */
+function soonestAfter(times: number[], after: number) {
   let soonest: number | undefined;
-  for (const membership of memberships) {
-    if (membership.status !== "ACTIVE" || membership.expiresAt === null) {
-      continue;
-    }
-    const ends = Date.parse(membership.expiresAt);
-    if (ends > now && (soonest === undefined || ends < soonest)) {
-      soonest = ends;
+  for (const time of times) {
+    if (time > after && (soonest === undefined || time < soonest)) {
+      soonest = time;
     }
   }
   return soonest;
@@ -39,6 +49,8 @@ export function useMyMemberships() {
   const [load, setLoad] = useState<MembershipsLoad>({ state: "loading" });
   const [now, setNow] = useState(() => Date.now());
   const [attempt, setAttempt] = useState(0);
+  // How many loads in a row said ACTIVE for a membership that had already ended
+  const [staleLoads, setStaleLoads] = useState(0);
 
   const reload = useCallback(() => setAttempt((count) => count + 1), []);
 
@@ -48,8 +60,13 @@ export function useMyMemberships() {
       .then((response) => response.json() as Promise<MyMembershipResponse[]>)
       .then((memberships) => {
         if (!cancelled) {
+          const received = Date.now();
+          const stale = activeEnds(memberships).some(
+            (ends) => ends <= received,
+          );
           setLoad({ state: "ready", memberships });
-          setNow(Date.now());
+          setNow(received);
+          setStaleLoads((count) => (stale ? count + 1 : 0));
         }
       })
       .catch(() => {
@@ -77,11 +94,41 @@ export function useMyMemberships() {
   useEffect(() => {
     if (load.state !== "ready") return;
     const current = Date.now();
-    const ends = nextExpiry(load.memberships, current);
+    const ends = soonestAfter(activeEnds(load.memberships), current);
     if (ends === undefined || ends - current > MAX_TIMER_MS) return;
     const timer = setTimeout(reload, ends - current + EXPIRY_GRACE_MS);
     return () => clearTimeout(timer);
   }, [load, reload]);
+
+  // The response arrived after a membership ended but still says ACTIVE: check again shortly, a few times only
+  useEffect(() => {
+    if (
+      load.state !== "ready" ||
+      staleLoads === 0 ||
+      staleLoads > MAX_STALE_RECHECKS
+    ) {
+      return;
+    }
+    const timer = setTimeout(reload, EXPIRY_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [load, staleLoads, reload]);
+
+  // Move the clock on when a membership enters the reminder window, so the warning appears on an open page
+  useEffect(() => {
+    if (load.state !== "ready") return;
+    const boundary = soonestAfter(
+      activeEnds(load.memberships).map((ends) => ends - REMINDER_WINDOW_MS),
+      now,
+    );
+    if (boundary === undefined) return;
+    const delay = Math.max(0, boundary - Date.now());
+    if (delay > MAX_TIMER_MS) return;
+    const timer = setTimeout(
+      () => setNow(Date.now()),
+      delay + EXPIRY_GRACE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [load, now]);
 
   return { load, now, reload };
 }

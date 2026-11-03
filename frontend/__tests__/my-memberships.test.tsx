@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -35,6 +36,7 @@ afterEach(() => {
   cleanup();
   fetchMock.mockReset();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 test("lists each membership with its expiry and current status", async () => {
@@ -125,4 +127,71 @@ test("an open dashboard drops the reminder once the membership ends", async () =
     await screen.findByText("Expired", {}, { timeout: 3000 }),
   ).toBeDefined();
   expect(screen.queryByText("A membership ends soon")).toBeNull();
+});
+
+test("an ACTIVE answer that arrives after the expiry is checked again", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let checks = 0;
+  const membership = {
+    societyId: "chess-id",
+    societyName: "Chess Club",
+    joinedAt: "2026-02-01T00:00:00Z",
+    expiresAt: new Date(Date.now() - 1000).toISOString(),
+  };
+  fetchMock.mockImplementation(async () =>
+    json([{ ...membership, status: checks++ === 0 ? "ACTIVE" : "EXPIRED" }]),
+  );
+  render(<MyMemberships />);
+
+  expect(await screen.findByText("Active")).toBeDefined();
+  await act(() => vi.advanceTimersByTimeAsync(1500));
+
+  expect(await screen.findByText("Expired")).toBeDefined();
+});
+
+test("a backend that keeps answering ACTIVE after expiry is only rechecked a few times", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  fetchMock.mockImplementation(async () =>
+    json([
+      {
+        societyId: "chess-id",
+        societyName: "Chess Club",
+        status: "ACTIVE",
+        joinedAt: "2026-02-01T00:00:00Z",
+        expiresAt: new Date(Date.now() - 60_000).toISOString(),
+      },
+    ]),
+  );
+  render(<MyMemberships />);
+
+  await screen.findByText("Active");
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+  // The first load and three rechecks, then it stops
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+});
+
+test("an open dashboard shows the reminder once the 14-day window starts", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  // 15 days before a 31 Dec expiry
+  vi.setSystemTime(new Date("2026-12-16T12:59:59Z"));
+  backend([
+    {
+      societyId: "chess-id",
+      societyName: "Chess Club",
+      status: "ACTIVE",
+      joinedAt: "2026-02-01T00:00:00Z",
+      expiresAt: "2026-12-31T12:59:59Z",
+    },
+  ]);
+  render(<MyMemberships />);
+
+  await screen.findByText("Chess Club");
+  expect(screen.queryByText("A membership ends soon")).toBeNull();
+
+  await act(() => vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000 + 2000));
+
+  expect(screen.getByText("A membership ends soon")).toBeDefined();
+  // Moving the clock alone: no extra request was needed
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });
