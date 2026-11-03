@@ -99,8 +99,8 @@ public class AuthService {
 	}
 
 	/**
-	 * Empty while the wallet has not answered. Any final result other than VALID throws
-	 * SignInRefusedException before a user or authenticated session is touched.
+	 * Empty while the wallet has not answered. Runtime outages retain the request and throw
+	 * SignInUnavailableException; credential refusals throw SignInRefusedException before account/session effects.
 	 */
 	public Optional<SignedIn> completeSignIn(String requestId, HttpServletRequest req, HttpServletResponse res) {
 		HttpSession session = req.getSession(false);
@@ -113,6 +113,10 @@ public class AuthService {
 		PresentationResult result = vc.fetchResult(requestId);
 		if (result.status() == PresentationStatus.PENDING) {
 			return Optional.empty();
+		}
+		if ("RUNTIME_UNAVAILABLE".equals(result.reasonCode())) {
+			// Retain this browser's request for a retry. No account or authentication callback has started.
+			throw new SignInUnavailableException(HttpStatus.SERVICE_UNAVAILABLE, 2);
 		}
 		if (!result.isValid()) {
 			// A competing poll must not invalidate the winning instance's browser session.

@@ -57,6 +57,10 @@ public class SimulatedVcPlatformClient implements VcPlatformClient {
 			String code = request.outcome().refusalCode();
 			result = PresentationResult.refused(RefusalCodes.statusFor(code), code, true);
 		}
+		if (request.outcome() == SimulatedOutcome.SERVICE_OUTAGE) {
+			return requests.release(requestId, claim.owner(), clock.instant())
+					? result : CredWorksVcPlatformClient.unavailable(VcRequestStore.State.UNCERTAIN, true);
+		}
 		return requests.complete(requestId, claim.owner(), clock.instant())
 				? result : CredWorksVcPlatformClient.unavailable(VcRequestStore.State.UNCERTAIN, true);
 	}

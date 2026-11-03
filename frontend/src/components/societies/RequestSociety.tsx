@@ -8,6 +8,7 @@ import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Table } from "@/components/shared/Table";
 import { ApiError, apiFetch } from "@/lib/api";
+import { formatSydneyDate } from "@/lib/dates";
 import type { SocietyResponse, SocietyStatus } from "@/lib/types";
 
 const BADGES: Record<
@@ -28,14 +29,6 @@ function submitError(error: unknown) {
     return "Check the name and description and try again.";
   }
   return "Unable to send your request. Try again.";
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
 }
 
 async function loadMine() {
@@ -152,7 +145,7 @@ export function RequestSociety() {
               id: society.id,
               cells: [
                 society.name,
-                formatDate(society.createdAt),
+                formatSydneyDate(society.createdAt),
                 <StatusBadge key="status" variant={BADGES[society.status]} />,
                 society.rejectionReason ?? "",
               ],

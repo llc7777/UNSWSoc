@@ -4,6 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { SessionExpiredDialog } from "@/components/auth/SessionExpiredDialog";
 import { AccessDenied } from "@/components/layout/AccessDenied";
+import { ChooseDisplayName } from "@/components/profile/ChooseDisplayName";
 import { Footer } from "@/components/shared/Footer";
 import { Header } from "@/components/shared/Header";
 import { ProfileMenu } from "@/components/shared/ProfileMenu";
@@ -76,7 +77,10 @@ export function AppShell({ children, allow }: AppShellProps) {
         }
       />
       <div className="flex flex-1 flex-col">
-        {allowed ? (
+        {me.displayNameRequired === true ? (
+          // H18CBANANA-53: a new account picks a name before using any page
+          <ChooseDisplayName />
+        ) : allowed ? (
           children
         ) : (
           <main className="mx-auto w-full max-w-5xl px-8 py-8">
