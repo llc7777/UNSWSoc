@@ -12,6 +12,7 @@ import { Table } from "@/components/shared/Table";
 import { Toast, type ToastVariant } from "@/components/shared/Toast";
 import { ExecutivesPanel } from "@/components/executives/ExecutivesPanel";
 import { ApiError, apiFetch } from "@/lib/api";
+import { formatSydneyDate, formatSydneyYear } from "@/lib/dates";
 import type {
   ExecutiveSocietyResponse,
   MemberResponse,
@@ -34,21 +35,6 @@ type Load =
 
 type Notice = { variant: ToastVariant; message: string };
 
-// "2 Oct 2026", as on the storyboards
-const dateFormat = new Intl.DateTimeFormat("en-AU", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "Australia/Sydney",
-});
-const formatDate = (value: string | Date) => dateFormat.format(new Date(value));
-
-// Memberships run to 31 December of the year they start in (MembershipReviewService.endOfYear)
-const yearFormat = new Intl.DateTimeFormat("en-AU", {
-  year: "numeric",
-  timeZone: "Australia/Sydney",
-});
-
 const json = <T,>(path: string) =>
   apiFetch(path).then((r) => r.json() as Promise<T>);
 
@@ -65,7 +51,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
   const [membersProblem, setMembersProblem] = useState<string>();
   const [refreshingMembers, setRefreshingMembers] = useState(false);
   const [deciding, setDeciding] = useState<string>();
-  const [expiry] = useState(() => `31 Dec ${yearFormat.format(new Date())}`);
+  const [expiry] = useState(() => `31 Dec ${formatSydneyYear(new Date())}`);
   const dismissNotice = useCallback(() => setNotice(undefined), []);
   const base = `/societies/${encodeURIComponent(societyId)}`;
 
@@ -159,7 +145,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         ) {
           setNotice({
             variant: "success",
-            message: `${application.displayName} approved · membership Active until ${formatDate(details.expiresAt)}`,
+            message: `${application.displayName} approved · membership Active until ${formatSydneyDate(details.expiresAt)}`,
           });
         }
         await refreshMembers();
@@ -234,7 +220,22 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           {notice.message}
         </Toast>
       )}
-      <PageHeading title={load.societyName} subtitle="Manage your society" />
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <PageHeading title={load.societyName} subtitle="Manage your society" />
+        <Button
+          href={`/my-society/${encodeURIComponent(societyId)}/edit`}
+          variant="outline"
+        >
+          Edit society page
+        </Button>
+      </div>
+      <Button
+        className="self-start"
+        variant="outline"
+        href={`/my-society/${encodeURIComponent(societyId)}/membership-proof`}
+      >
+        Verify membership
+      </Button>
       <div className="flex flex-col gap-8">
         <div className="flex max-w-5xl items-end border-b border-border-grey">
           <PageTab
@@ -302,7 +303,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
                   cells: [
                     application.displayName,
                     <span key="applied" className="whitespace-nowrap">
-                      {formatDate(application.appliedAt)}
+                      {formatSydneyDate(application.appliedAt)}
                     </span>,
                     <div key="actions" className="flex gap-3">
                       <DecisionDialog
@@ -336,7 +337,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
                   >
                     <span className="flex w-96 justify-between rounded-md border border-border-grey px-6 py-4 text-body">
                       <span>{application.displayName}</span>
-                      <span>{formatDate(application.appliedAt)}</span>
+                      <span>{formatSydneyDate(application.appliedAt)}</span>
                     </span>
                     <StatusBadge variant="rejected" />
                   </li>
@@ -365,7 +366,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
               cells: [
                 member.displayName,
                 <span key="joined" className="whitespace-nowrap">
-                  {formatDate(member.joinedAt)}
+                  {formatSydneyDate(member.joinedAt)}
                 </span>,
                 <MembershipBadge key="membership" member={member} />,
               ],
@@ -384,7 +385,7 @@ function MembershipBadge({ member }: { member: MemberResponse }) {
     <StatusBadge variant="active">
       {member.expiresAt === null
         ? "Active"
-        : `Active until ${formatDate(member.expiresAt)}`}
+        : `Active until ${formatSydneyDate(member.expiresAt)}`}
     </StatusBadge>
   );
 }

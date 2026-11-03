@@ -109,6 +109,9 @@ test("shows the society's pending applications with name and date only, and its 
   expect(screen.getByRole("button", { name: /Members/ }).textContent).toContain(
     "1",
   );
+  expect(
+    screen.getByRole("link", { name: "Edit society page" }).getAttribute("href"),
+  ).toBe(`/my-society/${SOCIETY}/edit`);
 });
 
 test("the Members tab lists members with when they joined and their membership", async () => {
@@ -268,6 +271,7 @@ test("an executive of another society gets the access denied panel", async () =>
   render(<ApplicationsReview societyId={SOCIETY} />);
 
   expect(await screen.findByText("Access denied (403)")).toBeDefined();
+  expect(screen.queryByRole("link", { name: "Edit society page" })).toBeNull();
   expect(
     screen
       .getByRole("link", { name: "Back to my society" })
