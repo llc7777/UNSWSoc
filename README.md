@@ -137,6 +137,12 @@ PENDING-only unique index. Existing rows and identifiers are retained.
 `V3__sprint2_schema.sql` adds ordered society links without changing existing
 society descriptions, categories or role assignments.
 
+`V10__opaque_student_identifiers.sql` widens only `users.student_id` to
+`varchar(128)` for the published Education sign-in contract. Existing IDs, nulls,
+case and unique-index semantics are preserved. V10 belongs to prerequisite !68
+and must not be renamed or edited after application. Applied V1/V2/V3 migrations
+are unchanged.
+
 Create future schema changes as a new `V<number>__description.sql` under
 `backend/src/main/resources/db/migration/`. Never edit an applied version: Flyway
 checksums protect history. Test both a fresh database and an upgrade from the
@@ -315,7 +321,7 @@ erDiagram
         timestamptz created_at
         varchar(100) display_name
         varchar(254) email UK
-        varchar(20) student_id UK "nullable"
+        varchar(128) student_id UK "nullable"
         varchar(20) status
         timestamptz updated_at
     }
@@ -473,6 +479,13 @@ The portal checks the exact Education credential type, definition and version,
 request profile, disclosure paths, key pins and evidence delivery deadline before
 returning verified claims. Evidence stays in memory and is never persisted or
 logged. The account namespace belongs to this one pinned issuer and institution.
+Student identifiers are opaque, case-sensitive strings of 1 to 128 UTF-16 code
+units. Account lookup preserves them exactly, including internal spaces and case.
+Surrounding JavaScript whitespace, C0/DEL controls and malformed Unicode are refused
+before account access. They are not required to be zIDs. The simulated wallet
+uses the same identifier rules and preserves case. The single pinned authority
+makes the local identifier namespace unambiguous.
+
 Do not switch to another issuer or institution against an existing account database
 without an account migration. Supporting multiple issuers requires issuer-scoped
 account keys first.
@@ -505,7 +518,7 @@ process; multiple replicas require shared admission state or equivalent gateway 
 | `users` | `created_at` | `timestamp(6) with time zone` | No |  |
 | `users` | `display_name` | `varchar(100)` | No |  |
 | `users` | `email` | `varchar(254)` | No | UNIQUE |
-| `users` | `student_id` | `varchar(20)` | Yes | UNIQUE |
+| `users` | `student_id` | `varchar(128)` | Yes | UNIQUE |
 | `users` | `status` | `varchar(20)` | No |  |
 | `users` | `updated_at` | `timestamp(6) with time zone` | No |  |
 | `societies` | `id` | `uuid` | No | PK |
@@ -694,12 +707,15 @@ can have only one job, including under concurrent approvals. The society must
 still be approved by an admin and its requester must match the membership holder.
 Changing presidents later does not create another founder job.
 
-Flyway migration `V8__founder_membership_issuance.sql` preserves existing
-application jobs while adding the founder source and its constraints. V8 follows
-the applied V3 society-links schema and avoids the V4/V5/V6 numbers currently used
-by other pending MRs. V8 was unused when checked, but is provisional. Recheck
-the next available version immediately before merge. Never append new DDL to applied
-V3. Hibernate validates the resulting schema without changing it.
+Flyway migration `V11__founder_membership_issuance.sql` preserves existing
+application jobs while adding the founder source and its constraints. V11 follows
+the V10 identifier migration from prerequisite !68. V11 was unused when checked,
+but is provisional. Recheck the next available version immediately before merge.
+Never append new DDL to applied migrations. Hibernate validates the resulting
+schema without changing it.
+
+Merge !48 (executive roles) and !68 (identifier compatibility) independently into
+`dev` before founder issuance !50. Merge wallet delivery !51 after !50.
 
 The job starts at `WAITING_FOR_HOLDER`, not `PENDING` or `ISSUED`. Approval does not
 call the wallet service, require an Android device, or invent a recipient key. A
@@ -716,7 +732,7 @@ start an offer and refresh its status; the dashboard provides the wallet handoff
 Old queued terms cannot issue a credential for a renewed or revoked membership.
 Real wallet receipt and compatibility remain acceptance work, so the story stays open.
 
-The unmerged `V9__membership_issuance_attempts.sql` migration creates the durable
+The unmerged `V12__membership_issuance_attempts.sql` migration creates the durable
 issuance-attempt store after the founder migration. Its version must be rechecked
 against `dev` before merge too.
 
