@@ -175,11 +175,9 @@ public class VoteService {
 				.isPresent();
 	}
 
-	/** ACTIVE is only stored, so the term is checked too: started already, and not yet expired (none means no end). */
+	/** Stored ACTIVE isn't enough until the expiry job runs: the term must have started and not yet ended. */
 	static boolean isCurrent(Membership membership, Instant now) {
-		return membership.getStatus() == MembershipStatus.ACTIVE
-				&& !membership.getJoinedAt().isAfter(now)
-				&& (membership.getExpiresAt() == null || now.isBefore(membership.getExpiresAt()));
+		return membership.statusAt(now) == MembershipStatus.ACTIVE && !membership.getJoinedAt().isAfter(now);
 	}
 
 	private void requireExecutive(UUID userId, UUID societyId) {
