@@ -12,6 +12,7 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { formatSydneyDate } from "@/lib/dates";
 import { useAuth } from "@/lib/auth";
 import type {
   ApiErrorBody,
@@ -115,14 +116,6 @@ function formatTime(msLeft: number) {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
-
-function formatDate(date: Date) {
-  return date.toLocaleDateString("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
 }
 
 /**
@@ -404,7 +397,7 @@ function AccountReady({
         <DetailRow label="Student number" value={studentId} />
         <DetailRow
           label="Enrolment status"
-          value={`Current · verified ${formatDate(verifiedAt)}`}
+          value={`Current · verified ${formatSydneyDate(verifiedAt)}`}
         />
         <p className="text-subheadline text-secondary-text">
           Your enrolment is checked each time you sign in and isn&apos;t stored.

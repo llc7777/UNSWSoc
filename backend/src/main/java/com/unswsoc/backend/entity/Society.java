@@ -128,6 +128,7 @@ public class Society {
 
 	@PrePersist
 	private void onCreate() {
+		// Persistence metadata uses wall time; business rules use the shared service Clock.
 		Instant now = Instant.now();
 		createdAt = now;
 		updatedAt = now;

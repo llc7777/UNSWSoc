@@ -74,6 +74,12 @@ instructions instead of feeding this request to a different endpoint.
 
 ## Remaining operator and device work
 
+The merged [membership proof guide](membership-proof.md#modes-and-operator-configuration)
+describes the verifier settings already provided in `.env.example`, Compose and
+the backend configuration. Keep `MEMBERSHIP_PROOF_MODE=disabled` until those
+authenticated operator values are available. Preparing this proposal does not
+populate or enable that configuration.
+
 Obtain Joseph's private starter from Agam, establish the real issuer and verifier
 identities, then have the operator approve/register the immutable definition,
 issuer adoption and exact verifier grant. Keep the returned configuration,

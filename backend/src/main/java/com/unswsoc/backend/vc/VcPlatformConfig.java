@@ -29,15 +29,15 @@ class VcPlatformConfig {
 
 	@Bean
 	SignInAdmission signInAdmission(SignInAdmissionProperties properties,
-			@Value("${unswsoc.vc.mode:simulated}") String mode) {
-		return new SignInAdmission(Clock.systemUTC(), properties, "credworks".equals(mode));
+			@Value("${unswsoc.vc.mode:simulated}") String mode, Clock clock) {
+		return new SignInAdmission(clock, properties, "credworks".equals(mode));
 	}
 
 	@Bean
 	@ConditionalOnProperty(name = "unswsoc.vc.mode", havingValue = "simulated", matchIfMissing = true)
-	SimulatedVcPlatformClient simulatedVcPlatformClient(VcRequestStore requests) {
+	SimulatedVcPlatformClient simulatedVcPlatformClient(VcRequestStore requests, Clock clock) {
 		log.warn("EDU_VC test mode is on: every credential check is simulated");
-		return new SimulatedVcPlatformClient(Clock.systemUTC(), requests);
+		return new SimulatedVcPlatformClient(clock, requests);
 	}
 
 	/**
@@ -53,7 +53,7 @@ class VcPlatformConfig {
 	@Bean
 	@ConditionalOnProperty(name = "unswsoc.vc.mode", havingValue = "credworks")
 	CredWorksVcPlatformClient credWorksVcPlatformClient(CredWorksProperties properties,
-			VcRequestStore requests, CredWorksTrust trust) {
+			VcRequestStore requests, CredWorksTrust trust, Clock clock) {
 		if (!StringUtils.hasText(properties.managementUrl()) || !StringUtils.hasText(properties.managementToken())) {
 			throw new IllegalStateException(
 					"unswsoc.vc.mode=credworks needs VC_MANAGEMENT_URL and VC_MANAGEMENT_TOKEN to be set");
@@ -67,6 +67,6 @@ class VcPlatformConfig {
 				.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + properties.managementToken())
 				.requestFactory(requestFactory)
 				.build();
-		return new CredWorksVcPlatformClient(http, Clock.systemUTC(), requests, trust);
+		return new CredWorksVcPlatformClient(http, clock, requests, trust);
 	}
 }
