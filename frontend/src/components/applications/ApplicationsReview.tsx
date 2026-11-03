@@ -111,7 +111,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         : current,
     );
 
-  async function refreshMembers() {
+  async function refreshMembers(saved = "Approval saved.") {
     setRefreshingMembers(true);
     try {
       const members = await json<MemberResponse[]>(`${base}/members`);
@@ -121,7 +121,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
       setMembersProblem(undefined);
     } catch {
       setMembersProblem(
-        "Approval saved. The member list could not be refreshed.",
+        `${saved} The member list could not be refreshed.`,
       );
     } finally {
       setRefreshingMembers(false);
@@ -141,17 +141,27 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           body: JSON.stringify({ reason }),
         },
       );
-      const revoked = (await response.json()) as MemberResponse;
-      setLoad((current) =>
-        current.state === "ready"
-          ? {
-              ...current,
-              members: current.members.map((m) =>
-                m.membershipId === revoked.membershipId ? revoked : m,
-              ),
-            }
-          : current,
-      );
+      // The revocation has succeeded once the request resolves. If the body cannot be read, reload the list
+      // instead of reporting a failed mutation.
+      let revoked: MemberResponse | undefined;
+      try {
+        revoked = (await response.json()) as MemberResponse;
+      } catch {
+        await refreshMembers("Revocation saved.");
+      }
+      if (revoked !== undefined) {
+        const saved = revoked;
+        setLoad((current) =>
+          current.state === "ready"
+            ? {
+                ...current,
+                members: current.members.map((m) =>
+                  m.membershipId === saved.membershipId ? saved : m,
+                ),
+              }
+            : current,
+        );
+      }
       setNotice({
         variant: "error",
         message: `${member.displayName}'s membership revoked · status Revoked`,
@@ -325,7 +335,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
             <Button
               variant="outline"
               disabled={refreshingMembers}
-              onClick={refreshMembers}
+              onClick={() => refreshMembers()}
             >
               {refreshingMembers ? "Refreshing members" : "Refresh members"}
             </Button>

@@ -225,6 +225,24 @@ class MembershipReviewTests {
 	}
 
 	@Test
+	void revokingAnExecutivesMembershipEndsTheirManagementAuthorityOverThatSocietyOnly() {
+		User otherExec = user("Pat Other");
+		Society elsewhere = society("elsewhere", "Elsewhere Society");
+		executive(otherExec, society);
+		executive(otherExec, elsewhere);
+		Membership theirMembership = member(otherExec);
+
+		reviews.revoke(exec.getId(), society.getId(), theirMembership.getId(), "Stepped down");
+
+		assertThat(roleAssignments.existsByUserIdAndRoleNameAndSocietyId(otherExec.getId(), RoleName.EXECUTIVE, society.getId()))
+				.isFalse();
+		assertThat(roleAssignments.existsByUserIdAndRoleNameAndSocietyId(otherExec.getId(), RoleName.EXECUTIVE, elsewhere.getId()))
+				.isTrue();
+		assertThatThrownBy(() -> reviews.members(otherExec.getId(), society.getId()))
+				.isInstanceOf(AccessDeniedException.class);
+	}
+
+	@Test
 	void approvingAgainAfterARevocationStartsAFreshTermAndClearsTheRecord() {
 		Membership membership = member(applicant);
 		reviews.revoke(exec.getId(), society.getId(), membership.getId(), "Removed");

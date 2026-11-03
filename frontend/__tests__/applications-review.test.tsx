@@ -371,6 +371,22 @@ test("a member another executive already revoked is refreshed with a warning", a
   expect(await screen.findByText(/Revoked 3 Nov 2026/)).toBeDefined();
 });
 
+test("a revocation that succeeds but returns an unreadable body is not reported as failed", async () => {
+  backend({
+    decision: new Response("not json", { status: 200 }),
+    membersAfter: [REVOKED_CHRIS],
+  });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  await revoke("Chris D.", "Left the club");
+
+  expect(
+    await screen.findByText("Chris D.'s membership revoked · status Revoked"),
+  ).toBeDefined();
+  expect(screen.queryByText(/could not be revoked/)).toBeNull();
+  expect(await screen.findByText(/Revoked 3 Nov 2026/)).toBeDefined();
+});
+
 test("a failed revocation keeps the member active and says so", async () => {
   backend({ decision: new Response(null, { status: 500 }) });
   render(<ApplicationsReview societyId={SOCIETY} />);

@@ -120,6 +120,10 @@ public class MembershipReviewService {
 			throw new MembershipAlreadyRevokedException(membershipId);
 		}
 		membership.revoke(users.getReferenceById(executiveId), reason, clock.instant());
+		// Losing membership also ends any executive role in this society, in the same transaction, so a revoked
+		// member cannot keep managing it.
+		roleAssignments.findByUserIdAndRoleNameAndSocietyId(membership.getUser().getId(), RoleName.EXECUTIVE, societyId)
+				.ifPresent(roleAssignments::delete);
 		log.info("event=membership_revoked membershipId={} societyId={} revokedBy={} requestId={}",
 				membershipId, societyId, executiveId, RequestIdFilter.current());
 		return membership;
