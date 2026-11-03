@@ -56,12 +56,24 @@ class SignInRefusalTest {
 		"TIMED_OUT,        REQUEST_TIMED_OUT,       SESSION_EXPIRED",
 		"SERVICE_OUTAGE,   CREDENTIAL_UNVERIFIABLE, RUNTIME_UNAVAILABLE",
 	})
-	void refusalCreatesNoSessionOrAccount(SimulatedOutcome outcome, String code, String vcCode, CapturedOutput output)
+	void failureCreatesNoAccountOrAuthenticatedSession(SimulatedOutcome outcome, String code, String vcCode, CapturedOutput output)
 			throws Exception {
 		long usersBefore = users.count();
 		var session = new RedisTestBrowser(mvc, sessions);
 		String requestId = start(session);
 		wallet.present(requestId, outcome, SENTINEL_ZID);
+		if (outcome == SimulatedOutcome.SERVICE_OUTAGE) {
+			for (int retry = 0; retry < 2; retry++) {
+				result(session, requestId).andExpect(status().isServiceUnavailable())
+						.andExpect(jsonPath("$.code").value("SIGN_IN_UNAVAILABLE"))
+						.andExpect(header().string("Retry-After", "2"));
+			}
+			assertThat(session.isInvalid()).isFalse();
+			assertThat(users.count()).isEqualTo(usersBefore);
+			assertThat(users.findByStudentId(SENTINEL_ZID)).isEmpty();
+			assertThat(output.getOut()).doesNotContain(SENTINEL_ZID);
+			return;
+		}
 
 		var result = result(session, requestId)
 				.andExpect(status().isUnauthorized())
