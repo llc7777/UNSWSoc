@@ -387,6 +387,36 @@ test("a revocation that succeeds but returns an unreadable body is not reported 
   expect(await screen.findByText(/Revoked 3 Nov 2026/)).toBeDefined();
 });
 
+test("when the member list cannot be reloaded after a revoke, the row still shows Revoked with no Revoke button", async () => {
+  backend({
+    decision: new Response("not json", { status: 200 }),
+    memberRefreshFailures: 1,
+  });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  await revoke("Chris D.", "Left the club");
+
+  expect(
+    await screen.findByText(
+      /Revocation saved\. The member list could not be refreshed/,
+    ),
+  ).toBeDefined();
+  expect(screen.getByText(/Revoked .* · Left the club/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Revoke Chris D." })).toBeNull();
+});
+
+test("revoking your own membership is refused with a clear message", async () => {
+  backend({ decision: json({ status: 422 }, 422) });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  await revoke("Chris D.", "Self");
+
+  expect(
+    await screen.findByText("You can't revoke your own membership."),
+  ).toBeDefined();
+  expect(screen.getByRole("button", { name: "Revoke Chris D." })).toBeDefined();
+});
+
 test("a failed revocation keeps the member active and says so", async () => {
   backend({ decision: new Response(null, { status: 500 }) });
   render(<ApplicationsReview societyId={SOCIETY} />);

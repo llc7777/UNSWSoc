@@ -120,9 +120,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
       );
       setMembersProblem(undefined);
     } catch {
-      setMembersProblem(
-        `${saved} The member list could not be refreshed.`,
-      );
+      setMembersProblem(`${saved} The member list could not be refreshed.`);
     } finally {
       setRefreshingMembers(false);
     }
@@ -141,27 +139,32 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           body: JSON.stringify({ reason }),
         },
       );
-      // The revocation has succeeded once the request resolves. If the body cannot be read, reload the list
-      // instead of reporting a failed mutation.
+      // The revocation has succeeded once the request resolves. Show the row as revoked straight away, from the
+      // saved response if it can be read and from what was sent if not, so it never offers Revoke again. An
+      // unreadable body then triggers a reload for the real values instead of reporting a failed mutation.
       let revoked: MemberResponse | undefined;
       try {
         revoked = (await response.json()) as MemberResponse;
       } catch {
-        await refreshMembers("Revocation saved.");
+        revoked = undefined;
       }
-      if (revoked !== undefined) {
-        const saved = revoked;
-        setLoad((current) =>
-          current.state === "ready"
-            ? {
-                ...current,
-                members: current.members.map((m) =>
-                  m.membershipId === saved.membershipId ? saved : m,
-                ),
-              }
-            : current,
-        );
-      }
+      const saved: MemberResponse = revoked ?? {
+        ...member,
+        status: "REVOKED",
+        revokedAt: new Date().toISOString(),
+        revocationReason: reason,
+      };
+      setLoad((current) =>
+        current.state === "ready"
+          ? {
+              ...current,
+              members: current.members.map((m) =>
+                m.membershipId === saved.membershipId ? saved : m,
+              ),
+            }
+          : current,
+      );
+      if (revoked === undefined) await refreshMembers("Revocation saved.");
       setNotice({
         variant: "error",
         message: `${member.displayName}'s membership revoked · status Revoked`,
@@ -176,6 +179,9 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         setProblem(
           `${member.displayName}'s membership was already changed. The member list is up to date.`,
         );
+      } else if (error instanceof ApiError && error.status === 422) {
+        // The server refuses an executive revoking their own membership
+        setProblem("You can't revoke your own membership.");
       } else {
         setProblem(
           `${member.displayName}'s membership could not be revoked. Try again.`,

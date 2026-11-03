@@ -20,6 +20,7 @@ import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
 import com.unswsoc.backend.exception.ApplicationNotFoundException;
+import com.unswsoc.backend.exception.CannotRevokeOwnMembershipException;
 import com.unswsoc.backend.exception.MembershipAlreadyRevokedException;
 import com.unswsoc.backend.exception.MembershipNotFoundException;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
@@ -116,6 +117,11 @@ public class MembershipReviewService {
 		requireExecutive(executiveId, societyId);
 		Membership membership = memberships.findForUpdate(membershipId, societyId)
 				.orElseThrow(() -> new MembershipNotFoundException(membershipId));
+		// Revoking also ends the member's executive role, so refusing self-revocation means whoever revokes is
+		// still an executive afterwards and a society can never be left without one this way.
+		if (membership.getUser().getId().equals(executiveId)) {
+			throw new CannotRevokeOwnMembershipException();
+		}
 		if (membership.getStatus() == MembershipStatus.REVOKED) {
 			throw new MembershipAlreadyRevokedException(membershipId);
 		}

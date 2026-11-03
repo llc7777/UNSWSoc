@@ -25,6 +25,7 @@ import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
 import com.unswsoc.backend.exception.ApplicationNotFoundException;
+import com.unswsoc.backend.exception.CannotRevokeOwnMembershipException;
 import com.unswsoc.backend.exception.MembershipAlreadyRevokedException;
 import com.unswsoc.backend.exception.MembershipNotFoundException;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
@@ -240,6 +241,20 @@ class MembershipReviewTests {
 				.isTrue();
 		assertThatThrownBy(() -> reviews.members(otherExec.getId(), society.getId()))
 				.isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> reviews.pendingApplications(otherExec.getId(), society.getId()))
+				.isInstanceOf(AccessDeniedException.class);
+	}
+
+	@Test
+	void anExecutiveCannotRevokeTheirOwnMembershipAndKeepsTheirRole() {
+		Membership own = member(exec);
+
+		assertThatThrownBy(() -> reviews.revoke(exec.getId(), society.getId(), own.getId(), "Self"))
+				.isInstanceOf(CannotRevokeOwnMembershipException.class);
+
+		assertThat(own.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
+		assertThat(roleAssignments.existsByUserIdAndRoleNameAndSocietyId(exec.getId(), RoleName.EXECUTIVE, society.getId()))
+				.isTrue();
 	}
 
 	@Test
