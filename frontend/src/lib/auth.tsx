@@ -70,14 +70,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
    // H18CBANANA-57: only a 401 signs the user out. Any other failure keeps the current
   // user (if any) and marks the backend unavailable, so the page is not thrown away.
-  const load = useCallback(async (isCancelled: () => boolean = () => false) => {
+  const load = useCallback(async () => {
     try {
       const user = await loadMe();
-      if (isCancelled()) return;
       setMe(user);
       setStatus(user === null ? "signed-out" : "signed-in");
     } catch {
-      if (isCancelled()) return;
       setStatus("unavailable");
     }
   }, []);
@@ -97,11 +95,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    void load(() => cancelled);
+    loadMe().then(
+      (user) => {
+        if (cancelled) return;
+        setMe(user);
+        setStatus(user === null ? "signed-out" : "signed-in");
+      },
+      () => {
+        if (!cancelled) setStatus("unavailable");
+      },
+    );
       return () => {
         cancelled = true;
       };
-  }, [load]);
+  }, []);
 
   return (
     <AuthContext.Provider value={{ me, status, loading: status == "loading", refresh, forget, signOut }}>

@@ -9,6 +9,7 @@ import {
 import { AppShell } from "../src/components/layout/AppShell";
 import { AuthProvider } from "../src/lib/auth";
 
+
 const replace = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace }),
@@ -18,9 +19,12 @@ vi.mock("next/navigation", () => ({
 const fetchMock = vi.fn<typeof fetch>();
 let signedIn: boolean;
 let me: object;
+// H18CBANANA-57: lets a test make /auth/me fail in a specific way
+let meOverride: (() => Response | Promise<Response>) | null;
 
 beforeEach(() => {
   signedIn = true;
+  meOverride = null; 
   me = {
     userId: "u-1",
     roles: ["STUDENT"],
@@ -31,6 +35,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.endsWith("/api/auth/me")) {
+      if (meOverride) return meOverride();
       return signedIn
         ? new Response(JSON.stringify(me), {
             headers: { "Content-Type": "application/json" },
@@ -126,4 +131,37 @@ test("still works against a backend that does not send the name or session lengt
   expect(screen.queryByText(/·/)).toBeNull();
   expect(screen.queryByText(/Session ends after/)).toBeNull();
   expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeDefined();
+});
+
+// H18CBANANA-57: only a 401 signs the user out
+test("an unreachable backend offers a retry instead of signing out", async () => {
+  meOverride = () => new Response(null, { status: 503 });
+  renderShell();
+
+  expect(
+    await screen.findByText("Can't reach UNSWSoc right now"),
+  ).toBeDefined();
+  expect(replace).not.toHaveBeenCalled();
+});
+
+test("Try again loads the page once the backend is back", async () => {
+  meOverride = () => new Response(null, { status: 503 });
+  renderShell();
+  const retry = await screen.findByRole("button", { name: "Try again" });
+
+  meOverride = null; // the backend is back before the retry's request
+  fireEvent.click(retry);
+
+  expect(await screen.findByText("page content")).toBeDefined();
+  expect(replace).not.toHaveBeenCalled();
+});
+
+test("a malformed response is treated as unavailable, not signed out", async () => {
+  meOverride = () => new Response("<html>oops</html>", { status: 200 });
+  renderShell();
+
+  expect(
+    await screen.findByText("Can't reach UNSWSoc right now"),
+  ).toBeDefined();
+  expect(replace).not.toHaveBeenCalled();
 });
