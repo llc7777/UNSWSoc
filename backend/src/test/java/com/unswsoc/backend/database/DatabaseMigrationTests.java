@@ -119,12 +119,16 @@ class DatabaseMigrationTests {
 			// Who without when, a reason without when, and a blank reason are all refused
 			for (String inconsistent : new String[] {"revoked_by_id = '" + executive + "'",
 					"revocation_reason = 'No date'", "revoked_at = now(), revoked_by_id = '" + executive
-					+ "', revocation_reason = '   '"}) {
+					+ "', revocation_reason = '   '", "revoked_at = now(), revoked_by_id = '" + executive
+					+ "', revocation_reason = E'\\t\\n '"}) {
 				assertEquals("23514", assertThrows(SQLException.class,
 						() -> execute(connection, row.formatted(inconsistent))).getSQLState(), inconsistent);
 			}
 			assertDoesNotThrow(() -> execute(connection, row.formatted("revoked_at = now(), revoked_by_id = '"
 					+ executive + "', revocation_reason = 'Removed'")));
+			// A record on a membership that is no longer revoked is refused too
+			assertEquals("23514", assertThrows(SQLException.class, () -> execute(connection, row.formatted(
+					"status = 'ACTIVE'"))).getSQLState());
 			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection, row.formatted(
 					"revoked_by_id = '" + UUID.randomUUID() + "'"))).getSQLState());
 			validateWithHibernate(schema);

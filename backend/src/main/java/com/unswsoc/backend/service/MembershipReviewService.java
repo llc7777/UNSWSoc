@@ -21,7 +21,7 @@ import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
 import com.unswsoc.backend.exception.ApplicationNotFoundException;
 import com.unswsoc.backend.exception.CannotRevokeOwnMembershipException;
-import com.unswsoc.backend.exception.ExecutiveRoleConflictException;
+import com.unswsoc.backend.exception.LastPresidentException;
 import com.unswsoc.backend.exception.MembershipAlreadyRevokedException;
 import com.unswsoc.backend.exception.MembershipNotFoundException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
@@ -95,6 +95,8 @@ public class MembershipReviewService {
 	/** Approves the application and gives the applicant an active membership until the end of the year. */
 	@Transactional
 	public Membership approve(UUID executiveId, UUID societyId, UUID applicationId) {
+		// Same lock as revoke(), so an approval never renews a membership from a state a revoke is changing
+		lockSocietyAsExecutive(executiveId, societyId);
 		MembershipApplication application = pendingApplication(executiveId, societyId, applicationId);
 		Instant now = clock.instant();
 		application.approve(users.getReferenceById(executiveId), now);
@@ -119,10 +121,7 @@ public class MembershipReviewService {
 	 */
 	@Transactional
 	public Membership revoke(UUID executiveId, UUID societyId, UUID membershipId, String reason) {
-		// Locks the society first, as executive changes do, so two executives revoking each other (different
-		// membership rows) or the last president cannot both get through.
-		societies.findLockedById(societyId).orElseThrow(() -> new SocietyNotFoundException(societyId));
-		requireExecutive(executiveId, societyId);
+		lockSocietyAsExecutive(executiveId, societyId);
 		Membership membership = memberships.findForUpdate(membershipId, societyId)
 				.orElseThrow(() -> new MembershipNotFoundException(membershipId));
 		// Revoking also ends the member's executive role, so refusing self-revocation means whoever revokes is
@@ -139,7 +138,7 @@ public class MembershipReviewService {
 		if (executiveRole != null && ExecutiveService.isPresident(executiveRole)
 				&& roleAssignments.countBySocietyIdAndRoleNameAndTitleIgnoreCase(societyId, RoleName.EXECUTIVE,
 						ExecutiveService.PRESIDENT) == 1) {
-			throw new ExecutiveRoleConflictException("Assign another president before revoking the last one");
+			throw new LastPresidentException();
 		}
 		membership.revoke(users.getReferenceById(executiveId), reason, clock.instant());
 		// Losing membership also ends any executive role in this society, in the same transaction, so a revoked
@@ -174,6 +173,18 @@ public class MembershipReviewService {
 				.with(TemporalAdjusters.lastDayOfYear())
 				.with(LocalTime.of(23, 59, 59))
 				.toInstant();
+	}
+
+	/**
+	 * Locks the society row, as executive changes do, so two executives acting on different membership rows (two
+	 * presidents revoking each other, an approval racing a revoke) are serialised. Authorises before locking so
+	 * a signed-in non-executive cannot hold the lock, and again after it, because the executive's own role may
+	 * have been removed while waiting.
+	 */
+	private void lockSocietyAsExecutive(UUID executiveId, UUID societyId) {
+		requireExecutive(executiveId, societyId);
+		societies.findLockedById(societyId).orElseThrow(() -> new SocietyNotFoundException(societyId));
+		requireExecutive(executiveId, societyId);
 	}
 
 	private void requireExecutive(UUID userId, UUID societyId) {

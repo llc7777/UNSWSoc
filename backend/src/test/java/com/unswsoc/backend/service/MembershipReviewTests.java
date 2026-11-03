@@ -27,6 +27,7 @@ import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
 import com.unswsoc.backend.exception.ApplicationNotFoundException;
 import com.unswsoc.backend.exception.CannotRevokeOwnMembershipException;
 import com.unswsoc.backend.exception.ExecutiveRoleConflictException;
+import com.unswsoc.backend.exception.LastPresidentException;
 import com.unswsoc.backend.exception.MembershipAlreadyRevokedException;
 import com.unswsoc.backend.exception.MembershipNotFoundException;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
@@ -255,7 +256,7 @@ class MembershipReviewTests {
 		Membership presidentsMembership = member(president);
 
 		assertThatThrownBy(() -> reviews.revoke(treasurer.getId(), society.getId(), presidentsMembership.getId(), "Coup"))
-				.isInstanceOf(ExecutiveRoleConflictException.class)
+				.isInstanceOf(LastPresidentException.class)
 				.hasMessageContaining("Assign another president");
 
 		assertThat(presidentsMembership.getStatus()).isEqualTo(MembershipStatus.ACTIVE);

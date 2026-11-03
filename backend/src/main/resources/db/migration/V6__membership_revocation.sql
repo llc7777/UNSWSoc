@@ -7,5 +7,6 @@ ALTER TABLE memberships
 
 ALTER TABLE memberships ADD CONSTRAINT ck_membership_revocation_record CHECK (
     (revoked_at IS NULL) = (revoked_by_id IS NULL)
-    AND (revocation_reason IS NULL OR btrim(revocation_reason) <> '')
-    AND (revocation_reason IS NULL OR revoked_at IS NOT NULL));
+    AND (revocation_reason IS NULL OR revocation_reason !~ '^\s*$')
+    AND (revocation_reason IS NULL OR revoked_at IS NOT NULL)
+    AND (revoked_at IS NULL OR status = 'REVOKED'));
