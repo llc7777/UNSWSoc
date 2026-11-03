@@ -27,6 +27,7 @@ public class CredentialCheckController {
 	}
 
 	@GetMapping("/admin/credential-checks")
+	@PreAuthorize("hasRole('ADMIN')")
 	@Operation(summary = "Search the credential check log, newest first (admins see every society)")
 	public PageResponse<CredentialCheckResponse> all(
 			@RequestParam(required = false) CredentialCheckAction action,

@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import com.unswsoc.backend.config.RequestIdFilter;
 import com.unswsoc.backend.dto.CredentialCheckResponse;
@@ -36,7 +37,11 @@ public class CredentialCheckLog {
 	/** The reason stored for a check that passed. */
 	public static final String VERIFIED = "VERIFIED";
 
+	/** The reason stored when a caller supplies none, or something that is not a plain code. */
+	public static final String UNKNOWN = "UNKNOWN";
+
 	private static final int MAX_PAGE_SIZE = 200;
+	private static final Pattern REASON_CODE = Pattern.compile("[A-Z0-9_]{1,60}");
 	private static final Logger log = LoggerFactory.getLogger(CredentialCheckLog.class);
 
 	private final CredentialCheckRepository checks;
@@ -75,7 +80,8 @@ public class CredentialCheckLog {
 	@Transactional(readOnly = true)
 	public PageResponse<CredentialCheckResponse> search(Filter filter, int page, int size) {
 		var pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), MAX_PAGE_SIZE),
-				Sort.by(Sort.Direction.DESC, "checkedAt"));
+				// id breaks ties, so entries sharing a timestamp keep one order from page to page.
+				Sort.by(Sort.Direction.DESC, "checkedAt").and(Sort.by(Sort.Direction.DESC, "id")));
 		return PageResponse.from(checks.findAll(filter.toSpecification(), pageable), CredentialCheckResponse::from);
 	}
 

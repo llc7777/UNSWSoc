@@ -62,6 +62,9 @@ public class AuthService {
 		}
 	}
 
+	/** Refusal codes for a request that never reached a credential check, so they are not logged as one. */
+	private static final Set<String> NOT_A_CHECK = Set.of("REQUEST_NOT_BOUND", "REQUEST_NOT_FOUND");
+
 	private final VcPlatformClient vc;
 	private final UserService users;
 	private final CredentialCheckLog checkLog;
