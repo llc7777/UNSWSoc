@@ -11,6 +11,7 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
 import { ApiError, apiFetch } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
+import { formatSydneyDate } from "@/lib/dates";
 import { isSocietyLinkUrl } from "@/lib/society-links";
 import { useMyMemberships } from "@/lib/useMyMemberships";
 import type {
@@ -49,15 +50,6 @@ function applyErrorMessage(error: unknown) {
     return "Your account can't apply to societies right now.";
   }
   return "We couldn't send your application. Try again.";
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "Australia/Sydney",
-  });
 }
 
 /** This student's latest application to the society, if any. */
@@ -342,7 +334,7 @@ function Membership({
             <p>
               {membership.expiresAt === null
                 ? "You are a member of this society."
-                : `You are a member of this society until ${formatDate(membership.expiresAt)}.`}
+                : `You are a member of this society until ${formatSydneyDate(membership.expiresAt)}.`}
             </p>
             <StatusBadge variant="active">Member</StatusBadge>
           </>
@@ -350,8 +342,8 @@ function Membership({
         {state === "pending" && latest !== undefined && (
           <>
             <p>
-              You applied on {formatDate(latest.appliedAt)}. You cannot apply
-              again while it is pending.
+              You applied on {formatSydneyDate(latest.appliedAt)}. You cannot
+              apply again while it is pending.
             </p>
             <StatusBadge variant="pending">Application pending</StatusBadge>
           </>
@@ -361,7 +353,7 @@ function Membership({
             <p>
               {membership.expiresAt === null
                 ? "Your membership has expired."
-                : `Your membership expired on ${formatDate(membership.expiresAt)}.`}{" "}
+                : `Your membership expired on ${formatSydneyDate(membership.expiresAt)}.`}{" "}
               Apply again to renew it.
             </p>
             <StatusBadge variant="expired" />
