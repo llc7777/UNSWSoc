@@ -37,14 +37,17 @@ export function ExpiryReminder({
           : `${soon.length} memberships end soon`
       }
     >
-      <ul className="flex flex-col gap-1">
+      {/* AlertBanner wraps children in a <p>, so a list here has to be spans */}
+      <span role="list" className="flex flex-col gap-1">
         {soon.map(({ membership, ends }) => (
-          <li key={membership.societyId}>
+          <span role="listitem" key={membership.societyId}>
             {membership.societyName} ends on {formatDate(ends)}.
-          </li>
+          </span>
         ))}
-      </ul>
-      <p>Apply again from the society&apos;s page once it expires to renew.</p>
+      </span>
+      <span className="mt-1 block">
+        Apply again from the society&apos;s page once it expires to renew.
+      </span>
     </AlertBanner>
   );
 }

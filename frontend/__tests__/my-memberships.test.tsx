@@ -165,7 +165,10 @@ test("a backend that keeps answering ACTIVE after expiry is only rechecked a few
   render(<MyMemberships />);
 
   await screen.findByText("Active");
-  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  // One second at a time, so React runs its effects between rechecks
+  for (let second = 0; second < 10; second++) {
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+  }
 
   // The first load and three rechecks, then it stops
   expect(fetchMock).toHaveBeenCalledTimes(4);
