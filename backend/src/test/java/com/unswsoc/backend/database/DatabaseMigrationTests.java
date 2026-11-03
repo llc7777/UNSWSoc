@@ -42,8 +42,9 @@ class DatabaseMigrationTests {
 	void freshDatabaseMigratesThenValidatesWithoutHibernateSchemaWrites() throws Exception {
 		withIsolatedSchema((schema, connection) -> {
 			Flyway flyway = flyway(schema);
+			int migrationCount = flyway.info().pending().length;
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(migrationCount, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 			assertEquals(15, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
@@ -51,7 +52,7 @@ class DatabaseMigrationTests {
 			validateWithHibernate(schema);
 			assertEquals("validate", environment.getProperty("spring.jpa.hibernate.ddl-auto"));
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(migrationCount, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 		});
 	}
 
@@ -70,8 +71,9 @@ class DatabaseMigrationTests {
 				result.next();
 				before = result.getString(1);
 			}
+			int migrationCount = flyway(schema).info().all().length;
 			LegacySchemaAdoption.migrate(flyway(schema), false);
-			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(migrationCount, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM society_links"));
 			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
 					"SELECT md5(row_to_json(s)::text) FROM societies s WHERE id = '" + society + "'")) {
@@ -115,6 +117,7 @@ class DatabaseMigrationTests {
 					+ "reviewed_at,reviewed_by_id) VALUES ('" + application + "','" + applicant + "','" + society
 					+ "','REJECTED',now(),now(),'" + reviewer + "')");
 			Flyway flyway = flyway(schema);
+			int migrationCount = flyway.info().pending().length;
 			assertThrows(IllegalStateException.class, () -> LegacySchemaAdoption.migrate(flyway, false));
 			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
 			LegacySchemaAdoption.migrate(flyway, true);
@@ -135,7 +138,43 @@ class DatabaseMigrationTests {
 			assertCurrentPendingIndex(connection);
 			validateWithHibernate(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history"));
+			assertEquals(migrationCount, count(connection, "SELECT count(*) FROM flyway_schema_history"));
+		});
+	}
+
+	@Test
+	void versionThreeUpgradePreservesExactIdentifiersAndNullableUniqueIndex() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().configuration(flyway(schema).getConfiguration()).target("3").load().migrate();
+			execute(connection, studentAccount(UUID.randomUUID(), "lower@example.test", "z1234567"));
+			execute(connection, studentAccount(UUID.randomUUID(), "upper@example.test", "Z1234567"));
+			execute(connection, studentAccount(UUID.randomUUID(), "null-one@example.test", null));
+			execute(connection, studentAccount(UUID.randomUUID(), "null-two@example.test", null));
+			String rows = userRowsFingerprint(connection);
+			String index;
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT pg_get_indexdef('uk_user_student_id'::regclass)")) {
+				result.next();
+				index = result.getString(1);
+			}
+
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+
+			assertEquals(rows, userRowsFingerprint(connection));
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT pg_get_indexdef('uk_user_student_id'::regclass)")) {
+				result.next();
+				assertEquals(index, result.getString(1));
+			}
+			assertEquals(128, count(connection, "SELECT character_maximum_length FROM information_schema.columns "
+					+ "WHERE table_schema = '" + schema + "' AND table_name = 'users' AND column_name = 'student_id'"));
+			execute(connection, studentAccount(UUID.randomUUID(), "opaque@example.test", "opaque_" + "Ab9".repeat(12) + "X"));
+			execute(connection, studentAccount(UUID.randomUUID(), "maximum@example.test", "x".repeat(128)));
+			assertEquals("23505", assertThrows(SQLException.class, () -> execute(connection,
+					studentAccount(UUID.randomUUID(), "duplicate@example.test", "z1234567"))).getSQLState());
+			assertEquals("22001", assertThrows(SQLException.class, () -> execute(connection,
+					studentAccount(UUID.randomUUID(), "too-long@example.test", "x".repeat(129)))).getSQLState());
+			validateWithHibernate(schema);
 		});
 	}
 
