@@ -283,3 +283,46 @@ test("a refused application explains why and shows the current state", async () 
   expect(await screen.findByText("Application pending")).toBeDefined();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("members see the society's votes on its page", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([application("APPROVED")]),
+    "GET /api/societies/chess-id/votes": () =>
+      json([
+        {
+          voteId: "v-1",
+          societyId: "chess-id",
+          title: "Who should be president?",
+          description: "",
+          opensAt: "2020-01-01T00:00:00Z",
+          closesAt: "2020-01-08T00:00:00Z",
+          eligibilityCutoff: "2020-01-01T00:00:00Z",
+          status: "OPEN",
+          options: [
+            { optionId: "o-1", label: "Emma", position: 1 },
+            { optionId: "o-2", label: "Alice", position: 2 },
+          ],
+          ballotCount: 2,
+        },
+      ]),
+  });
+
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(await screen.findByText("Who should be president?")).toBeDefined();
+  expect(screen.getByText("Closed")).toBeDefined();
+});
+
+test("non-members don't see a votes section", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([]),
+    "GET /api/societies/chess-id/votes": () => json({}, 403),
+  });
+
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(await screen.findByText("Chess Society")).toBeDefined();
+  expect(screen.queryByRole("heading", { name: "Votes" })).toBeNull();
+});

@@ -178,6 +178,41 @@ export type MemberResponse = {
   status: MembershipStatus;
 };
 
+/** Body of POST /societies/{societyId}/votes */
+export type CreateVoteRequest = {
+  title: string;
+  description: string;
+  opensAt: string;
+  closesAt: string;
+  eligibilityCutoff: string;
+  options: string[];
+};
+
+/** Body of PUT /societies/{societyId}/votes/{voteId}, only allowed before anyone has voted */
+export type UpdateVoteRequest = CreateVoteRequest;
+
+export type VoteStatus = "DRAFT" | "OPEN" | "CLOSED" | "CANCELLED";
+
+export type VoteOptionResponse = {
+  optionId: string;
+  label: string;
+  position: number;
+};
+
+/** One item in GET /societies/{societyId}/votes, and the body of a created vote */
+export type VoteResponse = {
+  voteId: string;
+  societyId: string;
+  title: string;
+  description: string;
+  opensAt: string;
+  closesAt: string;
+  eligibilityCutoff: string;
+  status: VoteStatus;
+  options: VoteOptionResponse[];
+  ballotCount: number;
+};
+
 /** One item in GET /executive/societies: a society the signed-in user runs, with its pending count */
 export type ExecutiveSocietyResponse = {
   societyId: string;
