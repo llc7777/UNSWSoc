@@ -467,7 +467,7 @@ function MembershipBadge({ member }: { member: MemberResponse }) {
         <StatusBadge variant="revoked" />
         {member.revokedAt !== null && (
           <span className="text-footnote text-secondary-text">
-            Revoked {formatDate(member.revokedAt)}
+            Revoked {formatSydneyDate(member.revokedAt)}
             {member.revocationReason !== null &&
               ` · ${member.revocationReason}`}
           </span>

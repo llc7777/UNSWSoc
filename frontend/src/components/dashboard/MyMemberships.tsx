@@ -104,7 +104,7 @@ function Memberships({ load, now }: { load: Load; now: number }) {
             title={`Your ${membership.societyName} membership was revoked${
               membership.revokedAt === null
                 ? ""
-                : ` on ${formatDate(membership.revokedAt)}`
+                : ` on ${formatSydneyDate(membership.revokedAt)}`
             }.`}
           >
             Your credential for this society no longer works. Contact the
