@@ -113,8 +113,12 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
     }
   }
 
-  // Revokes a membership with the executive's reason, then replaces that row with the saved one
-  async function revoke(member: MemberResponse, reason: string) {
+  // Revokes a membership with the executive's reason, then replaces that row with the saved one. Resolves to a
+  // message when the revoke failed and can be retried, so the dialog stays open with the reason still typed.
+  async function revoke(
+    member: MemberResponse,
+    reason: string,
+  ): Promise<string | undefined> {
     setDeciding(member.membershipId);
     setProblem(undefined);
     try {
@@ -156,7 +160,12 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         variant: "error",
         message: `${member.displayName}'s membership revoked · status Revoked`,
       });
+      return undefined;
     } catch (error) {
+      if (error instanceof ApiError && error.code === "LAST_PRESIDENT") {
+        // Nothing changed: the society keeps its only president until another is assigned
+        return "Assign another president before revoking the last one.";
+      }
       if (
         error instanceof ApiError &&
         (error.status === 404 || error.status === 409)
@@ -166,14 +175,13 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         setProblem(
           `${member.displayName}'s membership was already changed. The member list is up to date.`,
         );
-      } else if (error instanceof ApiError && error.status === 422) {
-        // The server refuses an executive revoking their own membership
-        setProblem("You can't revoke your own membership.");
-      } else {
-        setProblem(
-          `${member.displayName}'s membership could not be revoked. Try again.`,
-        );
+        return undefined;
       }
+      if (error instanceof ApiError && error.status === 422) {
+        // The server refuses an executive revoking their own membership
+        return "You can't revoke your own membership.";
+      }
+      return `${member.displayName}'s membership could not be revoked. Try again.`;
     } finally {
       setDeciding(undefined);
     }
@@ -545,21 +553,32 @@ function RevokeDialog({
 }: {
   member: MemberResponse;
   disabled: boolean;
-  onRevoke: (member: MemberResponse, reason: string) => void;
+  onRevoke: (
+    member: MemberResponse,
+    reason: string,
+  ) => Promise<string | undefined>;
 }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string>();
+  const [sending, setSending] = useState(false);
 
-  function confirm() {
+  async function confirm() {
     if (reason.trim() === "") {
       setError("Give a reason for revoking this membership.");
       return;
     }
-    onRevoke(member, reason.trim());
+    setSending(true);
+    setError(undefined);
+    // Close only once the revoke went through, so a failure keeps what the executive typed
+    const failure = await onRevoke(member, reason.trim());
+    setSending(false);
+    if (failure !== undefined) {
+      setError(failure);
+      return;
+    }
     setOpen(false);
     setReason("");
-    setError(undefined);
   }
 
   return (
@@ -582,7 +601,11 @@ function RevokeDialog({
           <DialogClose asChild>
             <Button variant="outline">Cancel</Button>
           </DialogClose>
-          <Button variant="destructive" onClick={confirm}>
+          <Button
+            variant="destructive"
+            disabled={sending}
+            onClick={() => void confirm()}
+          >
             Revoke
           </Button>
         </>

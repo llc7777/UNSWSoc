@@ -405,25 +405,63 @@ test("when the member list cannot be reloaded after a revoke, the row still show
   expect(screen.queryByRole("button", { name: "Revoke Chris D." })).toBeNull();
 });
 
-test("revoking your own membership is refused with a clear message", async () => {
+test("revoking your own membership is refused inside the dialog, which keeps the reason", async () => {
   backend({ decision: json({ status: 422 }, 422) });
   render(<ApplicationsReview societyId={SOCIETY} />);
 
-  await revoke("Chris D.", "Self");
+  const dialog = await revoke("Chris D.", "Self");
 
   expect(
-    await screen.findByText("You can't revoke your own membership."),
+    await within(dialog).findByText("You can't revoke your own membership."),
   ).toBeDefined();
-  expect(screen.getByRole("button", { name: "Revoke Chris D." })).toBeDefined();
+  expect(
+    (within(dialog).getByRole("textbox", { name: "Reason" }) as HTMLTextAreaElement)
+      .value,
+  ).toBe("Self");
 });
 
-test("a failed revocation keeps the member active and says so", async () => {
+test("revoking the last president says so, keeps the reason and does not report the member as changed", async () => {
+  backend({
+    decision: json({ status: 409, code: "LAST_PRESIDENT" }, 409),
+  });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  const dialog = await revoke("Chris D.", "Coup");
+
+  expect(
+    await within(dialog).findByText(
+      "Assign another president before revoking the last one.",
+    ),
+  ).toBeDefined();
+  expect(screen.queryByText(/was already changed/)).toBeNull();
+  expect(
+    (within(dialog).getByRole("textbox", { name: "Reason" }) as HTMLTextAreaElement)
+      .value,
+  ).toBe("Coup");
+});
+
+test("a failed revocation keeps the member active, says so and keeps the typed reason for a retry", async () => {
   backend({ decision: new Response(null, { status: 500 }) });
   render(<ApplicationsReview societyId={SOCIETY} />);
 
-  await revoke("Chris D.", "Reason");
+  const dialog = await revoke("Chris D.", "A long reason worth keeping");
 
-  expect(await screen.findByText(/could not be revoked/)).toBeDefined();
+  expect(await within(dialog).findByText(/could not be revoked/)).toBeDefined();
+  expect(
+    (within(dialog).getByRole("textbox", { name: "Reason" }) as HTMLTextAreaElement)
+      .value,
+  ).toBe("A long reason worth keeping");
+  // The dialog stays open, so Revoke can be confirmed again
+  expect(within(dialog).getByRole("button", { name: "Revoke" })).toBeDefined();
   expect(screen.getByText("Active until 31 Dec 2026")).toBeDefined();
-  expect(screen.getByRole("button", { name: "Revoke Chris D." })).toBeDefined();
+});
+
+test("the dialog closes once the revocation goes through", async () => {
+  backend({ decision: json(REVOKED_CHRIS) });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  await revoke("Chris D.", "Left the club");
+
+  expect(await screen.findByText(/Revoked 3 Nov 2026/)).toBeDefined();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
