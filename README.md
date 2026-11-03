@@ -199,7 +199,7 @@ Redis also coordinates presentation allocation and cooldown per browser session.
 Concurrent starts across instances reuse one presentation, and polling checks its
 shared browser binding instead of a potentially stale HTTP session wrapper.
 
-Lua scripts claim a request atomically before a destructive provider call:
+Lua scripts claim a request atomically before a provider result read:
 `PENDING -> PROCESSING -> COMPLETED`. A nonfinal provider result releases the claim
 back to PENDING; competing polls receive pending status. A fencing owner token and
 bounded processing lease prevent competing consumers from finalizing the same request.
@@ -207,13 +207,23 @@ TTL and an explicit deadline check reject expired requests. Sensitive fields exp
 at the request deadline and are removed on terminal transitions; short-lived outcome
 markers distinguish terminal/replayed requests without retaining capability values.
 
-An external consume call cannot share a transaction with Redis. A timeout, uncertain
-remote outcome, or expired processing lease therefore becomes terminal UNCERTAIN;
-it is not blindly retried against a non-idempotent provider. The user starts a new
-sign-in after refusal. This avoids an indefinitely locked request and duplicate
-confirmation, but cannot guarantee exactly-once remote consumption or recover an
-external result lost between provider success and a crash. Membership issuance
-remains a separate, explicitly limited contract below.
+The current CredWorks ordinary result endpoint retains delivery for retries and
+rechecks authority, status and evidence deadlines on every read. A lost response,
+HTTP 408/429 or upstream 5xx releases our processing claim for a retry with the exact
+same session and private capability, without allocating another presentation.
+The browser receives retryable HTTP 503 with `Retry-After`; its binding and pre-auth
+session survive, and no account/session callback runs during an outage. The explicit
+simulator's SERVICE_OUTAGE outcome uses the same availability response until expiry.
+
+Only result retrieval is retryable. Once validation finishes, our request becomes
+terminal before account callbacks begin, so a replay cannot repeat account or session
+effects. An expired processing lease or crash remains terminal UNCERTAIN rather than
+loosening ownership fencing. Original request and evidence deadlines still apply.
+Use a runtime implementing the retained-result contract in
+[CredWorks revision 239edc2](https://github.com/TDS-Digital-ID/credworks-integration/blob/239edc2278835685da1c7bbae64a2cbd50885ed6/apps/partner-runtime/src/sessions.ts#L324);
+the older read-once runtime cannot provide response-loss recovery. Membership offer
+creation remains a separate operation without an idempotency guarantee and is never
+automatically retried by this change.
 
 Redis has a dedicated named volume with AOF and `appendfsync everysec`. A backend
 restart can reuse surviving Redis state. Redis restart recovery relies on its AOF;
