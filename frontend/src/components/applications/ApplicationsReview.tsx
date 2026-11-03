@@ -228,6 +228,13 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           Edit society page
         </Button>
       </div>
+      <Button
+        className="self-start"
+        variant="outline"
+        href={`/my-society/${encodeURIComponent(societyId)}/membership-proof`}
+      >
+        Verify membership
+      </Button>
       <div className="flex flex-col gap-8">
         <div className="flex max-w-5xl items-end border-b border-border-grey">
           <PageTab
