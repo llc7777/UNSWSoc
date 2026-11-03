@@ -102,42 +102,45 @@ test("a valid credential signs in and lands on the dashboard", async () => {
   expect(screen.queryByText("Welcome. Your account is ready")).toBeNull();
 });
 
-test("a first sign-in shows the new account before the dashboard", async () => {
-  let signedIn = false;
-  backend({
-    "/api/auth/me": () =>
-      signedIn ? json({ userId: "u-1", roles: ["STUDENT"] }) : signedOut(),
-    "/api/auth/csrf": () => new Response(null, { status: 204 }),
-    "/api/auth/signin/start": () => startResponse(),
-    "/api/auth/signin/result": () => {
-      signedIn = true;
-      return json({
-        userId: "u-1",
-        roles: ["STUDENT"],
-        firstSignIn: true,
-        studentId: "z5123456",
-        verifiedAt: "2026-10-02T03:00:00Z",
-      });
-    },
-  });
-  renderSignIn();
+test.each(["2026-10-02T03:00:00Z", "2026-10-01T14:30:00Z"])(
+  "a first sign-in displays %s on its Sydney date before the dashboard",
+  async (verifiedAt) => {
+    let signedIn = false;
+    backend({
+      "/api/auth/me": () =>
+        signedIn ? json({ userId: "u-1", roles: ["STUDENT"] }) : signedOut(),
+      "/api/auth/csrf": () => new Response(null, { status: 204 }),
+      "/api/auth/signin/start": () => startResponse(),
+      "/api/auth/signin/result": () => {
+        signedIn = true;
+        return json({
+          userId: "u-1",
+          roles: ["STUDENT"],
+          firstSignIn: true,
+          studentId: "z5123456",
+          verifiedAt,
+        });
+      },
+    });
+    renderSignIn();
 
-  expect(
-    await screen.findByRole(
-      "heading",
-      { name: "Welcome. Your account is ready" },
-      { timeout: 4000 },
-    ),
-  ).toBeDefined();
-  expect(screen.getByText("z5123456")).toBeDefined();
-  // The date the backend saved, not the browser's clock
-  expect(screen.getByText("Current · verified 2 Oct 2026")).toBeDefined();
-  // Stays here until the student chooses to go on
-  expect(replace).not.toHaveBeenCalled();
+    expect(
+      await screen.findByRole(
+        "heading",
+        { name: "Welcome. Your account is ready" },
+        { timeout: 4000 },
+      ),
+    ).toBeDefined();
+    expect(screen.getByText("z5123456")).toBeDefined();
+    // The date the backend saved, not the browser's clock
+    expect(screen.getByText("Current · verified 2 Oct 2026")).toBeDefined();
+    // Stays here until the student chooses to go on
+    expect(replace).not.toHaveBeenCalled();
 
-  fireEvent.click(screen.getByRole("button", { name: "Go to my dashboard" }));
-  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
-});
+    fireEvent.click(screen.getByRole("button", { name: "Go to my dashboard" }));
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
+  },
+);
 
 test("a refused credential shows the reason and creates no session", async () => {
   backend({
@@ -149,7 +152,7 @@ test("a refused credential shows the reason and creates no session", async () =>
         {
           status: 401,
           code: "CREDENTIAL_REVOKED",
-          message: "Credential has been revoked",
+          message: "Credential status check failed",
           requestId: "r",
         },
         401,
@@ -158,9 +161,13 @@ test("a refused credential shows the reason and creates no session", async () =>
   renderSignIn();
 
   expect(
-    await screen.findByText("Credential revoked", {}, { timeout: 4000 }),
+    await screen.findByText(
+      "Credential status check failed",
+      {},
+      { timeout: 4000 },
+    ),
   ).toBeDefined();
-  expect(screen.getByText(/has been revoked/)).toBeDefined();
+  expect(screen.getByText(/status couldn't be confirmed/)).toBeDefined();
   expect(replace).not.toHaveBeenCalled();
 });
 

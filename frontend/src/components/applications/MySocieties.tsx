@@ -96,19 +96,25 @@ export function MySocieties() {
       {load.societies.map((society) => (
         <li key={society.societyId}>
           <TextTile title={society.name}>
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <p className="text-body text-secondary-text">
                 {waiting(society.pendingApplications)}
               </p>
-              <div className="flex gap-3">
+              <div className="flex flex-wrap gap-3">
+                <Button href={applicationsHref(society.societyId)}>
+                  Review applications
+                </Button>
                 <Button
                   variant="outline"
-                  href={`/my-society/${society.societyId}/votes`}
+                  href={`/my-society/${encodeURIComponent(society.societyId)}/votes`}
                 >
                   Votes
                 </Button>
-                <Button href={applicationsHref(society.societyId)}>
-                  Review applications
+                <Button
+                  href={`/my-society/${encodeURIComponent(society.societyId)}/edit`}
+                  variant="outline"
+                >
+                  Edit society page
                 </Button>
               </div>
             </div>

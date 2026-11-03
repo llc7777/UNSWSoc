@@ -12,6 +12,7 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { formatSydneyDate } from "@/lib/dates";
 import { useAuth } from "@/lib/auth";
 import type {
   ApiErrorBody,
@@ -24,9 +25,11 @@ export const TICK_MS = 1000;
 
 // RefusalReason codes from the backend (the contract with this map)
 const REFUSALS: Record<string, string> = {
+  // H18CBANANA-54: these codes cover more than expiry and revocation, so say which check failed
   CREDENTIAL_EXPIRED:
-    "Your student credential has expired. Renew it in your wallet and try again.",
-  CREDENTIAL_REVOKED: "Your student credential has been revoked.",
+    "Your credential isn't within its valid dates, or the proof from your wallet was too old or dated in the future. Check your wallet and your device's date and time, then try again.",
+  CREDENTIAL_REVOKED:
+    "Your credential's status couldn't be confirmed. It may be suspended or no longer valid, or its status record couldn't be checked. Contact UNSW if this keeps happening.",
   CREDENTIAL_INVALID: "Your credential could not be verified.",
   ISSUER_UNTRUSTED: "Your credential could not be verified.",
   ACCOUNT_SUSPENDED:
@@ -113,14 +116,6 @@ function formatTime(msLeft: number) {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
-
-function formatDate(date: Date) {
-  return date.toLocaleDateString("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
 }
 
 /**
@@ -402,7 +397,7 @@ function AccountReady({
         <DetailRow label="Student number" value={studentId} />
         <DetailRow
           label="Enrolment status"
-          value={`Current · verified ${formatDate(verifiedAt)}`}
+          value={`Current · verified ${formatSydneyDate(verifiedAt)}`}
         />
         <p className="text-subheadline text-secondary-text">
           Your enrolment is checked each time you sign in and isn&apos;t stored.

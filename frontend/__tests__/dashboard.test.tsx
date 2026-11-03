@@ -28,6 +28,9 @@ function backend(applications: unknown) {
         ? applications
         : json(applications);
     }
+    if (url.endsWith("/api/me/memberships")) {
+      return json([]);
+    }
     return json({}, 404);
   });
 }

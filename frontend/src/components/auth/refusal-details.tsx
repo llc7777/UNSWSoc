@@ -30,12 +30,12 @@ const couldNotVerify: RefusalDetails = {
 const details: Record<string, RefusalDetails> = {
   CREDENTIAL_EXPIRED: {
     icon: "error",
-    title: "Sign-in refused: your credential has expired",
+    title: "Validity/freshness check failed",
     notes: [NO_SESSION],
   },
   CREDENTIAL_REVOKED: {
     icon: "error",
-    title: "Credential revoked",
+    title: "Credential status check failed",
     notes: [NO_SESSION],
   },
   ISSUER_UNTRUSTED: couldNotVerify,
