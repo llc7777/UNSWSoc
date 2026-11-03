@@ -26,6 +26,7 @@ import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
 import com.unswsoc.backend.exception.ApplicationNotFoundException;
 import com.unswsoc.backend.exception.CannotRevokeOwnMembershipException;
+import com.unswsoc.backend.exception.ExecutiveRoleConflictException;
 import com.unswsoc.backend.exception.MembershipAlreadyRevokedException;
 import com.unswsoc.backend.exception.MembershipNotFoundException;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
@@ -243,6 +244,67 @@ class MembershipReviewTests {
 				.isInstanceOf(AccessDeniedException.class);
 		assertThatThrownBy(() -> reviews.pendingApplications(otherExec.getId(), society.getId()))
 				.isInstanceOf(AccessDeniedException.class);
+	}
+
+	@Test
+	void aTreasurerCannotRevokeTheLastPresidentAndTheSocietyKeepsThem() {
+		User treasurer = user("Terry Treasurer");
+		User president = user("Pat President");
+		executive(treasurer, society, "Treasurer");
+		executive(president, society, "President");
+		Membership presidentsMembership = member(president);
+
+		assertThatThrownBy(() -> reviews.revoke(treasurer.getId(), society.getId(), presidentsMembership.getId(), "Coup"))
+				.isInstanceOf(ExecutiveRoleConflictException.class)
+				.hasMessageContaining("Assign another president");
+
+		assertThat(presidentsMembership.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
+		assertThat(presidentsMembership.getRevokedAt()).isNull();
+		assertThat(roleAssignments.existsByUserIdAndRoleNameAndSocietyId(president.getId(), RoleName.EXECUTIVE, society.getId()))
+				.isTrue();
+	}
+
+	@Test
+	void aPresidentCanBeRevokedOnceAnotherPresidentExists() {
+		User treasurer = user("Terry Treasurer");
+		User firstPresident = user("Pat President");
+		User secondPresident = user("Sam President");
+		executive(treasurer, society, "Treasurer");
+		executive(firstPresident, society, "President");
+		executive(secondPresident, society, "president");
+		Membership firstsMembership = member(firstPresident);
+
+		reviews.revoke(treasurer.getId(), society.getId(), firstsMembership.getId(), "Handed over");
+
+		assertThat(firstsMembership.getStatus()).isEqualTo(MembershipStatus.REVOKED);
+		assertThat(roleAssignments.existsByUserIdAndRoleNameAndSocietyId(firstPresident.getId(), RoleName.EXECUTIVE, society.getId()))
+				.isFalse();
+		assertThat(roleAssignments.existsByUserIdAndRoleNameAndSocietyId(secondPresident.getId(), RoleName.EXECUTIVE, society.getId()))
+				.isTrue();
+	}
+
+	@Test
+	void anotherSocietysPresidentDoesNotCountAsThisSocietysPresident() {
+		User treasurer = user("Terry Treasurer");
+		User president = user("Pat President");
+		executive(treasurer, society, "Treasurer");
+		executive(president, society, "President");
+		executive(user("Other President"), otherSociety, "President");
+		Membership presidentsMembership = member(president);
+
+		assertThatThrownBy(() -> reviews.revoke(treasurer.getId(), society.getId(), presidentsMembership.getId(), "No"))
+				.isInstanceOf(ExecutiveRoleConflictException.class);
+	}
+
+	@Test
+	void anExecutiveWithAnotherTitleCanStillBeRevoked() {
+		User treasurer = user("Terry Treasurer");
+		executive(treasurer, society, "Treasurer");
+		Membership treasurersMembership = member(treasurer);
+
+		reviews.revoke(exec.getId(), society.getId(), treasurersMembership.getId(), "Removed");
+
+		assertThat(treasurersMembership.getStatus()).isEqualTo(MembershipStatus.REVOKED);
 	}
 
 	@Test
@@ -509,6 +571,11 @@ class MembershipReviewTests {
 	private void executive(User user, Society of) {
 		Role role = roles.findById(RoleName.EXECUTIVE).orElseGet(() -> roles.save(new Role(RoleName.EXECUTIVE)));
 		roleAssignments.save(new RoleAssignment(user, role, of));
+	}
+
+	private void executive(User user, Society of, String title) {
+		Role role = roles.findById(RoleName.EXECUTIVE).orElseGet(() -> roles.save(new Role(RoleName.EXECUTIVE)));
+		roleAssignments.save(new RoleAssignment(user, role, of, title));
 	}
 
 	private MembershipApplication apply(User who, Society to, Instant appliedAt) {

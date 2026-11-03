@@ -24,6 +24,7 @@ import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
 import com.unswsoc.backend.exception.MembershipAlreadyRevokedException;
+import org.springframework.security.access.AccessDeniedException;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.MembershipIssuanceJobRepository;
@@ -162,6 +163,40 @@ class MembershipReviewConcurrencyTests {
 		assertThat(saved.getStatus()).isEqualTo(MembershipStatus.REVOKED);
 		assertThat(saved.getRevocationReason()).isEqualTo("First reason");
 		assertThat(saved.getRevokedBy().getId()).isEqualTo(firstExec.getId());
+	}
+
+	@Test
+	void twoPresidentsRevokingEachOtherAtOnceLeaveTheSocietyWithOnePresident() throws Exception {
+		// Different membership rows, so only the society lock stops both from going through
+		roleAssignments.deleteAll(roleAssignments.findAllByUserId(firstExec.getId()));
+		roleAssignments.deleteAll(roleAssignments.findAllByUserId(secondExec.getId()));
+		Role role = roles.findById(RoleName.EXECUTIVE).orElseThrow();
+		roleAssignments.save(new RoleAssignment(firstExec, role, society, "President"));
+		roleAssignments.save(new RoleAssignment(secondExec, role, society, "President"));
+		Membership firstMembership = memberships.save(new Membership(firstExec, society, MembershipStatus.ACTIVE,
+				Instant.now().minus(Duration.ofDays(1)), Instant.now().plus(Duration.ofDays(30))));
+		Membership secondMembership = memberships.save(new Membership(secondExec, society, MembershipStatus.ACTIVE,
+				Instant.now().minus(Duration.ofDays(1)), Instant.now().plus(Duration.ofDays(30))));
+		CountDownLatch revokedButNotCommitted = new CountDownLatch(1);
+		TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+		CompletableFuture<Void> first = CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
+			reviews.revoke(firstExec.getId(), society.getId(), secondMembership.getId(), "First revokes second");
+			revokedButNotCommitted.countDown();
+			pause(Duration.ofMillis(500));
+		}));
+		assertThat(revokedButNotCommitted.await(10, TimeUnit.SECONDS)).isTrue();
+
+		// The second president waits for the society lock, then finds their own role already gone
+		assertThatThrownBy(() -> reviews.revoke(secondExec.getId(), society.getId(), firstMembership.getId(),
+				"Second revokes first")).isInstanceOf(AccessDeniedException.class);
+		first.get(10, TimeUnit.SECONDS);
+
+		assertThat(memberships.findById(secondMembership.getId()).orElseThrow().getStatus())
+				.isEqualTo(MembershipStatus.REVOKED);
+		assertThat(memberships.findById(firstMembership.getId()).orElseThrow().getStatus())
+				.isEqualTo(MembershipStatus.ACTIVE);
+		assertThat(roleAssignments.existsByUserIdAndRoleNameAndSocietyId(firstExec.getId(), RoleName.EXECUTIVE,
+				society.getId())).isTrue();
 	}
 
 	@Test

@@ -21,12 +21,15 @@ import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.exception.ApplicationAlreadyDecidedException;
 import com.unswsoc.backend.exception.ApplicationNotFoundException;
 import com.unswsoc.backend.exception.CannotRevokeOwnMembershipException;
+import com.unswsoc.backend.exception.ExecutiveRoleConflictException;
 import com.unswsoc.backend.exception.MembershipAlreadyRevokedException;
 import com.unswsoc.backend.exception.MembershipNotFoundException;
+import com.unswsoc.backend.exception.SocietyNotFoundException;
 import com.unswsoc.backend.repository.MembershipApplicationRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.MembershipIssuanceJobRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
+import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,16 +49,18 @@ public class MembershipReviewService {
 	private final MembershipApplicationRepository applications;
 	private final MembershipRepository memberships;
 	private final RoleAssignmentRepository roleAssignments;
+	private final SocietyRepository societies;
 	private final UserRepository users;
 	private final MembershipIssuanceJobRepository issuanceJobs;
 	private final Clock clock;
 
 	public MembershipReviewService(MembershipApplicationRepository applications, MembershipRepository memberships,
-			RoleAssignmentRepository roleAssignments, UserRepository users,
+			RoleAssignmentRepository roleAssignments, SocietyRepository societies, UserRepository users,
 			MembershipIssuanceJobRepository issuanceJobs, Clock clock) {
 		this.applications = applications;
 		this.memberships = memberships;
 		this.roleAssignments = roleAssignments;
+		this.societies = societies;
 		this.users = users;
 		this.issuanceJobs = issuanceJobs;
 		this.clock = clock;
@@ -114,6 +119,9 @@ public class MembershipReviewService {
 	 */
 	@Transactional
 	public Membership revoke(UUID executiveId, UUID societyId, UUID membershipId, String reason) {
+		// Locks the society first, as executive changes do, so two executives revoking each other (different
+		// membership rows) or the last president cannot both get through.
+		societies.findLockedById(societyId).orElseThrow(() -> new SocietyNotFoundException(societyId));
 		requireExecutive(executiveId, societyId);
 		Membership membership = memberships.findForUpdate(membershipId, societyId)
 				.orElseThrow(() -> new MembershipNotFoundException(membershipId));
@@ -125,11 +133,20 @@ public class MembershipReviewService {
 		if (membership.getStatus() == MembershipStatus.REVOKED) {
 			throw new MembershipAlreadyRevokedException(membershipId);
 		}
+		RoleAssignment executiveRole = roleAssignments.findByUserIdAndRoleNameAndSocietyId(
+				membership.getUser().getId(), RoleName.EXECUTIVE, societyId).orElse(null);
+		// Same rule as removing an executive: the last president stays until another one is assigned
+		if (executiveRole != null && ExecutiveService.isPresident(executiveRole)
+				&& roleAssignments.countBySocietyIdAndRoleNameAndTitleIgnoreCase(societyId, RoleName.EXECUTIVE,
+						ExecutiveService.PRESIDENT) == 1) {
+			throw new ExecutiveRoleConflictException("Assign another president before revoking the last one");
+		}
 		membership.revoke(users.getReferenceById(executiveId), reason, clock.instant());
 		// Losing membership also ends any executive role in this society, in the same transaction, so a revoked
 		// member cannot keep managing it.
-		roleAssignments.findByUserIdAndRoleNameAndSocietyId(membership.getUser().getId(), RoleName.EXECUTIVE, societyId)
-				.ifPresent(roleAssignments::delete);
+		if (executiveRole != null) {
+			roleAssignments.delete(executiveRole);
+		}
 		log.info("event=membership_revoked membershipId={} societyId={} revokedBy={} requestId={}",
 				membershipId, societyId, executiveId, RequestIdFilter.current());
 		return membership;
