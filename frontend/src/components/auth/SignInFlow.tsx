@@ -50,7 +50,8 @@ const CLAIM_LABELS: Record<string, string> = {
 
 type Screen =
   | { kind: "starting" }
-  | { kind: "signing-in"; request: SignInStartResponse }
+  // deadline is the browser time at which the backend's expiresAt is reached
+  | { kind: "signing-in"; request: SignInStartResponse; deadline: number }
   | { kind: "account-ready"; studentId: string; verifiedAt: Date }
   | { kind: "refused"; message: string; code?: string; simulated: boolean }
   | { kind: "expired" }
@@ -66,10 +67,32 @@ function csrfHeader(): Record<string, string> {
   return match ? { "X-XSRF-TOKEN": decodeURIComponent(match[1]) } : {};
 }
 
+// How long a pending answer is trusted past the deadline before showing "expired".
+// Covers the Date header's one-second rounding and the time a request takes.
+export const DEADLINE_GRACE_MS = 2000;
+
+// A result check that takes longer than this is abandoned, so a stalled request can
+// never hold up the next check or the expired screen.
+export const POLL_TIMEOUT_MS = 5000;
+
 async function startRequest() {
   await apiFetch("/auth/csrf");
   const response = await apiFetch("/auth/signin/start", { method: "POST" });
-  return (await response.json()) as SignInStartResponse;
+  const receivedAt = Date.now();
+  const request = (await response.json()) as SignInStartResponse;
+  return {
+    request,
+    deadline: Date.parse(request.expiresAt) - clockOffset(response, receivedAt),
+  };
+}
+
+// H18CBANANA-56: the browser's clock can differ from the backend's, so the countdown is
+// measured on backend time. The backend writes the Date header as it sends the response,
+// after any processing, so it is compared with when the response arrived, not when the
+// request was sent. The header is rounded down to the second, hence +500.
+function clockOffset(response: Response, receivedAt: number) {
+  const serverTime = Date.parse(response.headers.get("Date") ?? "");
+  return Number.isNaN(serverTime) ? 0 : serverTime + 500 - receivedAt;
 }
 
 // Plain fetch so the refusal code in the 401 body can be read
@@ -83,6 +106,7 @@ async function pollResult(requestId: string): Promise<PollResult> {
     },
     body: JSON.stringify({ requestId }),
     credentials: "same-origin",
+    signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
   });
   if (response.status === 202) {
     return { kind: "pending" };
@@ -142,10 +166,10 @@ export function SignInFlow() {
   useEffect(() => {
     let cancelled = false;
     startRequest()
-      .then((request) => {
+      .then(({ request, deadline }) => {
         if (!cancelled) {
           setNow(Date.now());
-          setScreen({ kind: "signing-in", request });
+          setScreen({ kind: "signing-in", request, deadline });
         }
       })
       .catch(() => {
@@ -163,61 +187,93 @@ export function SignInFlow() {
     if (screen.kind !== "signing-in") {
       return;
     }
-    const { requestId, expiresAt, simulated } = screen.request;
-    const deadline = Date.parse(expiresAt);
+    const { requestId, simulated } = screen.request;
+    const { deadline } = screen;
     let cancelled = false;
     let busy = false;
+    let finished = false;
 
-    const timer = setInterval(async () => {
-      const current = Date.now();
-      setNow(current);
-      if (current >= deadline) {
+    // Called when a check has no final answer. Past the deadline (plus grace for clock
+    // rounding) the backend should have answered, so stop and show the expired screen.
+    function giveUpIfPastDeadline() {
+      if (!cancelled && Date.now() >= deadline + DEADLINE_GRACE_MS) {
+        finished = true;
         clearInterval(timer);
         setScreen({ kind: "expired" });
-        return;
       }
-      if (busy) {
+    }
+
+    // H18CBANANA-56: one request in flight at a time. Keep checking through the deadline
+    // and let the backend decide the outcome, so a wallet answer near expiry still counts.
+    async function tick() {
+      setNow(Date.now());
+      if (busy || finished) {
         return;
       }
       busy = true;
+      let poll: PollResult;
       try {
-        const poll = await pollResult(requestId);
-        if (cancelled) {
-          return;
-        }
-        if (poll.kind === "signed-in") {
-          clearInterval(timer);
-          if (poll.result.firstSignIn) {
-            // Show what was stored first. refresh() runs on "Go to my dashboard",
-            // since a signed-in `me` redirects straight to the dashboard.
-            setScreen({
-              kind: "account-ready",
-              studentId: poll.result.studentId,
-              verifiedAt: new Date(poll.result.verifiedAt),
-            });
-          } else {
-            await refresh();
-            router.replace("/dashboard");
-          }
-        } else if (poll.kind === "refused") {
-          clearInterval(timer);
-          setScreen({
-            kind: "refused",
-            message: (poll.code && REFUSALS[poll.code]) || DEFAULT_REFUSAL,
-            code: poll.code,
-            simulated,
-          });
-        }
+        poll = await pollResult(requestId);
       } catch {
-        // A dropped poll is retried on the next tick until the request expires
+        // A dropped or timed-out poll is retried on the next tick until the deadline
+        // has passed, then ends on the expired screen
+        giveUpIfPastDeadline();
+        return;
       } finally {
         busy = false;
       }
-    }, TICK_MS);
+      if (cancelled) {
+        return;
+      }
+      if (poll.kind === "pending") {
+        giveUpIfPastDeadline();
+        return;
+      }
+
+      // A final answer uses up the request: no more checks from the timer or from the
+      // tab becoming visible, and nothing after this point can show "expired".
+      finished = true;
+      clearInterval(timer);
+      if (poll.kind === "refused") {
+        setScreen({
+          kind: "refused",
+          message: (poll.code && REFUSALS[poll.code]) || DEFAULT_REFUSAL,
+          code: poll.code,
+          simulated,
+        });
+        return;
+      }
+      if (poll.result.firstSignIn) {
+        // Show what was stored first. refresh() runs on "Go to my dashboard",
+        // since a signed-in `me` redirects straight to the dashboard.
+        setScreen({
+          kind: "account-ready",
+          studentId: poll.result.studentId,
+          verifiedAt: new Date(poll.result.verifiedAt),
+        });
+        return;
+      }
+      try {
+        await refresh();
+      } catch {
+        // Signed in on the server either way; the dashboard loads the user itself
+      }
+      router.replace("/dashboard");
+    }
+
+    const timer = setInterval(tick, TICK_MS);
+    // Background tabs throttle timers, so check straight away when the user comes back
+    function onVisible() {
+      if (document.visibilityState === "visible") {
+        void tick();
+      }
+    }
+    document.addEventListener("visibilitychange", onVisible);
 
     return () => {
       cancelled = true;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [screen, refresh, router]);
 
@@ -283,7 +339,7 @@ export function SignInFlow() {
   return (
     <SigningIn
       request={screen.request}
-      msLeft={Date.parse(screen.request.expiresAt) - now}
+      msLeft={screen.deadline - now}
     />
   );
 }

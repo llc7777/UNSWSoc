@@ -24,7 +24,8 @@ public class RedisMembershipProofStore {
                 redis.call('HGET', KEYS[1], 'expires')}
             end
             if now < tonumber(redis.call('HGET', KEYS[1], 'allocation') or '0') then return {'BUSY'} end
-            if now < tonumber(redis.call('HGET', KEYS[1], 'next') or '0') then return {'COOLDOWN'} end
+            if not (ARGV[4] == 'true' and redis.call('HGET', KEYS[1], 'completed') == 'true')
+              and now < tonumber(redis.call('HGET', KEYS[1], 'next') or '0') then return {'COOLDOWN'} end
             redis.call('DEL', KEYS[1])
             redis.call('HSET', KEYS[1], 'allocator', ARGV[3], 'allocation', now + 15000,
               'next', now + 10000, 'config', ARGV[2])
@@ -45,6 +46,8 @@ public class RedisMembershipProofStore {
     private static final DefaultRedisScript<List> CLAIM = new DefaultRedisScript<>("""
             if redis.call('HGET', KEYS[1], 'request') ~= ARGV[1] then return {'MISSING'} end
             if redis.call('HGET', KEYS[1], 'config') ~= ARGV[2] then return {'MODE_CHANGED'} end
+            if ARGV[5] == 'true' and redis.call('HGET', KEYS[1], 'completed') == 'true' then
+              return {'COMPLETED'} end
             if tonumber(ARGV[3]) >= tonumber(redis.call('HGET', KEYS[1], 'expires')) then
               redis.call('HDEL', KEYS[1], 'remote', 'capability', 'outcome', 'membership')
               return {'EXPIRED'}
@@ -70,7 +73,8 @@ public class RedisMembershipProofStore {
             if redis.call('HGET', KEYS[1], 'request') ~= ARGV[1]
               or redis.call('HGET', KEYS[1], 'config') ~= ARGV[2] then return 0 end
             if tonumber(ARGV[3]) >= tonumber(redis.call('HGET', KEYS[1], 'expires'))
-              or redis.call('HEXISTS', KEYS[1], 'outcome') == 1 then return -1 end
+              or redis.call('HEXISTS', KEYS[1], 'outcome') == 1
+              or redis.call('HGET', KEYS[1], 'completed') == 'true' then return -1 end
             redis.call('HSET', KEYS[1], 'outcome', ARGV[4], 'membership', ARGV[5])
             return 1
             """, Long.class);
@@ -84,8 +88,14 @@ public class RedisMembershipProofStore {
     }
 
     public Allocation start(UUID owner, UUID society, String config, Instant now) {
+        return start(owner, society, config, now, false);
+    }
+
+    /** Door sessions may immediately allocate the next attendee after a completed check. */
+    public Allocation start(UUID owner, UUID society, String config, Instant now, boolean restartCompleted) {
         String fence = UUID.randomUUID().toString();
-        List<?> values = redis.execute(START, keys(owner, society), millis(now), config, fence);
+        List<?> values = redis.execute(START, keys(owner, society), millis(now), config, fence,
+                Boolean.toString(restartCompleted));
         String state = (String) values.getFirst();
         if ("READY".equals(state)) {
             return new Allocation(null, new MembershipProofRequest((String) values.get(1),
@@ -108,8 +118,13 @@ public class RedisMembershipProofStore {
     }
 
     public Claim claim(UUID owner, UUID society, String request, String config, Instant now) {
+        return claim(owner, society, request, config, now, false);
+    }
+
+    public Claim claim(UUID owner, UUID society, String request, String config, Instant now, boolean singleUse) {
         String fence = UUID.randomUUID().toString();
-        List<?> values = redis.execute(CLAIM, keys(owner, society), request, config, millis(now), fence);
+        List<?> values = redis.execute(CLAIM, keys(owner, society), request, config, millis(now), fence,
+                Boolean.toString(singleUse));
         String state = (String) values.getFirst();
         if ("MISSING".equals(state)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Membership proof request not found");
