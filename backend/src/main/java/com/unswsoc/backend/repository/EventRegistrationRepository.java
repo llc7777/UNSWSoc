@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.unswsoc.backend.entity.EventRegistration;
+import com.unswsoc.backend.entity.EventRegistrationStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface EventRegistrationRepository extends JpaRepository<EventRegistration, UUID> {
@@ -14,4 +15,6 @@ public interface EventRegistrationRepository extends JpaRepository<EventRegistra
 	List<EventRegistration> findAllByEventId(UUID eventId);
 
 	List<EventRegistration> findAllByUserId(UUID userId);
+
+	long countByEventIdAndStatus(UUID eventId, EventRegistrationStatus status);
 }

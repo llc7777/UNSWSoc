@@ -20,6 +20,7 @@ import com.unswsoc.backend.config.DataSeeder;
 import com.unswsoc.backend.entity.AttendanceRecord;
 import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Event;
+import com.unswsoc.backend.entity.EventEligibility;
 import com.unswsoc.backend.entity.EventRegistration;
 import com.unswsoc.backend.entity.EventRegistrationStatus;
 import com.unswsoc.backend.entity.EventStatus;
@@ -296,7 +297,8 @@ class ActivityDataSeedingTests {
 		seed();
 
 		assertThrows(IllegalArgumentException.class, () -> new Event("invalid-event", event(CHESS_EVENT).getSociety(),
-				"Invalid event", "Mock", "Mock location", FIXTURE_TIME, FIXTURE_TIME, EventStatus.DRAFT));
+				"Invalid event", "Mock", "Mock location", FIXTURE_TIME, FIXTURE_TIME, 50, EventEligibility.MEMBERS_ONLY,
+				EventStatus.DRAFT));
 		assertThrows(IllegalArgumentException.class, () -> new Vote("invalid-vote", vote(CHESS_VOTE).getSociety(),
 				"Invalid vote", "Mock", FIXTURE_TIME, FIXTURE_TIME, FIXTURE_TIME, VoteStatus.DRAFT));
 		assertThrows(IllegalArgumentException.class, () -> new VoteOption(vote(CHESS_VOTE), "Invalid position", 0));

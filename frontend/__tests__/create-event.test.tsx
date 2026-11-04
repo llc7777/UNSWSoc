@@ -88,7 +88,7 @@ test("shows the form with the society to go back to, members only by default", a
     screen
       .getByRole("link", { name: /UNSW Robotics Society/ })
       .getAttribute("href"),
-  ).toBe(`/my-society/${SOCIETY}/applications`);
+  ).toBe(`/my-society/${SOCIETY}/events`);
   expect(
     (screen.getByLabelText("Eligibility") as HTMLSelectElement).value,
   ).toBe("MEMBERS_ONLY");

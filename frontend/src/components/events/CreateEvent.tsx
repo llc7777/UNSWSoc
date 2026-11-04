@@ -17,7 +17,7 @@ import type {
 } from "@/lib/types";
 import { ELIGIBILITY_LABEL } from "./EventBadge";
 import { LoadProblem } from "./LoadProblem";
-import { eventsPath } from "./useSocietyEvents";
+import { eventsPath, manageEventsHref } from "./useSocietyEvents";
 
 const MAX_CAPACITY = 10_000;
 
@@ -167,7 +167,7 @@ export function CreateEvent({ societyId }: { societyId: string }) {
         title="Create event"
         subtitle="Published events appear on the society page."
         back={{
-          href: `/my-society/${encodeURIComponent(societyId)}/applications`,
+          href: manageEventsHref(societyId),
           label: society.name,
         }}
       />
