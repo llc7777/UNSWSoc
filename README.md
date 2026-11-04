@@ -883,8 +883,9 @@ read only their own society at `GET /executive/societies/{societyId}/credential-
 - `user_id` is the signed-in portal user whose request ran the check: the person signing in, the executive running a
   membership or door check, or the voter. The credential holder at the door is not logged; the attendance record
   holds that. `event_id` is set for check-in only, so a vote is identified by society, user and time.
-- Each check is logged once. Replays are answered from the stored decision before logging, and only the poll that
-  finishes a request records it.
+- Each finished check is logged once, by the poll that finishes it. Polling again for a completed door decision is
+  answered from the stored result and not logged again. A fresh membership re-verification is a new check and is
+  logged, because current state is rechecked, not cached.
 - Pending, unavailable and expired answers are not logged, because they say nothing about the credential. A failed
   log write is reported as an error line and never blocks the check.
 - Revocations are not credential checks and are not in this log yet.

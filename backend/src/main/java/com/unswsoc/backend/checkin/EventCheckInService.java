@@ -135,7 +135,7 @@ public class EventCheckInService {
             }
             if (proof.status() == MembershipProofResult.Status.VERIFIED) {
                 var admitted = admission.admit(owner, society, event, request, claim, proof);
-                recordPassed(owner, society, event, admitted);
+                recordAdmission(owner, society, event, admitted);
                 return admitted;
             }
             EventCheckInResult result = switch (proof.status()) {
@@ -201,16 +201,18 @@ public class EventCheckInService {
     }
 
     /**
-     * One log entry per finished check, by the poll that finished the request: replays are answered from the
-     * stored decision before this point, so they cannot log twice. The credential check passed whether the
-     * attendee was newly admitted or already checked in. Pending, unavailable and expired answers are not a
-     * verdict on a credential, so they are not logged.
+     * One log entry per finished check, by the poll that finished the request. Admission has committed by now, and
+     * it can refuse as well as admit (the membership or event changed during the check), so both are logged. The
+     * credential check passed whether the attendee was newly admitted or already checked in. Pending, unavailable
+     * and expired answers are not a verdict on a credential, so they are not logged.
      */
-    private void recordPassed(UUID owner, UUID society, UUID event, EventCheckInResult admitted) {
+    private void recordAdmission(UUID owner, UUID society, UUID event, EventCheckInResult admitted) {
         if (admitted.status() == EventCheckInResult.Status.ADMITTED
                 || admitted.status() == EventCheckInResult.Status.ALREADY_CHECKED_IN) {
             checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.PASSED,
                     CredentialCheckLog.VERIFIED, owner, society, event);
+        } else if (admitted.status() == EventCheckInResult.Status.REFUSED) {
+            recordRefused(owner, society, event, admitted.reasonCode());
         }
     }
 

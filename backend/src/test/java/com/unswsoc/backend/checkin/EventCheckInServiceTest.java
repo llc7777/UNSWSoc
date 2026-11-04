@@ -94,7 +94,7 @@ class EventCheckInServiceTest {
     }
 
     @Test
-    void admittedAndAlreadyCheckedInAreLoggedAsPassedButOtherAnswersAreNot() {
+    void admissionOutcomesAreLogged() {
         var admitted = new EventCheckInResult(request, EventCheckInResult.Status.ADMITTED, null, false, NOW, "Member");
         when(admission.admit(owner, society, eventId, request, claim, verified)).thenReturn(admitted);
         assertThat(service.result(owner, society, eventId, request)).isEqualTo(admitted);
@@ -107,6 +107,14 @@ class EventCheckInServiceTest {
         assertThat(service.result(owner, society, eventId, request)).isEqualTo(already);
         verify(checkLog, org.mockito.Mockito.times(2)).record(CredentialCheckAction.EVENT_CHECK_IN,
                 CredentialCheckResult.PASSED, CredentialCheckLog.VERIFIED, owner, society, eventId);
+
+        // Admission can refuse after the provider verified the proof; that verdict is logged too
+        var refused = new EventCheckInResult(request, EventCheckInResult.Status.REFUSED, "MEMBERSHIP_NOT_CURRENT",
+                false, null, null);
+        when(admission.admit(owner, society, eventId, request, claim, verified)).thenReturn(refused);
+        assertThat(service.result(owner, society, eventId, request)).isEqualTo(refused);
+        verify(checkLog).record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED,
+                "MEMBERSHIP_NOT_CURRENT", owner, society, eventId);
     }
 
     @Test
