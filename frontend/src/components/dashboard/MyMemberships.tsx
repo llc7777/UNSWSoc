@@ -1,19 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
+import { Button } from "@/components/shared/Button";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
-import { apiFetch } from "@/lib/api";
 import { formatSydneyDate } from "@/lib/dates";
-import type { MembershipStatus, MyMembershipResponse } from "@/lib/types";
+import type { MembershipStatus } from "@/lib/types";
+import { type MembershipsLoad, useMyMemberships } from "@/lib/useMyMemberships";
 import { ExpiryReminder } from "./ExpiryReminder";
-
-type Load =
-  | { state: "loading" }
-  | { state: "error" }
-  | { state: "ready"; memberships: MyMembershipResponse[] };
 
 const STATUS_BADGE = {
   ACTIVE: "active",
@@ -23,24 +18,8 @@ const STATUS_BADGE = {
 
 /** The signed-in student's memberships with their current status (H18CBANANA-52). */
 export function MyMemberships() {
-  const [load, setLoad] = useState<Load>({ state: "loading" });
-  // Read the clock once, not on every render
-  const [now] = useState(() => Date.now());
-
-  useEffect(() => {
-    let cancelled = false;
-    apiFetch("/me/memberships")
-      .then((response) => response.json() as Promise<MyMembershipResponse[]>)
-      .then((memberships) => {
-        if (!cancelled) setLoad({ state: "ready", memberships });
-      })
-      .catch(() => {
-        if (!cancelled) setLoad({ state: "error" });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // Reloads on focus and at expiry; now moves with each load (H18CBANANA-67)
+  const { load, now, reload } = useMyMemberships();
 
   return (
     <section className="flex flex-col gap-3">
@@ -50,12 +29,20 @@ export function MyMemberships() {
           Societies you belong to, and when each membership ends.
         </p>
       </div>
-      <Memberships load={load} now={now} />
+      <Memberships load={load} now={now} onRetry={reload} />
     </section>
   );
 }
 
-function Memberships({ load, now }: { load: Load; now: number }) {
+function Memberships({
+  load,
+  now,
+  onRetry,
+}: {
+  load: MembershipsLoad;
+  now: number;
+  onRetry: () => void;
+}) {
   if (load.state === "loading") {
     return (
       <div className="flex justify-center rounded-lg bg-grey-background py-8">
@@ -67,10 +54,11 @@ function Memberships({ load, now }: { load: Load; now: number }) {
 
   if (load.state === "error") {
     return (
-      <AlertBanner
-        variant="error"
-        title="We couldn't load your memberships. Refresh the page to try again."
-      />
+      <AlertBanner variant="error" title="We couldn't load your memberships.">
+        <Button variant="outline" onClick={onRetry}>
+          Try again
+        </Button>
+      </AlertBanner>
     );
   }
 
