@@ -19,6 +19,7 @@ import com.unswsoc.backend.entity.VerificationStatus;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteBallot;
 import com.unswsoc.backend.entity.VoteOption;
+import com.unswsoc.backend.entity.VoteParticipation;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.repository.AttendanceRecordRepository;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
@@ -29,6 +30,7 @@ import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import org.springframework.stereotype.Component;
 
@@ -58,13 +60,14 @@ public class ActivityDataSeeder {
 	private final VoteRepository votes;
 	private final VoteOptionRepository voteOptions;
 	private final VoteBallotRepository ballots;
+	private final VoteParticipationRepository participations;
 	private final CredentialVerificationResultRepository verifications;
 
 	public ActivityDataSeeder(UserRepository users, SocietyRepository societies,
 			MembershipRepository memberships, EventRepository events,
 			EventRegistrationRepository registrations, AttendanceRecordRepository attendanceRecords,
 			VoteRepository votes, VoteOptionRepository voteOptions, VoteBallotRepository ballots,
-			CredentialVerificationResultRepository verifications) {
+			VoteParticipationRepository participations, CredentialVerificationResultRepository verifications) {
 		this.users = users;
 		this.societies = societies;
 		this.memberships = memberships;
@@ -74,6 +77,7 @@ public class ActivityDataSeeder {
 		this.votes = votes;
 		this.voteOptions = voteOptions;
 		this.ballots = ballots;
+		this.participations = participations;
 		this.verifications = verifications;
 	}
 
@@ -164,7 +168,7 @@ public class ActivityDataSeeder {
 
 	private void seedBallot(User user, VoteOption option, Instant castAt) {
 		Vote vote = option.getVote();
-		if (ballots.findByVoteIdAndUserId(vote.getId(), user.getId()).isPresent()) {
+		if (participations.findByVoteIdAndUserId(vote.getId(), user.getId()).isPresent()) {
 			return;
 		}
 		if ((vote.getStatus() != VoteStatus.OPEN && vote.getStatus() != VoteStatus.CLOSED)
@@ -174,7 +178,8 @@ public class ActivityDataSeeder {
 		}
 		CredentialVerificationResult verification = seedActivityVerification(user,
 				VerificationPurpose.VOTING_ELIGIBILITY, castAt);
-		ballots.save(new VoteBallot(option, user, verification, castAt));
+		participations.save(new VoteParticipation(vote, user, verification, castAt));
+		ballots.save(new VoteBallot(option));
 	}
 
 	private CredentialVerificationResult seedActivityVerification(User user, VerificationPurpose purpose,

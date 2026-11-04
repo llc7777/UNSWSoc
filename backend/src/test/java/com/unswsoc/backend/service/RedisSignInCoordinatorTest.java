@@ -3,6 +3,9 @@ package com.unswsoc.backend.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -11,6 +14,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.unswsoc.backend.entity.CredentialCheckAction;
+import com.unswsoc.backend.entity.CredentialCheckResult;
 import com.unswsoc.backend.exception.SignInRefusedException;
 import com.unswsoc.backend.exception.SignInUnavailableException;
 import com.unswsoc.backend.vc.PresentationProfile;
@@ -67,6 +72,7 @@ class RedisSignInCoordinatorTest {
 	private final String namespace = "unswsoc:test:" + UUID.randomUUID();
 	private final Clock clock = mock(Clock.class);
 	private final UserService users = mock(UserService.class);
+	private final CredentialCheckLog checkLog = mock(CredentialCheckLog.class);
 	private final SecurityContextRepository contexts = mock(SecurityContextRepository.class);
 	private final SessionAuthenticationStrategy csrf = mock(SessionAuthenticationStrategy.class);
 	private LettuceConnectionFactory connection;
@@ -102,8 +108,8 @@ class RedisSignInCoordinatorTest {
 		secondCoordinator = new RedisSignInCoordinator(redis, clock, namespace + ":signin");
 		firstClient = spy(new SimulatedVcPlatformClient(clock, new RedisVcRequestStore(redis, namespace + ":vc")));
 		secondClient = spy(new SimulatedVcPlatformClient(clock, new RedisVcRequestStore(redis, namespace + ":vc")));
-		first = new AuthService(firstClient, users, contexts, csrf, admission(), firstCoordinator);
-		second = new AuthService(secondClient, users, contexts, csrf, admission(), secondCoordinator);
+		first = new AuthService(firstClient, users, checkLog, contexts, csrf, admission(), firstCoordinator);
+		second = new AuthService(secondClient, users, checkLog, contexts, csrf, admission(), secondCoordinator);
 		firstSessions = sessionRepository();
 		secondSessions = sessionRepository();
 		firstFilter = filter(firstSessions);
@@ -294,6 +300,42 @@ class RedisSignInCoordinatorTest {
 			request(1, browser, (req, res) ->
 					assertThat(second.completeSignIn(replacement.requestId(), req, res)).isEmpty());
 		}
+	}
+
+	@Test
+	void overlappingTerminalPollsOnTwoInstancesLogTheRefusalOnce() throws Exception {
+		String browser = browser();
+		PresentationRequest request = start(0, browser);
+		// Both polls fetch the final refused result before either one consumes the request.
+		CountDownLatch bothFetched = new CountDownLatch(2);
+		org.mockito.stubbing.Answer<PresentationResult> refused = invocation -> {
+			bothFetched.countDown();
+			await(bothFetched);
+			return PresentationResult.refused(PresentationStatus.EXPIRED, "FRESHNESS_CHECK_FAILED", true);
+		};
+		doAnswer(refused).when(firstClient).fetchResult(request.requestId());
+		doAnswer(refused).when(secondClient).fetchResult(request.requestId());
+
+		try (var workers = Executors.newFixedThreadPool(2)) {
+			var one = workers.submit(() -> {
+				request(0, browser, (req, res) -> first.completeSignIn(request.requestId(), req, res));
+				return null;
+			});
+			var other = workers.submit(() -> {
+				request(1, browser, (req, res) -> second.completeSignIn(request.requestId(), req, res));
+				return null;
+			});
+			// Each poll ends refused. The one that loses may instead hit the session filter's commit failing, because
+			// the winner already deleted the shared session; that is session handling, not what this test is about.
+			for (var poll : java.util.List.of(one, other)) {
+				assertThatThrownBy(() -> poll.get(10, TimeUnit.SECONDS)).satisfies(failure ->
+						assertThat(failure.getCause()).isInstanceOfAny(
+								SignInRefusedException.class, IllegalStateException.class));
+			}
+		}
+
+		verify(checkLog, times(1)).record(eq(CredentialCheckAction.SIGN_IN), eq(CredentialCheckResult.REFUSED),
+				eq("FRESHNESS_CHECK_FAILED"), isNull(), isNull(), isNull());
 	}
 
 	@Test
