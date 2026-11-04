@@ -9,7 +9,7 @@ export type SocietyEventsLoad =
   | { state: "error"; status: number }
   | { state: "ready"; societyName: string; events: EventResponse[] };
 
-const json = <T,>(path: string) =>
+const json = <T>(path: string) =>
   apiFetch(path).then((r) => r.json() as Promise<T>);
 
 export const eventsPath = (societyId: string) =>

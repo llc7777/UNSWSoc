@@ -1,17 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { StatusPanel } from "@/components/applications/StatusPanel";
 import { Button } from "@/components/shared/Button";
+import { Dialog, DialogClose } from "@/components/shared/Dialog";
 import { PageHeading } from "@/components/shared/PageHeading";
 import { PageTab } from "@/components/shared/PageTab";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
+import { Toast, type ToastVariant } from "@/components/shared/Toast";
 import { formatDateTime, useNow } from "@/components/votes/VoteBadge";
+import { ApiError, apiFetch } from "@/lib/api";
 import type { EventResponse } from "@/lib/types";
-import { ELIGIBILITY_LABEL, EventBadge } from "./EventBadge";
+import { ELIGIBILITY_LABEL, EventBadge, isChangeable } from "./EventBadge";
 import { LoadProblem } from "./LoadProblem";
-import { manageEventsHref, useSocietyEvents } from "./useSocietyEvents";
+import {
+  eventsPath,
+  manageEventsHref,
+  useSocietyEvents,
+} from "./useSocietyEvents";
 
 type Tab = "active" | "history";
 
@@ -25,14 +32,62 @@ const soonestFirst = (a: EventResponse, b: EventResponse) =>
 const latestFirst = (a: EventResponse, b: EventResponse) =>
   b.startsAt.localeCompare(a.startsAt);
 
+type Notice = { variant: ToastVariant; message: string };
+
+const registeredStudents = (count: number) =>
+  count === 1 ? "The 1 registered student" : `The ${count} registered students`;
+
+function cancelProblem(error: unknown) {
+  if (error instanceof ApiError && error.status === 409)
+    return "This event has already started, so it can't be cancelled.";
+  if (error instanceof ApiError && error.status === 403)
+    return "You are not an executive of this society. Nothing was changed.";
+  return "The event wasn't cancelled. Try again.";
+}
+
 /**
  * H18CBANANA-21: a society's executives see its events. Active lists what is coming up or on now; History
  * keeps ended and cancelled events to look back on when planning the next one.
  */
 export function SocietyEvents({ societyId }: { societyId: string }) {
-  const [load] = useSocietyEvents(societyId);
+  const [load, setLoad] = useSocietyEvents(societyId);
   const [tab, setTab] = useState<Tab>("active");
+  const [confirming, setConfirming] = useState<EventResponse>();
+  const [cancelling, setCancelling] = useState(false);
+  const [notice, setNotice] = useState<Notice>();
+  const dismissNotice = useCallback(() => setNotice(undefined), []);
   const now = useNow();
+  const base = manageEventsHref(societyId);
+
+  async function cancelEvent(event: EventResponse) {
+    setCancelling(true);
+    try {
+      const response = await apiFetch(
+        `${eventsPath(societyId)}/${encodeURIComponent(event.eventId)}/cancel`,
+        { method: "POST" },
+      );
+      const cancelled = (await response.json()) as EventResponse;
+      setLoad((current) =>
+        current.state === "ready"
+          ? {
+              ...current,
+              events: current.events.map((e) =>
+                e.eventId === cancelled.eventId ? cancelled : e,
+              ),
+            }
+          : current,
+      );
+      setNotice({
+        variant: "success",
+        message: `"${event.title}" cancelled. It's now under History.`,
+      });
+    } catch (error) {
+      setNotice({ variant: "error", message: cancelProblem(error) });
+    } finally {
+      setCancelling(false);
+      setConfirming(undefined);
+    }
+  }
 
   if (load.state === "loading") {
     return (
@@ -54,6 +109,11 @@ export function SocietyEvents({ societyId }: { societyId: string }) {
 
   return (
     <div className="flex flex-col gap-10">
+      {notice !== undefined && (
+        <Toast variant={notice.variant} onDismiss={dismissNotice}>
+          {notice.message}
+        </Toast>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <PageHeading
           title={load.societyName}
@@ -63,9 +123,7 @@ export function SocietyEvents({ societyId }: { societyId: string }) {
             label: "Applications and members",
           }}
         />
-        <Button href={`${manageEventsHref(societyId)}/new`}>
-          Create event
-        </Button>
+        <Button href={`${base}/new`}>Create event</Button>
       </div>
       <div className="flex flex-col gap-8">
         <div className="flex max-w-6xl items-end border-b border-border-grey">
@@ -105,6 +163,7 @@ export function SocietyEvents({ societyId }: { societyId: string }) {
               { header: "Places" },
               { header: "Eligibility" },
               { header: "Status" },
+              ...(tab === "active" ? [{ header: "Actions" }] : []),
             ]}
             rows={shown.map((event) => ({
               id: event.eventId,
@@ -120,11 +179,69 @@ export function SocietyEvents({ societyId }: { societyId: string }) {
                 `${event.registeredCount} / ${event.capacity}`,
                 ELIGIBILITY_LABEL[event.eligibility],
                 <EventBadge key="status" event={event} now={now} />,
+                ...(tab === "active"
+                  ? [
+                      isChangeable(event, now) ? (
+                        <div key="actions" className="flex gap-2">
+                          <Button
+                            variant="outline"
+                            aria-label={`Edit ${event.title}`}
+                            href={`${base}/${encodeURIComponent(event.eventId)}/edit`}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="outline"
+                            aria-label={`Cancel ${event.title}`}
+                            onClick={() => setConfirming(event)}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      ) : (
+                        // Happening now: it has started, so it stays as it is
+                        <span key="actions" className="text-secondary-text">
+                          Started
+                        </span>
+                      ),
+                    ]
+                  : []),
               ],
             }))}
           />
         )}
       </div>
+
+      <Dialog
+        open={confirming !== undefined}
+        onOpenChange={(open) => {
+          if (!open && !cancelling) setConfirming(undefined);
+        }}
+        title={`Cancel ${confirming?.title ?? "event"}?`}
+        description={
+          confirming !== undefined && confirming.registeredCount > 0
+            ? `${registeredStudents(confirming.registeredCount)} will see it as cancelled. This can't be undone.`
+            : "It will show as cancelled on the society page. This can't be undone."
+        }
+        actions={
+          <>
+            <DialogClose asChild>
+              <Button variant="outline" disabled={cancelling}>
+                Keep event
+              </Button>
+            </DialogClose>
+            <Button
+              variant="destructive"
+              disabled={cancelling}
+              onClick={() => {
+                if (confirming !== undefined) void cancelEvent(confirming);
+              }}
+            >
+              {cancelling ? "Cancelling…" : "Cancel event"}
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }
