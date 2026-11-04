@@ -1,0 +1,157 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { AlertBanner } from "@/components/shared/AlertBanner";
+import { Button } from "@/components/shared/Button";
+import { Dialog, DialogClose } from "@/components/shared/Dialog";
+import { RadioOption } from "@/components/shared/RadioOption";
+import { StatusBadge } from "@/components/shared/StatusBadge";
+import { ApiError, apiFetch } from "@/lib/api";
+import { formatSydneyDate } from "@/lib/dates";
+import type { MyBallotResponse, VoteResponse } from "@/lib/types";
+
+type Ballot =
+  | { state: "loading" }
+  | { state: "error" }
+  | { state: "ready"; voted: boolean };
+
+function castErrorMessage(error: unknown, vote: VoteResponse) {
+  if (error instanceof ApiError && error.status === 403) {
+    return `Only members who joined by ${formatSydneyDate(vote.eligibilityCutoff)} can vote in this one.`;
+  }
+  if (error instanceof ApiError && error.status === 409) {
+    return "This vote isn't open any more, or you've already voted.";
+  }
+  if (error instanceof ApiError && error.status === 400) {
+    return "That option isn't available any more. Refresh the page and try again.";
+  }
+  return "We couldn't record your vote. Try again.";
+}
+
+/** H18CBANANA-27: choose one option and cast a single ballot in an open vote. */
+export function CastBallot({
+  societyId,
+  vote,
+}: {
+  societyId: string;
+  vote: VoteResponse;
+}) {
+  const path = `/societies/${encodeURIComponent(societyId)}/votes/${encodeURIComponent(vote.voteId)}`;
+  const [ballot, setBallot] = useState<Ballot>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const [choice, setChoice] = useState<string>();
+  const [confirming, setConfirming] = useState(false);
+  const [casting, setCasting] = useState(false);
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch(`${path}/ballot`)
+      .then((response) => response.json() as Promise<MyBallotResponse>)
+      .then((mine) => {
+        if (!cancelled) setBallot({ state: "ready", voted: mine.voted });
+      })
+      .catch(() => {
+        // Unknown, not "hasn't voted": the ballot waits until we know
+        if (!cancelled) setBallot({ state: "error" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [path, attempt]);
+
+  function recheck() {
+    setBallot({ state: "loading" });
+    setAttempt((count) => count + 1);
+  }
+
+  async function cast() {
+    if (choice === undefined) return;
+    setCasting(true);
+    setError(undefined);
+    try {
+      await apiFetch(`${path}/ballots`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ optionId: choice }),
+      });
+      setBallot({ state: "ready", voted: true });
+    } catch (failure) {
+      setError(castErrorMessage(failure, vote));
+      // Another tab may have voted first: check again so the page shows what really happened
+      if (failure instanceof ApiError && failure.status === 409) recheck();
+    } finally {
+      setCasting(false);
+      setConfirming(false);
+    }
+  }
+
+  if (ballot.state === "loading") {
+    return null;
+  }
+
+  if (ballot.state === "error") {
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-footnote text-secondary-text">
+          We couldn&apos;t check whether you&apos;ve voted.
+        </p>
+        <Button variant="outline" onClick={recheck}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  if (ballot.voted) {
+    return <StatusBadge variant="approved">You&apos;ve voted</StatusBadge>;
+  }
+
+  const chosen = vote.options.find((option) => option.optionId === choice);
+
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <fieldset className="flex w-full flex-col gap-2">
+        <legend className="sr-only">Your choice for {vote.title}</legend>
+        {vote.options.map((option) => (
+          <RadioOption
+            key={option.optionId}
+            name={`ballot-${vote.voteId}`}
+            value={option.optionId}
+            checked={choice === option.optionId}
+            onChange={() => setChoice(option.optionId)}
+          >
+            {option.label}
+          </RadioOption>
+        ))}
+      </fieldset>
+      <p className="text-footnote text-secondary-text">
+        Members who joined by {formatSydneyDate(vote.eligibilityCutoff)} can
+        vote. One vote each, and it can&apos;t be changed.
+      </p>
+      {error !== undefined && <AlertBanner variant="error" title={error} />}
+      <Button
+        onClick={() => setConfirming(true)}
+        disabled={choice === undefined || casting}
+      >
+        Cast vote
+      </Button>
+      <Dialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Cast your vote?"
+        description={`You're voting for ${chosen?.label ?? ""} in "${vote.title}". You can't change it afterwards.`}
+        actions={
+          <>
+            <DialogClose asChild>
+              <Button variant="outline">Cancel</Button>
+            </DialogClose>
+            <Button onClick={cast} disabled={casting}>
+              {casting ? "Casting..." : "Confirm vote"}
+            </Button>
+          </>
+        }
+      />
+    </div>
+  );
+}

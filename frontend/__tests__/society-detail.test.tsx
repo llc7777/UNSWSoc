@@ -314,6 +314,38 @@ test("members see the society's votes on its page", async () => {
   expect(screen.getByText("Closed")).toBeDefined();
 });
 
+test("an open vote on the society page takes a ballot", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([application("APPROVED")]),
+    "GET /api/societies/chess-id/votes": () =>
+      json([
+        {
+          voteId: "v-1",
+          societyId: "chess-id",
+          title: "Who should be president?",
+          description: "",
+          opensAt: "2020-01-01T00:00:00Z",
+          closesAt: "2099-01-08T00:00:00Z",
+          eligibilityCutoff: "2020-01-01T00:00:00Z",
+          status: "OPEN",
+          options: [
+            { optionId: "o-1", label: "Emma", position: 1 },
+            { optionId: "o-2", label: "Alice", position: 2 },
+          ],
+          ballotCount: 0,
+        },
+      ]),
+    "GET /api/societies/chess-id/votes/v-1/ballot": () =>
+      json({ voteId: "v-1", voted: false, castAt: null }),
+  });
+
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(await screen.findByLabelText("Emma")).toBeDefined();
+  expect(screen.getByRole("button", { name: "Cast vote" })).toBeDefined();
+});
+
 test("non-members don't see a votes section", async () => {
   backend({
     "GET /api/societies/chess-id": () => json(CHESS),
