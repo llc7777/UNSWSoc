@@ -1,14 +1,12 @@
 package com.unswsoc.backend.service;
 
 import java.time.Clock;
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 import com.unswsoc.backend.dto.AssignExecutiveRequest;
 import com.unswsoc.backend.dto.SocietyExecutiveResponse;
 import com.unswsoc.backend.entity.Membership;
-import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Society;
@@ -67,7 +65,7 @@ public class ExecutiveService {
 		Membership membership = memberships.findById(body.membershipId())
 				.filter(m -> m.getSociety().getId().equals(societyId))
 				.orElseThrow(() -> new MembershipNotFoundException(body.membershipId()));
-		if (!isCurrent(membership, clock.instant())) {
+		if (!membership.isCurrentAt(clock.instant())) {
 			throw new ExecutiveRoleConflictException("Only current members can be executives");
 		}
 		UUID userId = membership.getUser().getId();
@@ -77,11 +75,6 @@ public class ExecutiveService {
 		RoleAssignment saved = assignments.save(new RoleAssignment(membership.getUser(),
 				roles.getReferenceById(RoleName.EXECUTIVE), society, body.title().trim()));
 		return SocietyExecutiveResponse.from(saved, presidentId);
-	}
-
-	/** Stored ACTIVE isn't enough until the expiry job runs: the term must have started and not yet ended. */
-	static boolean isCurrent(Membership membership, Instant now) {
-		return membership.statusAt(now) == MembershipStatus.ACTIVE && !membership.getJoinedAt().isAfter(now);
 	}
 
 	/** Removes an executive role straight away; the last president stays until another one is assigned. */

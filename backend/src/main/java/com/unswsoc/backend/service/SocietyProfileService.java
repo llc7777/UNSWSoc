@@ -2,12 +2,12 @@ package com.unswsoc.backend.service;
 
 import java.util.UUID;
 
+import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.dto.SocietyDetailResponse;
 import com.unswsoc.backend.dto.UpdateSocietyProfileRequest;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
-import com.unswsoc.backend.exception.NotSocietyExecutiveException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
@@ -19,10 +19,13 @@ public class SocietyProfileService {
 
 	private final SocietyRepository societies;
 	private final RoleAssignmentRepository assignments;
+	private final AccessPolicy access;
 
-	public SocietyProfileService(SocietyRepository societies, RoleAssignmentRepository assignments) {
+	public SocietyProfileService(SocietyRepository societies, RoleAssignmentRepository assignments,
+			AccessPolicy access) {
 		this.societies = societies;
 		this.assignments = assignments;
+		this.access = access;
 	}
 
 	@Transactional(readOnly = true)
@@ -40,9 +43,7 @@ public class SocietyProfileService {
 
 	private Society editableSociety(UUID userId, UUID societyId, boolean lockForUpdate) {
 		// Check the current assignment even when the service is called outside its controller.
-		if (!assignments.existsByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId)) {
-			throw new NotSocietyExecutiveException();
-		}
+		access.requireExecutiveOf(userId, societyId);
 		return (lockForUpdate ? societies.findByIdForProfileUpdate(societyId) : societies.findById(societyId))
 				.filter(society -> society.getStatus() == SocietyStatus.APPROVED)
 				.orElseThrow(() -> new SocietyNotFoundException(societyId));
