@@ -21,4 +21,8 @@ public interface RoleAssignmentRepository extends JpaRepository<RoleAssignment, 
 	List<RoleAssignment> findAllByUserId(UUID userId);
 
 	List<RoleAssignment> findAllBySocietyIdAndRoleNameOrderByTitleAsc(UUID societyId, RoleName roleName);
+
+	Optional<RoleAssignment> findByIdAndSocietyIdAndRoleName(UUID id, UUID societyId, RoleName roleName);
+
+	long countBySocietyIdAndRoleNameAndTitleIgnoreCase(UUID societyId, RoleName roleName, String title);
 }

@@ -53,21 +53,37 @@ public class Vote {
 	@Column(name = "closes_at", nullable = false)
 	private Instant closesAt;
 
+	@Column(name = "eligibility_cutoff", nullable = false)
+	private Instant eligibilityCutoff;
+
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 20)
 	private VoteStatus status;
 
 	public Vote(String slug, Society society, String title, String description,
-			Instant opensAt, Instant closesAt, VoteStatus status) {
+			Instant opensAt, Instant closesAt, Instant eligibilityCutoff, VoteStatus status) {
 		this.slug = Objects.requireNonNull(slug, "slug is required");
 		this.society = Objects.requireNonNull(society, "society is required");
 		this.title = Objects.requireNonNull(title, "title is required");
 		this.description = Objects.requireNonNull(description, "description is required");
 		this.opensAt = Objects.requireNonNull(opensAt, "opensAt is required");
 		this.closesAt = Objects.requireNonNull(closesAt, "closesAt is required");
+		this.eligibilityCutoff = Objects.requireNonNull(eligibilityCutoff, "eligibilityCutoff is required");
 		this.status = Objects.requireNonNull(status, "status is required");
 		if (slug.isBlank() || title.isBlank()) {
 			throw new IllegalArgumentException("slug and title must not be blank");
+		}
+		validateDates();
+	}
+
+	public void revise(String title, String description, Instant opensAt, Instant closesAt, Instant eligibilityCutoff) {
+		this.title = Objects.requireNonNull(title, "title is required");
+		this.description = Objects.requireNonNull(description, "description is required");
+		this.opensAt = Objects.requireNonNull(opensAt, "opensAt is required");
+		this.closesAt = Objects.requireNonNull(closesAt, "closesAt is required");
+		this.eligibilityCutoff = Objects.requireNonNull(eligibilityCutoff, "eligibilityCutoff is required");
+		if (title.isBlank()) {
+			throw new IllegalArgumentException("title must not be blank");
 		}
 		validateDates();
 	}
@@ -77,6 +93,9 @@ public class Vote {
 	private void validateDates() {
 		if (!closesAt.isAfter(opensAt)) {
 			throw new IllegalArgumentException("closesAt must be after opensAt");
+		}
+		if (eligibilityCutoff.isAfter(opensAt)) {
+			throw new IllegalArgumentException("eligibilityCutoff must not be after opensAt");
 		}
 	}
 }
