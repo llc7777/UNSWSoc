@@ -866,6 +866,29 @@ rows to this table and call the same membership proof, so a failed credential th
 To read the results, open a merge request's **Tests** tab (GitLab builds it from the JUnit files the CI job
 uploads) or `backend/build/reports/tests/test/index.html` after a local run.
 
+## Credential check log (H18CBANANA-34)
+
+Every finished credential check is appended to `credential_check_log`: when, what for, which society or event, the
+result (`PASSED` or `REFUSED`) and a reason code. No claim values, student IDs or tokens are stored, and a database
+trigger blocks UPDATE, DELETE and TRUNCATE. Admins read it at `GET /admin/credential-checks` with filters; executives
+read only their own society at `GET /executive/societies/{societyId}/credential-checks`.
+
+| Action | Recorded by | When |
+|---|---|---|
+| `SIGN_IN` | `AuthService` | the sign-in poll that finishes the request |
+| `MEMBERSHIP_ELIGIBILITY` | `MembershipProofService` | the poll that finishes an executive's membership check |
+| `EVENT_CHECK_IN` | `EventCheckInService` | the poll that finishes a door check: admitted or already checked in is `PASSED`, a refusal is `REFUSED` |
+| `VOTING_ELIGIBILITY` | `VotingProofService` | the voter's wallet check finishing: a recorded proof is `PASSED`, a refusal is `REFUSED` |
+
+- `user_id` is the signed-in portal user whose request ran the check: the person signing in, the executive running a
+  membership or door check, or the voter. The credential holder at the door is not logged; the attendance record
+  holds that. `event_id` is set for check-in only, so a vote is identified by society, user and time.
+- Each check is logged once. Replays are answered from the stored decision before logging, and only the poll that
+  finishes a request records it.
+- Pending, unavailable and expired answers are not logged, because they say nothing about the credential. A failed
+  log write is reported as an error line and never blocks the check.
+- Revocations are not credential checks and are not in this log yet.
+
 ## GitLab CI
 
 Merge request updates, default-branch and dev-branch pipelines run backend checks
