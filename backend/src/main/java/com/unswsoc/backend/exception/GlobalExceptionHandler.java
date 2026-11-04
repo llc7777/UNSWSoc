@@ -39,6 +39,12 @@ public class GlobalExceptionHandler {
 				.body(ApiError.of(409, EventLockedException.CODE, EventLockedException.MESSAGE));
 	}
 
+	@ExceptionHandler(NotRegisteredException.class)
+	ResponseEntity<ApiError> notRegistered(NotRegisteredException e) {
+		return ResponseEntity.status(HttpStatus.NOT_FOUND)
+				.body(ApiError.of(404, NotRegisteredException.CODE, NotRegisteredException.MESSAGE));
+	}
+
 	@ExceptionHandler(NotActiveMemberException.class)
 	ResponseEntity<ApiError> notActiveMember(NotActiveMemberException e) {
 		return ResponseEntity.status(HttpStatus.FORBIDDEN)

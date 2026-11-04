@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
@@ -9,6 +9,7 @@ import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
+import { Toast } from "@/components/shared/Toast";
 import { useNow } from "@/components/votes/VoteBadge";
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatEventDay, formatEventTime } from "@/lib/dates";
@@ -18,6 +19,11 @@ import type {
   SocietyDetailResponse,
 } from "@/lib/types";
 import { useMyMemberships } from "@/lib/useMyMemberships";
+import {
+  CancelRegistrationDialog,
+  cancelRegistration,
+  cancelRegistrationProblem,
+} from "./CancelRegistration";
 import { ELIGIBILITY_LABEL } from "./EventBadge";
 import { eventsPath } from "./useSocietyEvents";
 
@@ -69,6 +75,10 @@ export function EventDetail({
   const { load: memberships, reload: reloadMemberships } = useMyMemberships();
   const [registering, setRegistering] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const [askingToCancel, setAskingToCancel] = useState(false);
+  const [cancellingRegistration, setCancellingRegistration] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
+  const dismissCancelled = useCallback(() => setCancelled(false), []);
   const now = useNow();
 
   useEffect(() => {
@@ -127,6 +137,23 @@ export function EventDetail({
       reloadMemberships();
     } finally {
       setRegistering(false);
+    }
+  }
+
+  async function cancelMine() {
+    if (load.state !== "ready") return;
+    setCancellingRegistration(true);
+    setProblem(undefined);
+    try {
+      const event = await cancelRegistration(societyId, eventId);
+      setLoad({ ...load, event, registered: false });
+      setCancelled(true);
+    } catch (error) {
+      setProblem(cancelRegistrationProblem(error));
+      setAttempt((count) => count + 1);
+    } finally {
+      setCancellingRegistration(false);
+      setAskingToCancel(false);
     }
   }
 
@@ -207,6 +234,7 @@ export function EventDetail({
             }
             registering={registering}
             onRegister={register}
+            onCancelRegistration={() => setAskingToCancel(true)}
             onRetry={() => {
               setAttempt((count) => count + 1);
               reloadMemberships();
@@ -217,6 +245,18 @@ export function EventDetail({
           )}
         </div>
       </div>
+      {cancelled && (
+        <Toast variant="success" onDismiss={dismissCancelled}>
+          Registration cancelled. Your place has been released.
+        </Toast>
+      )}
+      <CancelRegistrationDialog
+        title={event.title}
+        open={askingToCancel}
+        busy={cancellingRegistration}
+        onConfirm={() => void cancelMine()}
+        onClose={() => setAskingToCancel(false)}
+      />
     </>
   );
 }
@@ -230,6 +270,7 @@ function RegisterPanel({
   membership,
   registering,
   onRegister,
+  onCancelRegistration,
   onRetry,
 }: {
   event: EventResponse;
@@ -240,6 +281,7 @@ function RegisterPanel({
   membership: "loading" | "unknown" | "active" | "none";
   registering: boolean;
   onRegister: () => void;
+  onCancelRegistration: () => void;
   onRetry: () => void;
 }) {
   if (event.status === "CANCELLED") {
@@ -255,6 +297,16 @@ function RegisterPanel({
         <div className="flex flex-col items-start gap-3">
           <p>You&apos;re registered for this event.</p>
           <StatusBadge variant="approved">Registered</StatusBadge>
+          {now < Date.parse(event.startsAt) && (
+            <>
+              <Button variant="outline" onClick={onCancelRegistration}>
+                Cancel registration
+              </Button>
+              <p className="text-footnote text-secondary-text">
+                Cancelling releases your place.
+              </p>
+            </>
+          )}
         </div>
       </TextTile>
     );

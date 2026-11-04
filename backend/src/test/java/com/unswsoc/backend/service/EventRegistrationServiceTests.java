@@ -25,6 +25,7 @@ import com.unswsoc.backend.exception.EventFullException;
 import com.unswsoc.backend.exception.EventLockedException;
 import com.unswsoc.backend.exception.EventNotFoundException;
 import com.unswsoc.backend.exception.NotActiveMemberException;
+import com.unswsoc.backend.exception.NotRegisteredException;
 import com.unswsoc.backend.exception.SocietySuspendedException;
 import com.unswsoc.backend.repository.EventRegistrationRepository;
 import com.unswsoc.backend.repository.EventRepository;
@@ -191,5 +192,57 @@ class EventRegistrationServiceTests {
 		assertThrows(SocietySuspendedException.class,
 				() -> service.register(member.getId(), robotics.getId(), night.getId()));
 		assertEquals(0, registrations.findAllByEventId(night.getId()).size());
+	}
+
+	@Test
+	void cancellingReleasesThePlaceForSomeoneElse() {
+		Event small = event("small", 3, 1, EventEligibility.ALL_STUDENTS, EventStatus.PUBLISHED);
+		service.register(member.getId(), robotics.getId(), small.getId());
+
+		EventResponse released = service.cancel(member.getId(), robotics.getId(), small.getId());
+
+		assertEquals(0, released.registeredCount());
+		assertEquals(1, service.register(student.getId(), robotics.getId(), small.getId()).registeredCount());
+		assertEquals(List.of(), service.mine(member.getId()));
+	}
+
+	@Test
+	void cancellingTwiceIsNotAnErrorAndTheStudentCanRegisterAgain() {
+		Event night = membersOnly("build-night");
+		service.register(member.getId(), robotics.getId(), night.getId());
+		service.cancel(member.getId(), robotics.getId(), night.getId());
+
+		assertEquals(0, service.cancel(member.getId(), robotics.getId(), night.getId()).registeredCount());
+		assertEquals(1, service.register(member.getId(), robotics.getId(), night.getId()).registeredCount());
+	}
+
+	@Test
+	void aRegistrationCantBeCancelledOnceTheEventStarts() {
+		Event started = event("started", -1, 40, EventEligibility.ALL_STUDENTS, EventStatus.PUBLISHED);
+		registrations.save(new EventRegistration(member, started, EventRegistrationStatus.REGISTERED,
+				NOW.minus(2, ChronoUnit.DAYS)));
+
+		assertThrows(EventLockedException.class,
+				() -> service.cancel(member.getId(), robotics.getId(), started.getId()));
+		assertEquals(EventRegistrationStatus.REGISTERED,
+				registrations.findByEventIdAndUserId(started.getId(), member.getId()).orElseThrow().getStatus());
+	}
+
+	@Test
+	void aRegistrationForAnEventTheSocietyCancelledCanBeCleared() {
+		Event calledOff = event("called-off", 3, 40, EventEligibility.ALL_STUDENTS, EventStatus.CANCELLED);
+		registrations.save(new EventRegistration(member, calledOff, EventRegistrationStatus.REGISTERED, NOW));
+
+		service.cancel(member.getId(), robotics.getId(), calledOff.getId());
+
+		assertEquals(List.of(), service.mine(member.getId()));
+	}
+
+	@Test
+	void cancellingWithoutARegistrationSaysSo() {
+		Event night = membersOnly("build-night");
+
+		assertThrows(NotRegisteredException.class,
+				() -> service.cancel(student.getId(), robotics.getId(), night.getId()));
 	}
 }

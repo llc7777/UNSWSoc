@@ -7,7 +7,8 @@ import { Button } from "@/components/shared/Button";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
-import { Toast } from "@/components/shared/Toast";
+import { Toast, type ToastVariant } from "@/components/shared/Toast";
+import { useNow } from "@/components/votes/VoteBadge";
 import { apiFetch } from "@/lib/api";
 import {
   formatEventDay,
@@ -15,6 +16,17 @@ import {
   formatEventTime,
 } from "@/lib/dates";
 import type { MyEventResponse } from "@/lib/types";
+import {
+  CancelRegistrationDialog,
+  cancelRegistration,
+  cancelRegistrationProblem,
+} from "./CancelRegistration";
+
+type Notice = { variant: ToastVariant; message: string };
+
+// The backend allows cancelling until the event starts; a cancelled event has nothing left to release
+const canCancel = (event: MyEventResponse, now: number) =>
+  event.status !== "CANCELLED" && now < Date.parse(event.startsAt);
 
 type Load =
   | { state: "loading" }
@@ -42,9 +54,11 @@ function RegistrationBadge({ event }: { event: MyEventResponse }) {
  */
 export function MyEvents() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  // The title of the event just registered for, from the event page's ?registered=
-  const [confirmed, setConfirmed] = useState<string>();
-  const dismissConfirmed = useCallback(() => setConfirmed(undefined), []);
+  const [notice, setNotice] = useState<Notice>();
+  const dismissNotice = useCallback(() => setNotice(undefined), []);
+  const [cancelling, setCancelling] = useState<MyEventResponse>();
+  const [busy, setBusy] = useState(false);
+  const now = useNow();
 
   useEffect(() => {
     let cancelled = false;
@@ -66,7 +80,11 @@ export function MyEvents() {
       const registered = params.get("registered");
       if (registered === null) return;
       const event = events.find((e) => e.eventId === registered);
-      if (event !== undefined) setConfirmed(event.title);
+      if (event !== undefined)
+        setNotice({
+          variant: "success",
+          message: `Registered for ${event.title}`,
+        });
       // A reload, or coming back later, shouldn't confirm it again
       params.delete("registered");
       const rest = params.toString();
@@ -80,9 +98,36 @@ export function MyEvents() {
     return () => {
       cancelled = true;
       // Next keeps the dashboard alive when the student leaves; the toast shouldn't be there on return
-      setConfirmed(undefined);
+      setNotice(undefined);
     };
   }, []);
+
+  async function confirmCancel(event: MyEventResponse) {
+    setBusy(true);
+    try {
+      await cancelRegistration(event.societyId, event.eventId);
+      setLoad((current) =>
+        current.state === "ready"
+          ? {
+              ...current,
+              events: current.events.filter((e) => e.eventId !== event.eventId),
+            }
+          : current,
+      );
+      setNotice({
+        variant: "success",
+        message: `Registration cancelled for ${event.title}`,
+      });
+    } catch (error) {
+      setNotice({
+        variant: "error",
+        message: cancelRegistrationProblem(error),
+      });
+    } finally {
+      setBusy(false);
+      setCancelling(undefined);
+    }
+  }
 
   if (load.state === "loading") return null;
   if (load.state === "error") {
@@ -116,9 +161,9 @@ export function MyEvents() {
 
   return (
     <section className="flex flex-col gap-4">
-      {confirmed !== undefined && (
-        <Toast variant="success" onDismiss={dismissConfirmed}>
-          Registered for {confirmed}
+      {notice !== undefined && (
+        <Toast variant={notice.variant} onDismiss={dismissNotice}>
+          {notice.message}
         </Toast>
       )}
       <div className="flex flex-col gap-1">
@@ -154,6 +199,7 @@ export function MyEvents() {
           { header: "Event", className: "w-1/2" },
           { header: "Date" },
           { header: "Status" },
+          { header: "Actions" },
         ]}
         rows={events.map((event) => ({
           id: event.eventId,
@@ -169,8 +215,34 @@ export function MyEvents() {
               {formatEventShortDay(event.startsAt)}
             </span>,
             <RegistrationBadge key="status" event={event} />,
+            canCancel(event, now) ? (
+              <Button
+                key="actions"
+                variant="outline"
+                aria-label={`Cancel registration for ${event.title}`}
+                onClick={() => setCancelling(event)}
+              >
+                Cancel registration
+              </Button>
+            ) : (
+              <span key="actions" className="text-secondary-text">
+                —
+              </span>
+            ),
           ],
         }))}
+      />
+      <p className="text-footnote text-secondary-text">
+        Cancelling releases your place.
+      </p>
+      <CancelRegistrationDialog
+        title={cancelling?.title ?? "this event"}
+        open={cancelling !== undefined}
+        busy={busy}
+        onConfirm={() => {
+          if (cancelling !== undefined) void confirmCancel(cancelling);
+        }}
+        onClose={() => setCancelling(undefined)}
       />
     </section>
   );

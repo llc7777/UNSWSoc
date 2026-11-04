@@ -54,6 +54,11 @@ public class EventRegistration {
 	}
 
 	/** A student who had dropped out registers again (H18CBANANA-22). One row per student and event. */
+	/** The student drops out, which frees their place. The row stays, so they can register again later. */
+	public void cancel() {
+		this.status = EventRegistrationStatus.CANCELLED;
+	}
+
 	public void registerAgain(Instant registeredAt) {
 		this.status = EventRegistrationStatus.REGISTERED;
 		this.registeredAt = Objects.requireNonNull(registeredAt, "registeredAt is required");

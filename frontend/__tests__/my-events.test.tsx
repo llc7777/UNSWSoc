@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { MyEvents } from "../src/components/events/MyEvents";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -177,4 +183,98 @@ test("an id that isn't one of the student's registrations shows no toast", async
   await screen.findByRole("heading", { name: "My events" });
   expect(screen.queryByText(/^Registered for /)).toBeNull();
   expect(window.location.search).toBe("");
+});
+
+function backendWithCancel(events: unknown[], cancel: () => Response) {
+  fetchMock.mockImplementation(async (input, init) =>
+    init?.method === "POST" && String(input).endsWith("/registration/cancel")
+      ? cancel()
+      : json(events),
+  );
+}
+
+test("cancelling a registration asks first, then removes it and says so", async () => {
+  backendWithCancel(
+    [mine("Robotics Build Night", 2), mine("Workshop", 5)],
+    () => json({}),
+  );
+  render(<MyEvents />);
+
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Cancel registration for Robotics Build Night",
+    }),
+  );
+  expect(
+    screen.getByText("Cancel your registration for Robotics Build Night?"),
+  ).toBeDefined();
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Cancel registration",
+    }),
+  );
+
+  expect(
+    await screen.findByText("Registration cancelled for Robotics Build Night"),
+  ).toBeDefined();
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/societies/robotics-id/events/Robotics%20Build%20Night/registration/cancel",
+    expect.objectContaining({ method: "POST" }),
+  );
+  const rows = screen.getAllByRole("row").slice(1);
+  expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual([
+    "Workshop",
+  ]);
+  expect(screen.getByText("Cancelling releases your place.")).toBeDefined();
+});
+
+test("Keep registration changes nothing", async () => {
+  backendWithCancel([mine("Robotics Build Night", 2)], () => json({}));
+  render(<MyEvents />);
+
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Cancel registration for Robotics Build Night",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Keep registration" }));
+
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(
+    false,
+  );
+  expect(screen.getAllByRole("row")).toHaveLength(2);
+});
+
+test("a cancelled event has no cancel button, and a refusal is explained", async () => {
+  backendWithCancel(
+    [
+      mine("Film Night", 3, { status: "CANCELLED", changedAt: iso(-1) }),
+      mine("Robotics Build Night", 2),
+    ],
+    () => json({ status: 409, code: "EVENT_CLOSED", message: "x" }, 409),
+  );
+  render(<MyEvents />);
+
+  await screen.findByRole("heading", { name: "My events" });
+  expect(
+    screen.queryByRole("button", {
+      name: "Cancel registration for Film Night",
+    }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Cancel registration for Robotics Build Night",
+    }),
+  );
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Cancel registration",
+    }),
+  );
+
+  expect(
+    await screen.findByText(
+      "The event has started, so your registration can't be cancelled now.",
+    ),
+  ).toBeDefined();
 });

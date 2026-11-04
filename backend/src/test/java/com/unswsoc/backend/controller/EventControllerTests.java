@@ -255,4 +255,22 @@ class EventControllerTests {
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("EVENT_CLOSED"));
 	}
+
+	@Test
+	void aStudentCancelsTheirRegistrationAndTheEventLeavesTheirDashboard() throws Exception {
+		Event open = existingEvent(EventEligibility.ALL_STUDENTS);
+		browser.perform(post(events() + "/" + open.getId() + "/registrations").with(csrf()))
+				.andExpect(status().isCreated());
+
+		browser.perform(post(events() + "/" + open.getId() + "/registration/cancel").with(csrf()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.registeredCount").value(0));
+		browser.perform(get("/me/events")).andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(0));
+
+		Event other = existingEvent(EventEligibility.ALL_STUDENTS);
+		browser.perform(post(events() + "/" + other.getId() + "/registration/cancel").with(csrf()))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("NOT_REGISTERED"));
+	}
 }

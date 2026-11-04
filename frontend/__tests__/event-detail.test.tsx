@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { EventDetail } from "../src/components/events/EventDetail";
 
@@ -67,11 +68,13 @@ function backend({
   memberships = [ACTIVE] as unknown[],
   mine = [] as unknown[] | Response,
   registered,
+  cancelled,
 }: {
   shown?: unknown;
   memberships?: unknown[];
   mine?: unknown[] | Response;
   registered?: Response;
+  cancelled?: Response;
 }) {
   fetchMock.mockImplementation(async (input, init) => {
     const key = `${init?.method ?? "GET"} ${String(input)}`;
@@ -86,6 +89,8 @@ function backend({
         return mine instanceof Response ? mine : json(mine);
       case `POST /api/societies/${SOCIETY}/events/e-1/registrations`:
         return registered ?? new Response(null, { status: 500 });
+      case `POST /api/societies/${SOCIETY}/events/e-1/registration/cancel`:
+        return cancelled ?? new Response(null, { status: 500 });
       default:
         return new Response(null, { status: 404 });
     }
@@ -281,4 +286,55 @@ test("an event that isn't listed says so", async () => {
       "This event doesn't exist or isn't listed any more.",
     ),
   ).toBeDefined();
+});
+
+test("a registered student cancels, and the place is released", async () => {
+  backend({
+    mine: [{ eventId: "e-1" }],
+    cancelled: json(event({ registeredCount: 31 })),
+  });
+  renderEvent();
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Cancel registration" }),
+  );
+  expect(
+    screen.getByText(
+      "Cancelling releases your place, so someone else can take it.",
+    ),
+  ).toBeDefined();
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Cancel registration",
+    }),
+  );
+
+  expect(
+    await screen.findByText(
+      "Registration cancelled. Your place has been released.",
+    ),
+  ).toBeDefined();
+  expect(screen.getByText("9 of 40 left")).toBeDefined();
+  expect(screen.getByRole("button", { name: "Register" })).toHaveProperty(
+    "disabled",
+    false,
+  );
+});
+
+test("once the event has started, a registration can't be cancelled here", async () => {
+  backend({
+    mine: [{ eventId: "e-1" }],
+    shown: event({
+      startsAt: new Date(Date.now() - 0.01 * DAY).toISOString(),
+      endsAt: new Date(Date.now() + 0.1 * DAY).toISOString(),
+    }),
+  });
+  renderEvent();
+
+  expect(
+    await screen.findByText("You're registered for this event."),
+  ).toBeDefined();
+  expect(
+    screen.queryByRole("button", { name: "Cancel registration" }),
+  ).toBeNull();
 });

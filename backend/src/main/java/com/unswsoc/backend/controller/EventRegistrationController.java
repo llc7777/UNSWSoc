@@ -33,6 +33,13 @@ public class EventRegistrationController {
 		return registrations.register(userId, societyId, eventId);
 	}
 
+	@PostMapping("/societies/{societyId}/events/{eventId}/registration/cancel")
+	@Operation(summary = "Cancel the signed-in student's registration and release their place (until the event starts)")
+	public EventResponse cancel(@AuthenticationPrincipal(expression = "userId()") UUID userId,
+			@PathVariable UUID societyId, @PathVariable UUID eventId) {
+		return registrations.cancel(userId, societyId, eventId);
+	}
+
 	@GetMapping("/me/events")
 	@Operation(summary = "The signed-in student's registered events that have not ended, cancelled ones included")
 	public List<MyEventResponse> mine(@AuthenticationPrincipal(expression = "userId()") UUID userId) {
