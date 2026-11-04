@@ -46,9 +46,13 @@ public class CredWorksMembershipProofClient {
     }
 
     public Created start(String requestId, Instant now) {
+        return start(requestId, now, "Confirm current membership of this society");
+    }
+
+    public Created start(String requestId, Instant now, String purpose) {
         ProviderResponse response = exchange(http.post().uri("/management/sessions").body(Map.of(
                 "configuration_id", config.configurationId(), "profile", config.profile(),
-                "interaction_id", requestId, "purpose", "Confirm current membership of this society")));
+                "interaction_id", requestId, "purpose", purpose)));
         if (response.status() < 200 || response.status() >= 300) {
             throw new IllegalArgumentException("Membership verifier could not create a session");
         }

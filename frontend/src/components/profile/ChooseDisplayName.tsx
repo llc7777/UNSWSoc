@@ -52,8 +52,6 @@ export function ChooseDisplayName() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ displayName: name }),
       });
-      // The shell shows the page once me no longer needs a name
-      await refresh();
     } catch (failure) {
       setError(
         failure instanceof ApiError && failure.status === 400
@@ -61,6 +59,16 @@ export function ChooseDisplayName() {
           : "We couldn't save your name. Try again.",
       );
       setSaving(false);
+      return;
+    }
+    // The shell shows the page once me no longer needs a name. refresh() doesn't throw, so a failed
+    // reload has to be checked here, or the button would stay on "Saving..." with nothing to say why.
+    const status = await refresh();
+    setSaving(false);
+    if (status === "unavailable") {
+      setError(
+        "Your name was saved, but we couldn't load your account. Try again.",
+      );
     }
   }
 

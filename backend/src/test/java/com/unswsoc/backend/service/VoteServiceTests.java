@@ -24,6 +24,8 @@ import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.entity.VoteBallot;
+import com.unswsoc.backend.entity.VoteOption;
+import com.unswsoc.backend.entity.VoteParticipation;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.InvalidVoteException;
 import com.unswsoc.backend.exception.NotSocietyExecutiveException;
@@ -38,6 +40,7 @@ import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -82,6 +85,9 @@ class VoteServiceTests {
 	@Autowired
 	private VoteBallotRepository ballots;
 
+	@Autowired
+	private VoteParticipationRepository participations;
+
 	private Society robotics;
 	private User executive;
 	private User student;
@@ -108,8 +114,9 @@ class VoteServiceTests {
 	}
 
 	private void castBallot(VoteResponse vote, User voter) {
-		ballots.save(new VoteBallot(options.findById(vote.options().get(0).optionId()).orElseThrow(), voter, null,
-				NOW));
+		VoteOption option = options.findById(vote.options().get(0).optionId()).orElseThrow();
+		participations.save(new VoteParticipation(option.getVote(), voter, null));
+		ballots.save(new VoteBallot(option));
 	}
 
 	@Test
