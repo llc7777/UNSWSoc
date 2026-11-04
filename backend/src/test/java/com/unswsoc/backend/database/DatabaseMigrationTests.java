@@ -3,6 +3,7 @@ package com.unswsoc.backend.database;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -204,7 +205,22 @@ class DatabaseMigrationTests {
 					+ "','" + secondUser + "',NULL,'2026-11-04T02:00:02.234567Z'), ('" + thirdBallot + "','"
 					+ secondVote + "','" + secondVoteOption + "','" + firstUser + "','" + proof + "','2026-11-04T02:00:03.345678Z')");
 
+			long originalRelation;
+			long originalHeap;
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT 'vote_ballots'::regclass::oid, pg_relation_filenode('vote_ballots'::regclass)")) {
+				assertTrue(result.next());
+				originalRelation = result.getLong(1);
+				originalHeap = result.getLong(2);
+			}
+
 			LegacySchemaAdoption.migrate(flyway(schema), false);
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT 'vote_ballots'::regclass::oid, pg_relation_filenode('vote_ballots'::regclass)")) {
+				assertTrue(result.next());
+				assertNotEquals(originalRelation, result.getLong(1));
+				assertNotEquals(originalHeap, result.getLong(2));
+			}
 
 			assertEquals(3, count(connection, "SELECT count(*) FROM vote_ballots"));
 			assertEquals(3, count(connection, "SELECT count(*) FROM vote_participations"));
@@ -218,12 +234,15 @@ class DatabaseMigrationTests {
 					+ secondVoteOption + "' AND vote_id = '" + secondVote + "' AND label = 'Other vote choice' AND position = 1)"));
 			assertEquals(1, count(connection, "SELECT count(*) FROM vote_participations WHERE vote_id = '" + firstVote
 					+ "' AND user_id = '" + firstUser + "' AND verification_result_id = '" + proof
-					+ "' AND cast_at = '2026-11-04T02:00:01.123456Z'"));
+					+ "'"));
 			assertEquals(1, count(connection, "SELECT count(*) FROM vote_participations WHERE vote_id = '" + firstVote
-					+ "' AND user_id = '" + secondUser + "' AND verification_result_id IS NULL AND cast_at = '2026-11-04T02:00:02.234567Z'"));
+					+ "' AND user_id = '" + secondUser + "' AND verification_result_id IS NULL"));
 			assertEquals(1, count(connection, "SELECT count(*) FROM vote_participations WHERE vote_id = '" + secondVote
 					+ "' AND user_id = '" + firstUser + "' AND verification_result_id = '" + proof
-					+ "' AND cast_at = '2026-11-04T02:00:03.345678Z'"));
+					+ "'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM credential_verification_results WHERE id = '" + proof
+					+ "' AND user_id = '" + firstUser + "' AND verification_purpose = 'VOTING_ELIGIBILITY' "
+					+ "AND verification_status = 'VALID' AND verified_at = '2026-11-04T02:00:00Z'"));
 			String oldIds = "('" + firstBallot + "','" + secondBallot + "','" + thirdBallot + "')";
 			assertEquals(0, count(connection, "SELECT count(*) FROM vote_ballots WHERE id IN " + oldIds));
 			assertEquals(0, count(connection, "SELECT count(*) FROM vote_participations WHERE id IN " + oldIds));
@@ -232,19 +251,31 @@ class DatabaseMigrationTests {
 					+ schema + "' AND table_name = 'vote_ballots'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM information_schema.columns WHERE table_schema = '"
 					+ schema + "' AND table_name = 'vote_ballots' AND column_name NOT IN ('id','vote_id','option_id')"));
+			assertEquals(4, count(connection, "SELECT count(*) FROM information_schema.columns WHERE table_schema = '"
+					+ schema + "' AND table_name = 'vote_participations'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM information_schema.columns WHERE table_schema = '"
-					+ schema + "' AND table_name = 'vote_participations' AND column_name IN ('option_id','ballot_id')"));
-			String participation = "INSERT INTO vote_participations(id,vote_id,user_id,verification_result_id,cast_at) VALUES ('%s','%s','%s',%s,%s)";
+					+ schema + "' AND table_name = 'vote_participations' AND column_name NOT IN ('id','vote_id','user_id','verification_result_id')"));
+			assertEquals(0, count(connection, "SELECT count(*) FROM information_schema.columns WHERE table_schema = '"
+					+ schema + "' AND table_name IN ('vote_ballots','vote_participations') "
+					+ "AND data_type IN ('timestamp with time zone','timestamp without time zone')"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM pg_constraint WHERE conrelid = 'vote_ballots'::regclass "
+					+ "AND contype = 'p' AND conname = 'vote_ballots_pkey'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM pg_constraint WHERE conrelid = 'vote_ballots'::regclass "
+					+ "AND contype = 'f' AND conname = 'fk_vote_ballot_option'"));
+			String participation = "INSERT INTO vote_participations(id,vote_id,user_id,verification_result_id) VALUES ('%s','%s','%s',%s)";
 			assertEquals("23505", assertThrows(SQLException.class, () -> execute(connection, participation.formatted(
-					UUID.randomUUID(), firstVote, firstUser, "NULL", "now()"))).getSQLState());
+					UUID.randomUUID(), firstVote, firstUser, "NULL"))).getSQLState());
 			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection, participation.formatted(
-					UUID.randomUUID(), UUID.randomUUID(), secondUser, "NULL", "now()"))).getSQLState());
+					UUID.randomUUID(), UUID.randomUUID(), secondUser, "NULL"))).getSQLState());
 			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection, participation.formatted(
-					UUID.randomUUID(), secondVote, UUID.randomUUID(), "NULL", "now()"))).getSQLState());
+					UUID.randomUUID(), secondVote, UUID.randomUUID(), "NULL"))).getSQLState());
 			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection, participation.formatted(
-					UUID.randomUUID(), secondVote, secondUser, "'" + UUID.randomUUID() + "'", "now()"))).getSQLState());
-			assertEquals("23502", assertThrows(SQLException.class, () -> execute(connection, participation.formatted(
-					UUID.randomUUID(), secondVote, secondUser, "NULL", "NULL"))).getSQLState());
+					UUID.randomUUID(), secondVote, secondUser, "'" + UUID.randomUUID() + "'"))).getSQLState());
+			assertEquals("23502", assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO vote_participations(id,vote_id,user_id) VALUES ('" + UUID.randomUUID() + "','"
+							+ secondVote + "',NULL)")).getSQLState());
+			assertEquals("23505", assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO vote_ballots(id,vote_id,option_id) SELECT id,vote_id,option_id FROM vote_ballots LIMIT 1")).getSQLState());
 			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection,
 					"INSERT INTO vote_ballots(id,vote_id,option_id) VALUES ('" + UUID.randomUUID() + "','" + firstVote
 							+ "','" + secondVoteOption + "')")).getSQLState());

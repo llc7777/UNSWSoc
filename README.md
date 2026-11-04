@@ -304,26 +304,34 @@ from anonymous choices. Issuance jobs preserve approval intent independently of 
 
 ### Ballot storage separation
 
-`vote_participations` records the vote, voter, optional successful wallet verification
-and cast time. Its unique `(vote_id, user_id)` key prevents duplicate voting.
+`vote_participations` records the vote, voter and optional successful wallet verification.
+It does not retain a cast timestamp. Its unique `(vote_id, user_id)` key prevents duplicate voting.
 `vote_ballots` records only an independent random ID, vote and option. It has no
 voter, proof, participation ID or timestamp. Casting must write both records in the
 same database transaction; the existing vote lock also serializes ballot casting
 with executive edits. Results count anonymous ballots, while the owner-only voted
 status uses participation.
 
-V7 backfills participation from existing ballots, removes the identifying ballot
-columns and regenerates ballot IDs. It preserves participation, proof metadata and
-option totals. Applied migrations and the historical legacy-schema fingerprint
+V7 backfills participation without retaining cast timestamps and rebuilds the ballot
+table with independent random IDs in shuffled insertion order. It preserves
+participation, proof references and option totals. Applied migrations and the historical legacy-schema fingerprint
 remain unchanged. Existing backups, WAL or previously exported data may retain the
-old links; this migration does not erase them or provide cryptographic anonymity.
+old links. Future writes still share a database transaction, so PostgreSQL system
+metadata such as `xmin` and physical row order can correlate participation and
+choices. The optional verification reference also leads to a verification time.
+This change provides application-record separation and removes explicit cast-time
+and historical row-order links. It does not guarantee secrecy from unrestricted
+database access or erase historical copies. The team must agree that acceptance
+boundary before treating criterion 4 as satisfied. See the PostgreSQL
+[system-column documentation](https://www.postgresql.org/docs/current/ddl-system-columns.html).
 V7 is provisional until checked against dev immediately before merge. Stop
 application writers during this schema upgrade and deploy matching application
 code together; old code still writes the removed ballot columns.
 
 This schema prerequisite does not complete #27 by itself. The casting and wallet
-proof MRs must use participation for duplicate checks, cast time and verification,
-and save each anonymous choice in the same transaction. Keep #27 open until those
+proof MRs must use participation for duplicate checks and verification,
+and save each choice in the same transaction. The nullable `castAt` receipt field
+returns `null`; neither table stores a cast timestamp. Keep #27 open until those
 integrations and their acceptance checks land.
 
 springdoc-openapi discovers existing Spring MVC controllers automatically. Development
@@ -450,7 +458,6 @@ erDiagram
         uuid vote_id FK
         uuid user_id FK
         uuid verification_result_id FK "nullable"
-        timestamptz cast_at
     }
     membership_issuance_jobs {
         uuid id PK
@@ -617,7 +624,6 @@ process; multiple replicas require shared admission state or equivalent gateway 
 | `vote_participations` | `vote_id` | `uuid` | No | FK -> `votes.id` |
 | `vote_participations` | `user_id` | `uuid` | No | FK -> `users.id` |
 | `vote_participations` | `verification_result_id` | `uuid` | Yes | FK -> `credential_verification_results.id` |
-| `vote_participations` | `cast_at` | `timestamp(6) with time zone` | No |  |
 | `membership_issuance_jobs` | `id` | `uuid` | No | PK; future issuance operation ID |
 | `membership_issuance_jobs` | `application_id` | `uuid` | No | UNIQUE; FK -> `membership_applications.id` |
 | `membership_issuance_jobs` | `membership_id` | `uuid` | No | FK -> `memberships.id` |

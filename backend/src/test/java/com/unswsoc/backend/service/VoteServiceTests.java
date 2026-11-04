@@ -116,7 +116,7 @@ class VoteServiceTests {
 
 	private void castBallot(VoteResponse vote, User voter) {
 		VoteOption option = options.findById(vote.options().get(0).optionId()).orElseThrow();
-		participations.save(new VoteParticipation(option.getVote(), voter, null, vote.opensAt().plusSeconds(1)));
+		participations.save(new VoteParticipation(option.getVote(), voter, null));
 		ballots.save(new VoteBallot(option));
 	}
 

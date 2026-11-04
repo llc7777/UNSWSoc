@@ -157,10 +157,6 @@ class ActivityDataSeedingTests {
 		for (VoteBallot ballot : ballots.findAll()) {
 			assertEquals(ballot.getVote().getId(), ballot.getOption().getVote().getId());
 		}
-		for (VoteParticipation participation : participations.findAll()) {
-			assertFalse(participation.getCastAt().isBefore(participation.getVote().getOpensAt()));
-			assertTrue(participation.getCastAt().isBefore(participation.getVote().getClosesAt()));
-		}
 	}
 
 	@Test
@@ -280,7 +276,7 @@ class ActivityDataSeedingTests {
 	void rejectsDuplicateParticipationForVoteAndUser() {
 		seed();
 
-		VoteParticipation duplicate = new VoteParticipation(vote(CHESS_VOTE), user(ALICE_EMAIL), null, FIXTURE_TIME);
+		VoteParticipation duplicate = new VoteParticipation(vote(CHESS_VOTE), user(ALICE_EMAIL), null);
 		assertThrows(DataIntegrityViolationException.class, () -> participations.saveAndFlush(duplicate));
 	}
 
@@ -353,11 +349,11 @@ class ActivityDataSeedingTests {
 		assertThrows(IllegalArgumentException.class, () -> new AttendanceRecord(chessEvent, alice,
 				verification(alice, VerificationPurpose.EVENT_CHECK_IN, VerificationStatus.INVALID), checkIn));
 		assertThrows(IllegalArgumentException.class, () -> new VoteParticipation(chessVote, alice,
-				verification(bob, VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.VALID), FIXTURE_TIME));
+				verification(bob, VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.VALID)));
 		assertThrows(IllegalArgumentException.class, () -> new VoteParticipation(chessVote, alice,
-				verification(alice, VerificationPurpose.STUDENT_ELIGIBILITY, VerificationStatus.VALID), FIXTURE_TIME));
+				verification(alice, VerificationPurpose.STUDENT_ELIGIBILITY, VerificationStatus.VALID)));
 		assertThrows(IllegalArgumentException.class, () -> new VoteParticipation(chessVote, alice,
-				verification(alice, VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.REVOKED), FIXTURE_TIME));
+				verification(alice, VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.REVOKED)));
 	}
 
 	@Test
@@ -374,7 +370,7 @@ class ActivityDataSeedingTests {
 				"eligibility_cutoff", "status"), columns("votes"));
 		assertEquals(Set.of("id", "vote_id", "label", "position"), columns("vote_options"));
 		assertEquals(Set.of("id", "vote_id", "option_id"), columns("vote_ballots"));
-		assertEquals(Set.of("id", "vote_id", "user_id", "verification_result_id", "cast_at"),
+		assertEquals(Set.of("id", "vote_id", "user_id", "verification_result_id"),
 				columns("vote_participations"));
 	}
 
@@ -428,6 +424,7 @@ class ActivityDataSeedingTests {
 		assertEquals(user.getId(), result.getUser().getId());
 		assertEquals(purpose, result.getVerificationPurpose());
 		assertEquals(VerificationStatus.VALID, result.getVerificationStatus());
+		assertNotNull(result.getVerifiedAt());
 		assertNull(result.getApplication());
 	}
 

@@ -178,7 +178,7 @@ public class ActivityDataSeeder {
 		}
 		CredentialVerificationResult verification = seedActivityVerification(user,
 				VerificationPurpose.VOTING_ELIGIBILITY, castAt);
-		participations.save(new VoteParticipation(vote, user, verification, castAt));
+		participations.save(new VoteParticipation(vote, user, verification));
 		ballots.save(new VoteBallot(option));
 	}
 

@@ -1,10 +1,8 @@
 package com.unswsoc.backend.entity;
 
-import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
@@ -44,14 +42,10 @@ public class VoteParticipation {
 	@JoinColumn(name = "verification_result_id")
 	private CredentialVerificationResult verificationResult;
 
-	@Column(name = "cast_at", nullable = false)
-	private Instant castAt;
-
-	public VoteParticipation(Vote vote, User user, CredentialVerificationResult verificationResult, Instant castAt) {
+	public VoteParticipation(Vote vote, User user, CredentialVerificationResult verificationResult) {
 		this.vote = Objects.requireNonNull(vote, "vote is required");
 		this.user = Objects.requireNonNull(user, "user is required");
 		this.verificationResult = verificationResult;
-		this.castAt = Objects.requireNonNull(castAt, "castAt is required");
 		validateVerification();
 	}
 
