@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.unswsoc.backend.dto.AssignExecutiveRequest;
+import com.unswsoc.backend.dto.SocietyExecutiveResponse;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.Role;
@@ -96,10 +97,10 @@ class ExecutiveServiceTests {
 
 	@Test
 	void presidentMakesActiveMemberAnExecutive() {
-		RoleAssignment treasurer = service.assign(president.getId(), robotics.getId(),
+		SocietyExecutiveResponse treasurer = service.assign(president.getId(), robotics.getId(),
 				new AssignExecutiveRequest(membership.getId(), " Treasurer "));
 
-		assertEquals("Treasurer", treasurer.getTitle());
+		assertEquals("Treasurer", treasurer.title());
 		assertTrue(isExecutive(member));
 	}
 
@@ -143,10 +144,10 @@ class ExecutiveServiceTests {
 
 	@Test
 	void removedExecutiveLosesTheRole() {
-		RoleAssignment treasurer = service.assign(president.getId(), robotics.getId(),
+		SocietyExecutiveResponse treasurer = service.assign(president.getId(), robotics.getId(),
 				new AssignExecutiveRequest(membership.getId(), "Treasurer"));
 
-		service.remove(president.getId(), robotics.getId(), treasurer.getId());
+		service.remove(president.getId(), robotics.getId(), treasurer.assignmentId());
 
 		assertFalse(isExecutive(member));
 	}
@@ -160,14 +161,14 @@ class ExecutiveServiceTests {
 
 	@Test
 	void presidentCanHandOverOnceANewPresidentIsAssigned() {
-		RoleAssignment next = service.assign(president.getId(), robotics.getId(),
+		SocietyExecutiveResponse next = service.assign(president.getId(), robotics.getId(),
 				new AssignExecutiveRequest(membership.getId(), "president"));
 
 		service.remove(member.getId(), robotics.getId(), presidentRole.getId());
 
 		assertFalse(isExecutive(president));
-		assertEquals(List.of(next.getId()), service.list(member.getId(), robotics.getId()).stream()
-				.map(RoleAssignment::getId).toList());
+		assertEquals(List.of(next.assignmentId()), service.list(member.getId(), robotics.getId()).stream()
+				.map(SocietyExecutiveResponse::assignmentId).toList());
 	}
 
 	@Test
@@ -180,5 +181,39 @@ class ExecutiveServiceTests {
 	void unknownExecutiveRoleIsNotFound() {
 		assertThrows(ExecutiveNotFoundException.class,
 				() -> service.remove(president.getId(), robotics.getId(), UUID.randomUUID()));
+	}
+
+	@Test
+	void expiredMemberCannotBecomeAnExecutive() {
+		User lapsed = user("Lapsed Lou", "lou");
+		Membership expired = memberships.save(new Membership(lapsed, robotics, MembershipStatus.ACTIVE,
+				NOW.minus(400, ChronoUnit.DAYS), NOW.minus(1, ChronoUnit.DAYS)));
+
+		assertThrows(ExecutiveRoleConflictException.class, () -> service.assign(president.getId(),
+				robotics.getId(), new AssignExecutiveRequest(expired.getId(), "President")));
+		assertFalse(isExecutive(lapsed));
+	}
+
+	@Test
+	void memberWhoseTermHasNotStartedCannotBecomeAnExecutive() {
+		User early = user("Early Eve", "eve");
+		Membership notYet = memberships.save(new Membership(early, robotics, MembershipStatus.ACTIVE,
+				NOW.plus(1, ChronoUnit.DAYS), NOW.plus(100, ChronoUnit.DAYS)));
+
+		assertThrows(ExecutiveRoleConflictException.class, () -> service.assign(president.getId(),
+				robotics.getId(), new AssignExecutiveRequest(notYet.getId(), "Treasurer")));
+		assertFalse(isExecutive(early));
+	}
+
+	@Test
+	void membershipTermStartsInclusivelyAndEndsExclusively() {
+		Instant start = Instant.parse("2026-02-01T00:00:00Z");
+		Instant end = Instant.parse("2026-12-31T12:59:59Z");
+		Membership term = new Membership(member, robotics, MembershipStatus.ACTIVE, start, end);
+
+		assertFalse(ExecutiveService.isCurrent(term, start.minusNanos(1000)));
+		assertTrue(ExecutiveService.isCurrent(term, start));
+		assertTrue(ExecutiveService.isCurrent(term, end.minusNanos(1000)));
+		assertFalse(ExecutiveService.isCurrent(term, end));
 	}
 }

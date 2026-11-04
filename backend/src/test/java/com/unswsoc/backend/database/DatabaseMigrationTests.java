@@ -141,6 +141,36 @@ class DatabaseMigrationTests {
 	}
 
 	@Test
+	void voteCutoffMigrationBackfillsExistingVotesFromTheirOpeningTime() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().configuration(flyway(schema).getConfiguration()).target("2").load().migrate();
+			UUID society = UUID.randomUUID();
+			UUID vote = UUID.randomUUID();
+			execute(connection, "INSERT INTO societies(id,slug,name,description,status,created_at,updated_at) VALUES ('"
+					+ society + "','upgrade-chess','Upgrade chess','Existing description','APPROVED',now(),now())");
+			execute(connection, "INSERT INTO votes(id,slug,society_id,title,description,opens_at,closes_at,status) VALUES ('"
+					+ vote + "','upgrade-chess-agm','" + society + "','AGM','','2026-10-01T09:00:00Z','2026-10-08T09:00:00Z',"
+					+ "'OPEN')");
+
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+
+			assertEquals(1, count(connection, "SELECT count(*) FROM votes WHERE id = '" + vote
+					+ "' AND eligibility_cutoff = opens_at"));
+			SQLException missing = assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO votes(id,slug,society_id,title,description,opens_at,closes_at,status) VALUES ('"
+							+ UUID.randomUUID() + "','upgrade-chess-new','" + society + "','New','',now(),"
+							+ "now() + interval '1 day','OPEN')"));
+			assertEquals("23502", missing.getSQLState());
+			SQLException late = assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO votes(id,slug,society_id,title,description,opens_at,closes_at,eligibility_cutoff,status) "
+							+ "VALUES ('" + UUID.randomUUID() + "','upgrade-chess-late','" + society + "','Late','',now(),"
+							+ "now() + interval '1 day',now() + interval '1 hour','OPEN')"));
+			assertEquals("23514", late.getSQLState());
+			validateWithHibernate(schema);
+		});
+	}
+
+	@Test
 	void versionThreeUpgradePreservesExactIdentifiersAndNullableUniqueIndex() throws Exception {
 		withIsolatedSchema((schema, connection) -> {
 			Flyway.configure().configuration(flyway(schema).getConfiguration()).target("3").load().migrate();
