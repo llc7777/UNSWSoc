@@ -49,9 +49,16 @@ const json = (body: unknown, status = 200) =>
 function backend({
   events = [] as unknown[] | Response,
   mine = MINE as unknown[],
+  cancelled,
+}: {
+  events?: unknown[] | Response;
+  mine?: unknown[];
+  cancelled?: Response;
 }) {
-  fetchMock.mockImplementation(async (input) => {
+  fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
+    if (init?.method === "POST")
+      return cancelled ?? new Response(null, { status: 500 });
     if (url === "/api/executive/societies") return json(mine);
     if (url === EVENTS)
       return events instanceof Response ? events : json(events);
@@ -61,6 +68,7 @@ function backend({
 
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
+  document.cookie = "XSRF-TOKEN=token-123";
 });
 
 afterEach(() => {
@@ -151,5 +159,90 @@ test("a failed load says so instead of showing no events", async () => {
 
   expect(
     await screen.findByText("Unable to load your society's events"),
+  ).toBeDefined();
+});
+
+test("only events that haven't started can be edited or cancelled", async () => {
+  backend({
+    events: [event("Workshop", -0.05, 0.05), event("Build Night", 2, 2.1)],
+  });
+  render(<SocietyEvents societyId={SOCIETY} />);
+  await screen.findAllByRole("row");
+
+  const [, workshop, buildNight] = screen.getAllByRole("row");
+  expect(within(workshop).getByText("Started")).toBeDefined();
+  expect(within(workshop).queryByRole("button", { name: /Cancel/ })).toBeNull();
+  expect(
+    within(buildNight)
+      .getByRole("link", { name: "Edit Build Night" })
+      .getAttribute("href"),
+  ).toBe(`/my-society/${SOCIETY}/events/Build%20Night/edit`);
+});
+
+test("cancelling asks first, then moves the event to History", async () => {
+  backend({
+    events: [event("Build Night", 2, 2.1)],
+    cancelled: json({
+      ...event("Build Night", 2, 2.1, "CANCELLED"),
+      changedAt: new Date().toISOString(),
+    }),
+  });
+  render(<SocietyEvents societyId={SOCIETY} />);
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Cancel Build Night" }),
+  );
+  expect(
+    screen.getByText(
+      "The 12 registered students will see it as cancelled. This can't be undone.",
+    ),
+  ).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel event" }));
+
+  expect(
+    await screen.findByText(
+      '"Build Night" cancelled. It\'s now under History.',
+    ),
+  ).toBeDefined();
+  expect(fetchMock).toHaveBeenCalledWith(
+    `${EVENTS}/Build%20Night/cancel`,
+    expect.objectContaining({ method: "POST" }),
+  );
+  expect(screen.getByText("No active events")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: /^History/ }));
+  expect(screen.getByText("Cancelled")).toBeDefined();
+});
+
+test("Keep event closes the question and cancels nothing", async () => {
+  backend({ events: [event("Build Night", 2, 2.1)] });
+  render(<SocietyEvents societyId={SOCIETY} />);
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Cancel Build Night" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Keep event" }));
+
+  expect(screen.queryByText("Cancel Build Night?")).toBeNull();
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(
+    false,
+  );
+});
+
+test("if the event started meanwhile, cancelling is refused and the executive is told", async () => {
+  backend({
+    events: [event("Build Night", 2, 2.1)],
+    cancelled: json({ status: 409 }, 409),
+  });
+  render(<SocietyEvents societyId={SOCIETY} />);
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Cancel Build Night" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Cancel event" }));
+
+  expect(
+    await screen.findByText(
+      "This event has already started, so it can't be cancelled.",
+    ),
   ).toBeDefined();
 });
