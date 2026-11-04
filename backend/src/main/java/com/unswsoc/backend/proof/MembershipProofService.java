@@ -1,5 +1,8 @@
 package com.unswsoc.backend.proof;
 
+import com.unswsoc.backend.service.CredentialCheckLog;
+import com.unswsoc.backend.entity.CredentialCheckResult;
+import com.unswsoc.backend.entity.CredentialCheckAction;
 import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.RoleName;
@@ -31,11 +34,12 @@ public class MembershipProofService {
     private final AccessPolicy access;
     private final SocietyRepository societies;
     private final UserRepository users;
+    private final CredentialCheckLog checkLog;
     private final Clock clock;
 
     public MembershipProofService(MembershipProofProperties config, RedisMembershipProofStore store,
             CredWorksMembershipProofClient provider, MembershipRepository memberships, AccessPolicy access,
-            SocietyRepository societies, UserRepository users, Clock clock) {
+            SocietyRepository societies, UserRepository users, CredentialCheckLog checkLog, Clock clock) {
         this.config = config;
         this.store = store;
         this.provider = provider;
@@ -43,6 +47,7 @@ public class MembershipProofService {
         this.access = access;
         this.societies = societies;
         this.users = users;
+        this.checkLog = checkLog;
         this.clock = clock;
     }
 
@@ -119,9 +124,25 @@ public class MembershipProofService {
         Instant finished = clock.instant();
         BigDecimal finishedAt = BigDecimal.valueOf(finished.getEpochSecond()).add(BigDecimal.valueOf(finished.getNano(), 9));
         if (result.status() == MembershipProofResult.Status.VERIFIED && (deadline == null || deadline.compareTo(finishedAt) <= 0)) {
-            return response(request, MembershipProofResult.Status.REFUSED, "EVIDENCE_STALE");
+            result = response(request, MembershipProofResult.Status.REFUSED, "EVIDENCE_STALE");
         }
+        recordCheck(owner, society, result);
         return result;
+    }
+
+    /**
+     * One log entry per finished check. Only the poll that released the request reaches this, so overlapping polls
+     * cannot log it twice. Pending, unavailable and expired answers are not a verdict on a credential, so they are
+     * not logged.
+     */
+    private void recordCheck(UUID owner, UUID society, MembershipProofResult result) {
+        if (result.status() == MembershipProofResult.Status.VERIFIED) {
+            checkLog.record(CredentialCheckAction.MEMBERSHIP_ELIGIBILITY, CredentialCheckResult.PASSED,
+                    CredentialCheckLog.VERIFIED, owner, society, null);
+        } else if (result.status() == MembershipProofResult.Status.REFUSED) {
+            checkLog.record(CredentialCheckAction.MEMBERSHIP_ELIGIBILITY, CredentialCheckResult.REFUSED,
+                    result.reasonCode(), owner, society, null);
+        }
     }
 
     @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)

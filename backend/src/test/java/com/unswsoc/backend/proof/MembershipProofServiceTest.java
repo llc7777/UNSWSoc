@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.unswsoc.backend.service.CredentialCheckLog;
 import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
@@ -34,6 +35,7 @@ class MembershipProofServiceTest {
     private final CredWorksMembershipProofClient provider = mock(CredWorksMembershipProofClient.class);
     private final MembershipRepository members = mock(MembershipRepository.class);
     private final RoleAssignmentRepository roles = mock(RoleAssignmentRepository.class);
+    private final CredentialCheckLog checkLog = mock(CredentialCheckLog.class);
     private final SocietyRepository societies = mock(SocietyRepository.class);
     private final UserRepository users = mock(UserRepository.class);
     private final UUID owner = UUID.randomUUID();
@@ -41,7 +43,7 @@ class MembershipProofServiceTest {
     private final String request = CredWorksMembershipProofClientTest.REQUEST;
     private final java.time.Instant now = CredWorksMembershipProofClientTest.NOW;
     private final MembershipProofService service = new MembershipProofService(CredWorksMembershipProofClientTest.CONFIG,
-            store, provider, members, new AccessPolicy(roles), societies, users, Clock.fixed(now, ZoneOffset.UTC));
+            store, provider, members, new AccessPolicy(roles), societies, users, checkLog, Clock.fixed(now, ZoneOffset.UTC));
 
     @Test
     void repeatReadsRecheckRevocationAccountSocietyAndTimeInsteadOfCachingSuccess() {
@@ -79,7 +81,7 @@ class MembershipProofServiceTest {
         var slowClock = mock(Clock.class);
         when(slowClock.instant()).thenReturn(now);
         var slowService = new MembershipProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider,
-                members, new AccessPolicy(roles), societies, users, slowClock);
+                members, new AccessPolicy(roles), societies, users, checkLog, slowClock);
         when(store.release(eq(owner), eq(societyId), eq(request), eq(claim.fence()), any(), anyBoolean()))
                 .thenAnswer(ignored -> {
                     when(slowClock.instant()).thenReturn(now.plusSeconds(60));
