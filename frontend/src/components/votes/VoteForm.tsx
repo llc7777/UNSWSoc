@@ -5,22 +5,13 @@ import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { TextAreaField, TextField } from "@/components/shared/InputField";
 import { ApiError, apiFetch } from "@/lib/api";
+import { instantToLocalInput, localInputToInstant } from "@/lib/dates";
 import type { CreateVoteRequest, VoteResponse } from "@/lib/types";
 
 const MAX_OPTIONS = 10;
 
 type Field = "title" | "opensAt" | "closesAt" | "eligibilityCutoff" | "options";
 type Errors = Partial<Record<Field, string>>;
-
-// datetime-local gives "2026-11-02T18:00" in the browser's time zone, the backend wants an instant
-const toInstant = (value: string) => new Date(value).toISOString();
-
-// The reverse, so an existing vote's times show in the browser's time zone when editing
-function toLocalInput(instant: string) {
-  const date = new Date(instant);
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
 
 function check(
   title: string,
@@ -70,13 +61,13 @@ export function VoteForm({
   const [title, setTitle] = useState(vote?.title ?? "");
   const [description, setDescription] = useState(vote?.description ?? "");
   const [opensAt, setOpensAt] = useState(
-    vote ? toLocalInput(vote.opensAt) : "",
+    vote ? instantToLocalInput(vote.opensAt) : "",
   );
   const [closesAt, setClosesAt] = useState(
-    vote ? toLocalInput(vote.closesAt) : "",
+    vote ? instantToLocalInput(vote.closesAt) : "",
   );
   const [cutoff, setCutoff] = useState(
-    vote ? toLocalInput(vote.eligibilityCutoff) : "",
+    vote ? instantToLocalInput(vote.eligibilityCutoff) : "",
   );
   const [options, setOptions] = useState(
     vote ? vote.options.map((o) => o.label) : ["", ""],
@@ -104,9 +95,9 @@ export function VoteForm({
     const body: CreateVoteRequest = {
       title: title.trim(),
       description: description.trim(),
-      opensAt: toInstant(opensAt),
-      closesAt: toInstant(closesAt),
-      eligibilityCutoff: toInstant(cutoff),
+      opensAt: localInputToInstant(opensAt),
+      closesAt: localInputToInstant(closesAt),
+      eligibilityCutoff: localInputToInstant(cutoff),
       options: labels,
     };
     setSaving(true);
