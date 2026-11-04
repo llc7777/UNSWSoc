@@ -102,6 +102,8 @@ export function VotingProofStep({
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const deadline = Date.parse(request.expiresAt);
+    // Whether the last ask failed to reach the server, so the end says why
+    let unreachable = false;
 
     async function poll() {
       try {
@@ -112,6 +114,7 @@ export function VotingProofStep({
           controller.signal,
         );
         if (controller.signal.aborted) return;
+        unreachable = false;
         if (answer.status === "VERIFIED") {
           onVerifiedRef.current();
           return;
@@ -130,10 +133,16 @@ export function VotingProofStep({
           onFailedRef.current(failure);
           return;
         }
+        unreachable = true;
       }
       // Ask once more just after the deadline, in case the wallet answered at the last moment
       if (Date.now() < deadline + 15_000) timer = setTimeout(poll, 2_000);
-      else setProblem("The membership check expired. Start it again.");
+      else
+        setProblem(
+          unreachable
+            ? "We couldn't reach the server. Check your connection and try again."
+            : "The membership check expired. Start it again.",
+        );
     }
     void poll();
     return () => {

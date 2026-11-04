@@ -3,6 +3,7 @@ package com.unswsoc.backend.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -147,6 +148,19 @@ class BallotServiceUnitTests {
 		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
 				.isInstanceOf(DataIntegrityViolationException.class);
 		verify(proofs).record(USER, VOTE, proofId);
+	}
+
+	@Test
+	void failingToGiveTheProofBackKeepsTheOriginalError() {
+		lockHeldUntil(JUST_BEFORE_CLOSE);
+		DataIntegrityViolationException failure = integrityFailure("fk_vote_ballot_option");
+		when(ballots.saveAndFlush(any())).thenThrow(failure);
+		IllegalStateException redisDown = new IllegalStateException("redis down");
+		doThrow(redisDown).when(proofs).record(USER, VOTE, proofId);
+
+		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
+				.isSameAs(failure)
+				.satisfies(thrown -> assertThat(thrown.getSuppressed()).containsExactly(redisDown));
 	}
 
 	private static DataIntegrityViolationException integrityFailure(String constraint) {

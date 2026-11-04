@@ -87,7 +87,12 @@ public class BallotService {
 				throw new BallotRefusedException(BallotRefusal.ALREADY_VOTED);
 			}
 			// The ballot wasn't saved, so give the proof back: the voter can confirm again without the wallet
-			proofs.record(userId, voteId, proof.getId());
+			try {
+				proofs.record(userId, voteId, proof.getId());
+			} catch (RuntimeException restoreFailure) {
+				// The save failure is the real problem; keep it and attach this one
+				failure.addSuppressed(restoreFailure);
+			}
 			throw failure;
 		}
 	}

@@ -326,3 +326,34 @@ test("a ballot that fails to save can be confirmed again without the wallet", as
     fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/simulate")),
   ).toHaveLength(1);
 });
+
+test("a parent re-render doesn't restart the membership check", async () => {
+  backend({ ...WALLET, [BALLOT]: notVoted });
+  const { rerender } = render(<CastBallot societyId="chess-id" vote={VOTE} />);
+
+  fireEvent.click(await screen.findByLabelText("Emma"));
+  fireEvent.click(screen.getByRole("button", { name: "Cast vote" }));
+  await screen.findByRole("button", { name: "Valid credential" });
+
+  // Same vote, new object: what a refreshed vote list hands down
+  rerender(<CastBallot societyId="chess-id" vote={{ ...VOTE }} />);
+  await screen.findByRole("button", { name: "Valid credential" });
+
+  const starts = fetchMock.mock.calls.filter(
+    ([url, init]) => String(url).endsWith("/proofs") && init?.method === "POST",
+  );
+  expect(starts).toHaveLength(1);
+});
+
+test("in test mode the outcome buttons answer without a background poll", async () => {
+  backend({ ...WALLET, [BALLOT]: notVoted });
+  renderBallot();
+
+  fireEvent.click(await screen.findByLabelText("Emma"));
+  await proveMembership();
+  await screen.findByRole("button", { name: "Confirm vote" });
+
+  expect(
+    fetchMock.mock.calls.some(([url]) => String(url).endsWith("/result")),
+  ).toBe(false);
+});
