@@ -357,7 +357,7 @@ class ActivityDataSeedingTests {
 
 		// Explicit PostgreSQL column allowlists exclude raw credentials and provider payloads.
 		assertEquals(Set.of("id", "slug", "society_id", "title", "description", "location", "starts_at", "ends_at",
-				"status"), columns("events"));
+				"capacity", "eligibility", "changed_at", "status"), columns("events"));
 		assertEquals(Set.of("id", "user_id", "event_id", "status", "registered_at"), columns("event_registrations"));
 		assertEquals(Set.of("id", "event_id", "user_id", "verification_result_id", "checked_in_at"),
 				columns("attendance_records"));
