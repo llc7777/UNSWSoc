@@ -16,6 +16,7 @@ import com.unswsoc.backend.proof.MembershipProofResult;
 import com.unswsoc.backend.proof.RedisMembershipProofStore;
 import com.unswsoc.backend.repository.AttendanceRecordRepository;
 import com.unswsoc.backend.repository.EventRepository;
+import com.unswsoc.backend.service.CredentialCheckLog;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -47,7 +48,8 @@ class EventCheckInCredentialFailureTest {
     private final RedisMembershipProofStore.Claim claim = new RedisMembershipProofStore.Claim("CLAIMED", "fence", NOW,
             NOW.plusSeconds(120), "remote", "capability", "", "");
     private final EventCheckInService service = new EventCheckInService(config, store, provider, access, admission,
-            mock(EventRepository.class), mock(AttendanceRecordRepository.class), Clock.fixed(NOW, ZoneOffset.UTC));
+            mock(EventRepository.class), mock(AttendanceRecordRepository.class), mock(CredentialCheckLog.class),
+            Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void runningEventAndOpenRequest() {
