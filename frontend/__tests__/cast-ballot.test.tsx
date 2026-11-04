@@ -73,7 +73,8 @@ test("a member chooses an option, confirms and has voted", async () => {
 
   expect(await screen.findByText("You've voted")).toBeDefined();
   const posted = fetchMock.mock.calls.find(
-    ([url, init]) => String(url).endsWith("/ballots") && init?.method === "POST",
+    ([url, init]) =>
+      String(url).endsWith("/ballots") && init?.method === "POST",
   );
   expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ optionId: "o-2" });
   expect(new Headers(posted?.[1]?.headers).get("X-XSRF-TOKEN")).toBe(
@@ -90,7 +91,10 @@ test("someone who has already voted sees that instead of the ballot", async () =
 });
 
 test("a member who joined after the cut-off is told why", async () => {
-  backend({ [BALLOT]: notVoted, [CAST]: () => json({ status: 403 }, 403) });
+  backend({
+    [BALLOT]: notVoted,
+    [CAST]: () => json({ status: 403, code: "JOINED_AFTER_CUTOFF" }, 403),
+  });
   renderBallot();
 
   fireEvent.click(await screen.findByLabelText("Emma"));
@@ -108,7 +112,7 @@ test("voting in another tab first shows as voted here", async () => {
   let checks = 0;
   backend({
     [BALLOT]: () => (checks++ === 0 ? notVoted() : voted()),
-    [CAST]: () => json({ status: 409 }, 409),
+    [CAST]: () => json({ status: 409, code: "ALREADY_VOTED" }, 409),
   });
   renderBallot();
 
@@ -133,5 +137,36 @@ test("a failed check pauses the ballot until it is retried", async () => {
 
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-  expect(await screen.findByRole("button", { name: "Cast vote" })).toBeDefined();
+  expect(
+    await screen.findByRole("button", { name: "Cast vote" }),
+  ).toBeDefined();
+});
+
+test.each([
+  [
+    403,
+    "MEMBERSHIP_EXPIRED",
+    "Your membership has expired, so you can't vote in this one.",
+  ],
+  [
+    403,
+    "MEMBERSHIP_REVOKED",
+    "Your membership has been revoked, so you can't vote in this society.",
+  ],
+  [
+    403,
+    "MEMBERSHIP_NOT_STARTED",
+    "Your membership hasn't started yet. You can vote once it has.",
+  ],
+  [403, "NOT_A_MEMBER", "Only members of this society can vote."],
+  [409, "VOTE_NOT_OPEN", "This vote isn't open any more."],
+])("a %i %s refusal says why", async (status, code, message) => {
+  backend({ [BALLOT]: notVoted, [CAST]: () => json({ status, code }, status) });
+  renderBallot();
+
+  fireEvent.click(await screen.findByLabelText("Emma"));
+  fireEvent.click(screen.getByRole("button", { name: "Cast vote" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm vote" }));
+
+  expect(await screen.findByText(message)).toBeDefined();
 });

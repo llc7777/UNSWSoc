@@ -16,13 +16,26 @@ type Ballot =
   | { state: "ready"; voted: boolean };
 
 function castErrorMessage(error: unknown, vote: VoteResponse) {
-  if (error instanceof ApiError && error.status === 403) {
-    return `Only members who joined by ${formatSydneyDate(vote.eligibilityCutoff)} can vote in this one.`;
+  if (!(error instanceof ApiError)) {
+    return "We couldn't record your vote. Try again.";
   }
-  if (error instanceof ApiError && error.status === 409) {
-    return "This vote isn't open any more, or you've already voted.";
+  switch (error.code) {
+    case "JOINED_AFTER_CUTOFF":
+      return `Only members who joined by ${formatSydneyDate(vote.eligibilityCutoff)} can vote in this one.`;
+    case "MEMBERSHIP_EXPIRED":
+      return "Your membership has expired, so you can't vote in this one.";
+    case "MEMBERSHIP_REVOKED":
+      return "Your membership has been revoked, so you can't vote in this society.";
+    case "MEMBERSHIP_NOT_STARTED":
+      return "Your membership hasn't started yet. You can vote once it has.";
+    case "NOT_A_MEMBER":
+      return "Only members of this society can vote.";
+    case "VOTE_NOT_OPEN":
+      return "This vote isn't open any more.";
+    case "ALREADY_VOTED":
+      return "You've already voted in this one.";
   }
-  if (error instanceof ApiError && error.status === 400) {
+  if (error.status === 400) {
     return "That option isn't available any more. Refresh the page and try again.";
   }
   return "We couldn't record your vote. Try again.";
@@ -79,7 +92,8 @@ export function CastBallot({
     } catch (failure) {
       setError(castErrorMessage(failure, vote));
       // Another tab may have voted first: check again so the page shows what really happened
-      if (failure instanceof ApiError && failure.status === 409) recheck();
+      if (failure instanceof ApiError && failure.code === "ALREADY_VOTED")
+        recheck();
     } finally {
       setCasting(false);
       setConfirming(false);
