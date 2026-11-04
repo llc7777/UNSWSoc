@@ -176,3 +176,48 @@ test("a signed-out page ignores the announcement", async () => {
 
   expect(screen.queryByText("Session expired")).toBeNull();
 });
+
+test("Sign in again forgets the user even if /auth/me then fails (the expiry is already confirmed)", async () => {
+  renderDialog({
+    userId: "u",
+    roles: ["STUDENT"],
+    sessionTimeoutSeconds: 1800,
+  });
+  await screen.findByText("signed in");
+  announceExpiry();
+  await screen.findByText("Session expired");
+  // The backend goes down right after saying the session expired
+  fetchMock.mockImplementation(async () => new Response(null, { status: 503 }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+
+  await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+  expect(await screen.findByText("signed out")).toBeDefined();
+});
+
+function RefreshProbe() {
+  const { me, status, refresh } = useAuth();
+  return (
+    <>
+      <p>{me === null ? "signed out" : "signed in"}</p>
+      <p>{status}</p>
+      <button onClick={() => void refresh()}>refresh</button>
+    </>
+  );
+}
+
+test("an outage without a confirmed expiry keeps the cached user", async () => {
+  fetchMock.mockImplementation(async () => json({ userId: "u", roles: ["STUDENT"] }));
+  render(
+    <AuthProvider>
+      <RefreshProbe />
+    </AuthProvider>,
+  );
+  await screen.findByText("signed in");
+  fetchMock.mockImplementation(async () => new Response(null, { status: 503 }));
+
+  fireEvent.click(screen.getByRole("button", { name: "refresh" }));
+
+  expect(await screen.findByText("unavailable")).toBeDefined();
+  expect(screen.getByText("signed in")).toBeDefined();
+});

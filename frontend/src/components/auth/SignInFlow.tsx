@@ -253,11 +253,8 @@ export function SignInFlow() {
         });
         return;
       }
-      try {
-        await refresh();
-      } catch {
-        // Signed in on the server either way; the dashboard loads the user itself
-      }
+      // refresh() never throws: if /auth/me fails, the dashboard's shell shows the retry screen
+      await refresh();
       router.replace("/dashboard");
     }
 
@@ -336,12 +333,7 @@ export function SignInFlow() {
     );
   }
 
-  return (
-    <SigningIn
-      request={screen.request}
-      msLeft={screen.deadline - now}
-    />
-  );
+  return <SigningIn request={screen.request} msLeft={screen.deadline - now} />;
 }
 
 function SigningIn({

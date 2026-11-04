@@ -26,6 +26,8 @@ const CHRIS = {
   joinedAt: "2026-08-14T01:00:00Z",
   expiresAt: "2026-12-31T12:59:59Z",
   status: "ACTIVE",
+  revokedAt: null,
+  revocationReason: null,
 };
 const MINE = [
   { societyId: SOCIETY, name: "UNSW Robotics Society", pendingApplications: 2 },
@@ -49,6 +51,7 @@ function backend({
   memberRefreshFailures = 0,
   memberRefreshStatus = 503,
   listStatus = 200,
+  mine = MINE as unknown[],
 }: {
   applications?: unknown;
   members?: unknown[];
@@ -57,11 +60,12 @@ function backend({
   memberRefreshFailures?: number;
   memberRefreshStatus?: number;
   listStatus?: number;
+  mine?: unknown[];
 }) {
   let decided = false;
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
-    if (url === "/api/executive/societies") return json(MINE);
+    if (url === "/api/executive/societies") return json(mine);
     if (url === `${BASE}/applications`) return json(applications, listStatus);
     if (url === `${BASE}/members`) {
       if (decided && memberRefreshFailures-- > 0)
@@ -110,7 +114,9 @@ test("shows the society's pending applications with name and date only, and its 
     "1",
   );
   expect(
-    screen.getByRole("link", { name: "Edit society page" }).getAttribute("href"),
+    screen
+      .getByRole("link", { name: "Edit society page" })
+      .getAttribute("href"),
   ).toBe(`/my-society/${SOCIETY}/edit`);
 });
 
@@ -212,10 +218,16 @@ test.each([503, 409])(
     fireEvent.click(screen.getByRole("button", { name: "Refresh members" }));
 
     expect(await screen.findByText(ALEX.displayName)).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Refresh members" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Refresh members" }),
+    ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Applications/ }));
-    expect(screen.queryByRole("button", { name: "Approve Alex N." })).toBeNull();
-    expect(screen.getByRole("button", { name: "Approve Jamie P." })).toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: "Approve Alex N." }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Approve Jamie P." }),
+    ).toBeDefined();
     expect(
       fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
     ).toHaveLength(1);
@@ -277,4 +289,239 @@ test("an executive of another society gets the access denied panel", async () =>
       .getByRole("link", { name: "Back to my society" })
       .getAttribute("href"),
   ).toBe("/my-society");
+});
+
+test("a suspended society tells its executives why", async () => {
+  backend({
+    mine: [
+      {
+        ...MINE[0],
+        status: "SUSPENDED",
+        suspensionReason: "Breach of the code of conduct",
+      },
+    ],
+  });
+
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  expect(await screen.findByText("This society is suspended")).toBeDefined();
+  expect(
+    screen.getByText(/Reason from the admin: "Breach of the code of conduct"/),
+  ).toBeDefined();
+});
+
+test("an active society shows no suspension notice", async () => {
+  backend({
+    mine: [{ ...MINE[0], status: "APPROVED", suspensionReason: null }],
+  });
+
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  expect(
+    await screen.findByRole("heading", { name: "UNSW Robotics Society" }),
+  ).toBeDefined();
+  expect(screen.queryByText("This society is suspended")).toBeNull();
+});
+
+async function revoke(name: string, reason?: string) {
+  fireEvent.click(await screen.findByRole("button", { name: /Members/ }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: `Revoke ${name}` }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  if (reason !== undefined) {
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: reason },
+    });
+  }
+  fireEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
+  return dialog;
+}
+
+const REVOKED_CHRIS = {
+  ...CHRIS,
+  status: "REVOKED",
+  revokedAt: "2026-11-03T01:00:00Z",
+  revocationReason: "Left the club",
+};
+
+test("revoking needs a reason and sends nothing without one", async () => {
+  backend({});
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  await revoke("Chris D.");
+
+  expect(
+    await screen.findByText("Give a reason for revoking this membership."),
+  ).toBeDefined();
+  expect(
+    fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+  ).toHaveLength(0);
+});
+
+test("revoking sends the reason and the CSRF token, then shows the member as Revoked with the date and reason", async () => {
+  backend({ decision: json(REVOKED_CHRIS) });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  await revoke("Chris D.", "  Left the club ");
+
+  expect(
+    await screen.findByText("Chris D.'s membership revoked · status Revoked"),
+  ).toBeDefined();
+  const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(String(post?.[0])).toBe(`${BASE}/members/m-1/revoke`);
+  expect(new Headers(post?.[1]?.headers).get("X-XSRF-TOKEN")).toBe("token-123");
+  expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+    reason: "Left the club",
+  });
+  expect(screen.getByText("Revoked")).toBeDefined();
+  expect(screen.getByText(/Revoked 3 Nov 2026 · Left the club/)).toBeDefined();
+  // Nothing left to revoke on that row
+  expect(screen.queryByRole("button", { name: "Revoke Chris D." })).toBeNull();
+});
+
+test("a member who is already revoked has no Revoke button", async () => {
+  backend({ members: [REVOKED_CHRIS] });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: /Members/ }));
+
+  expect(screen.getByText(/Revoked 3 Nov 2026 · Left the club/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: /^Revoke / })).toBeNull();
+});
+
+test("a member another executive already revoked is refreshed with a warning", async () => {
+  backend({
+    decision: json({ status: 409 }, 409),
+    membersAfter: [REVOKED_CHRIS],
+  });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  await revoke("Chris D.", "Duplicate");
+
+  expect(
+    await screen.findByText(/membership was already changed/),
+  ).toBeDefined();
+  expect(await screen.findByText(/Revoked 3 Nov 2026/)).toBeDefined();
+});
+
+test("a revocation that succeeds but returns an unreadable body is not reported as failed", async () => {
+  backend({
+    decision: new Response("not json", { status: 200 }),
+    membersAfter: [REVOKED_CHRIS],
+  });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  await revoke("Chris D.", "Left the club");
+
+  expect(
+    await screen.findByText("Chris D.'s membership revoked · status Revoked"),
+  ).toBeDefined();
+  expect(screen.queryByText(/could not be revoked/)).toBeNull();
+  expect(await screen.findByText(/Revoked 3 Nov 2026/)).toBeDefined();
+});
+
+test("a successful revocation whose JSON has the wrong shape still retires the row and reloads the list", async () => {
+  for (const body of [{}, null, [], { membershipId: "other" }]) {
+    backend({
+      decision: json(body),
+      membersAfter: [REVOKED_CHRIS],
+    });
+    render(<ApplicationsReview societyId={SOCIETY} />);
+
+    await revoke("Chris D.", "Left the club");
+
+    expect(
+      await screen.findByText(
+        "Chris D.'s membership revoked · status Revoked",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText(/could not be revoked/)).toBeNull();
+    expect(await screen.findByText(/Revoked 3 Nov 2026/)).toBeDefined();
+    // Nothing left to revoke on that row, so no second mutation is offered
+    expect(
+      screen.queryByRole("button", { name: "Revoke Chris D." }),
+    ).toBeNull();
+    cleanup();
+    fetchMock.mockReset();
+  }
+});
+
+test("when the member list cannot be reloaded after a revoke, the row still shows Revoked with no Revoke button", async () => {
+  backend({
+    decision: new Response("not json", { status: 200 }),
+    memberRefreshFailures: 1,
+  });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  await revoke("Chris D.", "Left the club");
+
+  expect(
+    await screen.findByText(
+      /Revocation saved\. The member list could not be refreshed/,
+    ),
+  ).toBeDefined();
+  expect(screen.getByText(/Revoked .* · Left the club/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Revoke Chris D." })).toBeNull();
+});
+
+test("revoking your own membership is refused inside the dialog, which keeps the reason", async () => {
+  backend({ decision: json({ status: 422 }, 422) });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  const dialog = await revoke("Chris D.", "Self");
+
+  expect(
+    await within(dialog).findByText("You can't revoke your own membership."),
+  ).toBeDefined();
+  expect(
+    (within(dialog).getByRole("textbox", { name: "Reason" }) as HTMLTextAreaElement)
+      .value,
+  ).toBe("Self");
+});
+
+test("revoking the last president says so, keeps the reason and does not report the member as changed", async () => {
+  backend({
+    decision: json({ status: 409, code: "LAST_PRESIDENT" }, 409),
+  });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  const dialog = await revoke("Chris D.", "Coup");
+
+  expect(
+    await within(dialog).findByText(
+      "Assign another president before revoking the last one.",
+    ),
+  ).toBeDefined();
+  expect(screen.queryByText(/was already changed/)).toBeNull();
+  expect(
+    (within(dialog).getByRole("textbox", { name: "Reason" }) as HTMLTextAreaElement)
+      .value,
+  ).toBe("Coup");
+});
+
+test("a failed revocation keeps the member active, says so and keeps the typed reason for a retry", async () => {
+  backend({ decision: new Response(null, { status: 500 }) });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  const dialog = await revoke("Chris D.", "A long reason worth keeping");
+
+  expect(await within(dialog).findByText(/could not be revoked/)).toBeDefined();
+  expect(
+    (within(dialog).getByRole("textbox", { name: "Reason" }) as HTMLTextAreaElement)
+      .value,
+  ).toBe("A long reason worth keeping");
+  // The dialog stays open, so Revoke can be confirmed again
+  expect(within(dialog).getByRole("button", { name: "Revoke" })).toBeDefined();
+  expect(screen.getByText("Active until 31 Dec 2026")).toBeDefined();
+});
+
+test("the dialog closes once the revocation goes through", async () => {
+  backend({ decision: json(REVOKED_CHRIS) });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  await revoke("Chris D.", "Left the club");
+
+  expect(await screen.findByText(/Revoked 3 Nov 2026/)).toBeDefined();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
