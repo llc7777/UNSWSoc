@@ -77,12 +77,16 @@ test("an edit from before the student registered isn't called an update", async 
   expect(screen.queryByText(/^Updated /)).toBeNull();
 });
 
-test("nothing shows until the student registers for something", async () => {
+test("a student with no events is shown where to find some", async () => {
   fetchMock.mockResolvedValue(json([]));
-  const { container } = render(<MyEvents />);
+  render(<MyEvents />);
 
-  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
-  expect(container.textContent).toBe("");
+  expect(
+    await screen.findByRole("heading", { name: "No events registered yet" }),
+  ).toBeDefined();
+  expect(
+    screen.getByRole("link", { name: "Browse societies" }).getAttribute("href"),
+  ).toBe("/societies");
 });
 
 test("a failed load says so", async () => {

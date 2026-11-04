@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertBanner } from "@/components/shared/AlertBanner";
+import { Button } from "@/components/shared/Button";
+import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
 import { formatDateTime, useNow } from "@/components/votes/VoteBadge";
 import { apiFetch } from "@/lib/api";
@@ -22,7 +24,7 @@ const updatedSinceRegistering = (event: MyEventResponse) =>
 
 /**
  * H18CBANANA-21: the events the student registered for (H18CBANANA-22), on their dashboard, so an
- * executive's edit or cancellation reaches them. Hidden until they have registered for something.
+ * executive's edit or cancellation reaches them. Every student sees it, with a way to find events when empty.
  */
 export function MyEvents() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -52,7 +54,19 @@ export function MyEvents() {
       />
     );
   }
-  if (load.events.length === 0) return null;
+  if (load.events.length === 0) {
+    return (
+      <section className="flex flex-col items-center gap-4 rounded-lg bg-grey-background p-12 text-center">
+        <StatusIcon variant="info" className="size-14" />
+        <h2 className="text-title-3">No events registered yet</h2>
+        <p className="text-callout text-secondary-text">
+          Register for an event on a society&apos;s page. It will appear here,
+          along with any changes the society makes.
+        </p>
+        <Button href="/societies">Browse societies</Button>
+      </section>
+    );
+  }
 
   return (
     <section className="flex flex-col gap-3">
