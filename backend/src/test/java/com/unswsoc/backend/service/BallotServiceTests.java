@@ -32,6 +32,7 @@ import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
@@ -89,6 +90,9 @@ class BallotServiceTests {
 	private VoteBallotRepository castBallots;
 
 	@Autowired
+	private VoteParticipationRepository participations;
+
+	@Autowired
 	private RoleRepository roles;
 
 	@Autowired
@@ -136,8 +140,14 @@ class BallotServiceTests {
 
 		assertThat(response.voted()).isTrue();
 		assertThat(response.castAt()).isEqualTo(NOW);
-		assertThat(castBallots.findByVoteIdAndUserId(vote.getId(), member.getId()))
-				.hasValueSatisfying(ballot -> assertThat(ballot.getOption().getId()).isEqualTo(alex.getId()));
+		var participation = participations.findByVoteIdAndUserId(vote.getId(), member.getId()).orElseThrow();
+		assertThat(participation.getCastAt()).isEqualTo(NOW);
+		assertThat(participation.getVerificationResult()).isNull();
+		assertThat(participations.countByVoteId(vote.getId())).isEqualTo(1);
+		assertThat(castBallots.findAllByVoteId(vote.getId())).singleElement().satisfies(ballot -> {
+			assertThat(ballot.getOption().getId()).isEqualTo(alex.getId());
+			assertThat(ballot.getId()).isNotEqualTo(participation.getId());
+		});
 	}
 
 	@Test
@@ -147,6 +157,7 @@ class BallotServiceTests {
 		ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId());
 
 		assertThat(ballots.mine(member.getId(), chess.getId(), vote.getId()).voted()).isTrue();
+		assertThat(ballots.mine(member.getId(), chess.getId(), vote.getId()).castAt()).isEqualTo(NOW);
 	}
 
 	@Test
@@ -155,6 +166,8 @@ class BallotServiceTests {
 
 		assertRefused(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()),
 				BallotRefusal.ALREADY_VOTED);
+		assertThat(participations.countByVoteId(vote.getId())).isEqualTo(1);
+		assertThat(castBallots.countByVoteId(vote.getId())).isEqualTo(1);
 	}
 
 	@Test

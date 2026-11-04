@@ -1,6 +1,9 @@
 package com.unswsoc.backend.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -18,6 +21,7 @@ import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.entity.Vote;
+import com.unswsoc.backend.entity.VoteBallot;
 import com.unswsoc.backend.entity.VoteOption;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.BallotRefusedException;
@@ -26,6 +30,7 @@ import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +42,8 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -74,8 +81,11 @@ class BallotConcurrencyTests {
 	@Autowired
 	private VoteOptionRepository options;
 
-	@Autowired
+	@MockitoSpyBean
 	private VoteBallotRepository castBallots;
+
+	@Autowired
+	private VoteParticipationRepository participations;
 
 	private Society society;
 	private User member;
@@ -99,6 +109,7 @@ class BallotConcurrencyTests {
 	@AfterEach
 	void cleanUp() {
 		castBallots.deleteAll(castBallots.findAllByVoteId(vote.getId()));
+		participations.deleteAll(participations.findAllByVoteId(vote.getId()));
 		options.deleteAll(options.findAllByVoteIdOrderByPositionAsc(vote.getId()));
 		votes.delete(vote);
 		memberships.delete(membership);
@@ -117,6 +128,21 @@ class BallotConcurrencyTests {
 		assertThat(outcomes).filteredOn(MyBallotResponse.class::isInstance).hasSize(1);
 		assertThat(outcomes).filteredOn(BallotRefusedException.class::isInstance).hasSize(1);
 		assertThat(castBallots.countByVoteId(vote.getId())).isEqualTo(1);
+		assertThat(participations.countByVoteId(vote.getId())).isEqualTo(1);
+		var participation = participations.findByVoteIdAndUserId(vote.getId(), member.getId()).orElseThrow();
+		assertThat(castBallots.findAllByVoteId(vote.getId())).singleElement()
+				.satisfies(ballot -> assertThat(ballot.getId()).isNotEqualTo(participation.getId()));
+	}
+
+	@Test
+	void failureSavingTheAnonymousChoiceRollsBackParticipation() {
+		DataIntegrityViolationException failure = new DataIntegrityViolationException("Choice storage failed");
+		doThrow(failure).when(castBallots).saveAndFlush(any(VoteBallot.class));
+
+		assertThatThrownBy(() -> ballots.cast(member.getId(), society.getId(), vote.getId(), option.getId()))
+				.isSameAs(failure);
+		assertThat(participations.countByVoteId(vote.getId())).isZero();
+		assertThat(castBallots.countByVoteId(vote.getId())).isZero();
 	}
 
 	private CompletableFuture<Object> castTogether(CyclicBarrier together) {
