@@ -307,7 +307,7 @@ from anonymous choices. Issuance jobs preserve approval intent independently of 
 `vote_participations` records the vote, voter and optional successful wallet verification.
 It does not retain a cast timestamp. Its unique `(vote_id, user_id)` key prevents duplicate voting.
 `vote_ballots` records only an independent random ID, vote and option. It has no
-voter, proof, participation ID or timestamp. Casting must write both records in the
+voter, proof, participation ID or timestamp. Casting writes both records in the
 same database transaction; the existing vote lock also serializes ballot casting
 with executive edits. Results count anonymous ballots, while the owner-only voted
 status uses participation.
@@ -328,11 +328,10 @@ V7 is provisional until checked against dev immediately before merge. Stop
 application writers during this schema upgrade and deploy matching application
 code together; old code still writes the removed ballot columns.
 
-This schema prerequisite does not complete #27 by itself. The casting and wallet
-proof MRs must use participation for duplicate checks and verification,
-and save each choice in the same transaction. The nullable `castAt` receipt field
-returns `null`; neither table stores a cast timestamp. Keep #27 open until those
-integrations and their acceptance checks land.
+Casting and wallet-proof support use participation for duplicate checks and
+verification, and save each choice in the same transaction. The nullable `castAt`
+receipt field returns `null`; neither table stores a cast timestamp. Keep #27 open
+until the integrated flow passes acceptance and the team agrees the secrecy boundary.
 
 springdoc-openapi discovers existing Spring MVC controllers automatically. Development
 Swagger and JSON documentation use the URLs above; production profiles disable them.

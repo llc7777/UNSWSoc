@@ -41,7 +41,7 @@ public class VoteBallot {
 	}, foreignKey = @ForeignKey(name = "fk_vote_ballot_option"))
 	private VoteOption option;
 
-	// Participation holds voter, proof and time; choices have no link back to that record.
+	// Participation holds voter and proof; choices contain no participation reference.
 	public VoteBallot(VoteOption option) {
 		this.option = Objects.requireNonNull(option, "option is required");
 		this.vote = Objects.requireNonNull(option.getVote(), "option vote is required");
