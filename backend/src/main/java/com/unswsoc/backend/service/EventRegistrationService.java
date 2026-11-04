@@ -99,7 +99,7 @@ public class EventRegistrationService {
 
 	private boolean isActiveMember(UUID userId, UUID societyId, Instant now) {
 		return memberships.findByUserIdAndSocietyId(userId, societyId)
-				.filter(membership -> VoteService.isCurrent(membership, now))
+				.filter(membership -> membership.isCurrentAt(now))
 				.isPresent();
 	}
 

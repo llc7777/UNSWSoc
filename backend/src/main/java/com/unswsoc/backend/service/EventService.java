@@ -150,7 +150,7 @@ public class EventService {
 		return registrations.findAllByEventId(event.getId()).stream()
 				.filter(registration -> registration.getStatus() == EventRegistrationStatus.REGISTERED)
 				.filter(registration -> memberships.findByUserIdAndSocietyId(registration.getUser().getId(), societyId)
-						.filter(membership -> VoteService.isCurrent(membership, now))
+						.filter(membership -> membership.isCurrentAt(now))
 						.isEmpty())
 				.count();
 	}
