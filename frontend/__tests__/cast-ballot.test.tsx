@@ -30,6 +30,10 @@ const VOTE: VoteResponse = {
 
 const BALLOT = "GET /api/societies/chess-id/votes/v-1/ballot";
 const CAST = "POST /api/societies/chess-id/votes/v-1/ballots";
+const REQUEST_ID = "11111111-1111-4111-8111-111111111111";
+const PROOFS = "POST /api/societies/chess-id/votes/v-1/proofs";
+const PROOF_RESULT = `${PROOFS}/${REQUEST_ID}/result`;
+const PROOF_SIMULATE = `${PROOFS}/${REQUEST_ID}/simulate`;
 
 type Routes = Record<string, (init?: RequestInit) => Response>;
 
@@ -39,6 +43,33 @@ function backend(routes: Routes) {
     return route ? route(init) : json({}, 404);
   });
 }
+
+const proofRequest = () =>
+  json({
+    requestId: REQUEST_ID,
+    walletUri: `urn:unswsoc:simulated-proof:${REQUEST_ID}`,
+    requestedClaims: ["membership_id", "society_id", "member"],
+    expiresAt: "2099-01-01T00:00:00Z",
+    simulated: true,
+  });
+
+const proofResult =
+  (status: string, reasonCode: string | null = null) =>
+  () =>
+    json({
+      requestId: REQUEST_ID,
+      status,
+      reasonCode,
+      simulated: true,
+      verifiedAt: status === "VERIFIED" ? "2026-11-04T00:00:00Z" : null,
+    });
+
+// A test-mode wallet that confirms the voter's membership
+const WALLET = {
+  [PROOFS]: proofRequest,
+  [PROOF_RESULT]: proofResult("PENDING"),
+  [PROOF_SIMULATE]: proofResult("VERIFIED"),
+};
 
 const notVoted = () => json({ voteId: "v-1", voted: false, castAt: null });
 const voted = () =>
@@ -59,14 +90,21 @@ function renderBallot() {
   render(<CastBallot societyId="chess-id" vote={VOTE} />);
 }
 
+async function proveMembership() {
+  fireEvent.click(screen.getByRole("button", { name: "Cast vote" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Valid credential" }),
+  );
+}
+
 test("a member chooses an option, confirms and has voted", async () => {
-  backend({ [BALLOT]: notVoted, [CAST]: () => voted() });
+  backend({ ...WALLET, [BALLOT]: notVoted, [CAST]: () => voted() });
   renderBallot();
 
   const cast = await screen.findByRole("button", { name: "Cast vote" });
   expect(cast.hasAttribute("disabled")).toBe(true);
   fireEvent.click(screen.getByLabelText("Alice"));
-  fireEvent.click(cast);
+  await proveMembership();
 
   expect(await screen.findByText(/You're voting for Alice/)).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "Confirm vote" }));
@@ -90,12 +128,12 @@ test("someone who has already voted sees that instead of the ballot", async () =
 });
 
 test("a member who joined after the cut-off is told why", async () => {
-  backend({ [BALLOT]: notVoted, [CAST]: () => json({ status: 403 }, 403) });
+  // The backend refuses before asking the wallet anything
+  backend({ [BALLOT]: notVoted, [PROOFS]: () => json({ status: 403 }, 403) });
   renderBallot();
 
   fireEvent.click(await screen.findByLabelText("Emma"));
   fireEvent.click(screen.getByRole("button", { name: "Cast vote" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Confirm vote" }));
 
   expect(
     await screen.findByText(
@@ -108,13 +146,12 @@ test("voting in another tab first shows as voted here", async () => {
   let checks = 0;
   backend({
     [BALLOT]: () => (checks++ === 0 ? notVoted() : voted()),
-    [CAST]: () => json({ status: 409 }, 409),
+    [PROOFS]: () => json({ status: 409 }, 409),
   });
   renderBallot();
 
   fireEvent.click(await screen.findByLabelText("Emma"));
   fireEvent.click(screen.getByRole("button", { name: "Cast vote" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Confirm vote" }));
 
   expect(await screen.findByText("You've voted")).toBeDefined();
 });
@@ -134,4 +171,49 @@ test("a failed check pauses the ballot until it is retried", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
   expect(await screen.findByRole("button", { name: "Cast vote" })).toBeDefined();
+});
+
+test("a refused credential explains why and casts nothing", async () => {
+  backend({
+    ...WALLET,
+    [BALLOT]: notVoted,
+    [PROOF_SIMULATE]: proofResult("REFUSED", "FRESHNESS_CHECK_FAILED"),
+  });
+  renderBallot();
+
+  fireEvent.click(await screen.findByLabelText("Emma"));
+  fireEvent.click(screen.getByRole("button", { name: "Cast vote" }));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Fails validity/freshness check",
+    }),
+  );
+
+  expect(
+    await screen.findByText("Credential validity or freshness check failed."),
+  ).toBeDefined();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
+  expect(
+    fetchMock.mock.calls.some(([url]) => String(url).endsWith("/ballots")),
+  ).toBe(false);
+});
+
+test("a proof that runs out before confirming asks for the credential again", async () => {
+  backend({
+    ...WALLET,
+    [BALLOT]: notVoted,
+    [CAST]: () => json({ status: 428 }, 428),
+  });
+  renderBallot();
+
+  fireEvent.click(await screen.findByLabelText("Emma"));
+  await proveMembership();
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm vote" }));
+
+  expect(
+    await screen.findByText(
+      "Your membership check ran out before you confirmed. Show your credential again.",
+    ),
+  ).toBeDefined();
+  expect(screen.getByRole("button", { name: "Cast vote" })).toBeDefined();
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { Dialog, DialogClose } from "@/components/shared/Dialog";
@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatSydneyDate } from "@/lib/dates";
 import type { MyBallotResponse, VoteResponse } from "@/lib/types";
+import { VotingProofStep } from "./VotingProofStep";
 
 type Ballot =
   | { state: "loading" }
@@ -22,13 +23,16 @@ function castErrorMessage(error: unknown, vote: VoteResponse) {
   if (error instanceof ApiError && error.status === 409) {
     return "This vote isn't open any more, or you've already voted.";
   }
+  if (error instanceof ApiError && error.status === 428) {
+    return "Your membership check ran out before you confirmed. Show your credential again.";
+  }
   if (error instanceof ApiError && error.status === 400) {
     return "That option isn't available any more. Refresh the page and try again.";
   }
   return "We couldn't record your vote. Try again.";
 }
 
-/** H18CBANANA-27: choose one option and cast a single ballot in an open vote. */
+/** H18CBANANA-27: choose one option, show your membership credential, then cast a single ballot. */
 export function CastBallot({
   societyId,
   vote,
@@ -40,6 +44,7 @@ export function CastBallot({
   const [ballot, setBallot] = useState<Ballot>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [choice, setChoice] = useState<string>();
+  const [proving, setProving] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [casting, setCasting] = useState(false);
   const [error, setError] = useState<string>();
@@ -60,10 +65,25 @@ export function CastBallot({
     };
   }, [path, attempt]);
 
-  function recheck() {
+  const recheck = useCallback(() => {
     setBallot({ state: "loading" });
     setAttempt((count) => count + 1);
-  }
+  }, []);
+
+  const proved = useCallback(() => {
+    setProving(false);
+    setConfirming(true);
+  }, []);
+
+  const proofFailed = useCallback(
+    (failure: unknown) => {
+      setProving(false);
+      setError(castErrorMessage(failure, vote));
+      // Already voted somewhere else: show that instead of the ballot
+      if (failure instanceof ApiError && failure.status === 409) recheck();
+    },
+    [vote, recheck],
+  );
 
   async function cast() {
     if (choice === undefined) return;
@@ -130,12 +150,25 @@ export function CastBallot({
         vote. One vote each, and it can&apos;t be changed.
       </p>
       {error !== undefined && <AlertBanner variant="error" title={error} />}
-      <Button
-        onClick={() => setConfirming(true)}
-        disabled={choice === undefined || casting}
-      >
-        Cast vote
-      </Button>
+      {proving ? (
+        <VotingProofStep
+          societyId={societyId}
+          voteId={vote.voteId}
+          onVerified={proved}
+          onFailed={proofFailed}
+          onCancel={() => setProving(false)}
+        />
+      ) : (
+        <Button
+          onClick={() => {
+            setError(undefined);
+            setProving(true);
+          }}
+          disabled={choice === undefined || casting}
+        >
+          Cast vote
+        </Button>
+      )}
       <Dialog
         open={confirming}
         onOpenChange={setConfirming}
