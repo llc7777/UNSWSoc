@@ -111,6 +111,12 @@ export function MySocieties() {
                   Votes
                 </Button>
                 <Button
+                  variant="outline"
+                  href={`/my-society/${encodeURIComponent(society.societyId)}/events`}
+                >
+                  Events
+                </Button>
+                <Button
                   href={`/my-society/${encodeURIComponent(society.societyId)}/edit`}
                   variant="outline"
                 >

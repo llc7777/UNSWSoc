@@ -13,6 +13,7 @@ import { formatSydneyDate } from "@/lib/dates";
 import { useAuth } from "@/lib/auth";
 import { idleMinutes, minutesLabel } from "@/lib/session";
 import type { ApplicationResponse, ApplicationStatus } from "@/lib/types";
+import { ExecutiveEventLinks } from "./ExecutiveEventLinks";
 import { MyMemberships } from "./MyMemberships";
 
 type Load =
@@ -26,8 +27,8 @@ const STATUS_BADGE = {
   REJECTED: "rejected",
 } as const satisfies Record<ApplicationStatus, string>;
 
-/** Landing page after sign-in (H18CBANANA-4). 
-**/
+/** Landing page after sign-in (H18CBANANA-4).
+ **/
 export function Dashboard() {
   const { me } = useAuth();
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -78,10 +79,11 @@ export function Dashboard() {
             <Button variant="secondary" href="/societies/request">
               Request a new society
             </Button>
+            {me.roles.includes("EXECUTIVE") && <ExecutiveEventLinks />}
           </div>
           <TextTile>
-            Session: you will be signed out after {minutesLabel(sessionMinutes)} of
-            inactivity.
+            Session: you will be signed out after {minutesLabel(sessionMinutes)}{" "}
+            of inactivity.
           </TextTile>
         </div>
       </div>
