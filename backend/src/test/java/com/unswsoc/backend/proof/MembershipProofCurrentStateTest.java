@@ -55,6 +55,37 @@ class MembershipProofCurrentStateTest {
     private boolean roleCreated;
 
     @Test
+    void renewedCredentialReplacesTheOldReferenceInExistingMembershipChecks() {
+        Fixture fixture = fixture();
+        UUID replacement = UUID.randomUUID();
+        write().executeWithoutResult(ignored -> {
+            Membership member = memberships.findById(fixture.membership()).orElseThrow();
+            member.activateRenewal(CredWorksMembershipProofClientTest.NOW.plusSeconds(31_536_000), replacement,
+                    "renewed-issuance", CredWorksMembershipProofClientTest.NOW);
+            memberships.saveAndFlush(member);
+        });
+
+        assertThat(checkCredential(fixture, fixture.membership()).status()).isEqualTo(MembershipProofResult.Status.REFUSED);
+        assertThat(checkCredential(fixture, replacement).status()).isEqualTo(MembershipProofResult.Status.VERIFIED);
+    }
+
+    private MembershipProofResult checkCredential(Fixture fixture, UUID credentialReference) {
+        var store = mock(RedisMembershipProofStore.class);
+        var provider = mock(CredWorksMembershipProofClient.class);
+        var claim = CredWorksMembershipProofClientTest.claim();
+        String request = CredWorksMembershipProofClientTest.REQUEST;
+        when(store.claim(eq(fixture.owner()), eq(fixture.society()), eq(request), any(), any())).thenReturn(claim);
+        when(store.release(eq(fixture.owner()), eq(fixture.society()), eq(request), any(), any(), anyBoolean()))
+                .thenReturn(true);
+        when(provider.result(request, claim)).thenReturn(new CredWorksMembershipProofClient.Decision(
+                MembershipProofResult.Status.VERIFIED, null, credentialReference, fixture.society(),
+                BigDecimal.valueOf(CredWorksMembershipProofClientTest.NOW.plusSeconds(60).getEpochSecond())));
+        var service = new MembershipProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider, memberships,
+                roles, societies, users, Clock.fixed(CredWorksMembershipProofClientTest.NOW, ZoneOffset.UTC));
+        return new TransactionTemplate(transactions).execute(ignored -> service.result(fixture.owner(), fixture.society(), request));
+    }
+
+    @Test
     void providerSuccessCannotReuseAuthorityOrMembershipStateCachedBeforeTheCall() {
         var changes = List.of(
                 new Change("current state", fixture -> { }),

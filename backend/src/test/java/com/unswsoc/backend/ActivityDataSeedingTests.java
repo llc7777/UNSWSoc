@@ -369,7 +369,8 @@ class ActivityDataSeedingTests {
 	private void seed() {
 		// The outer test transaction rolls back all fixture writes after each test.
 		new DataSeeder(users, societies, memberships, roles, assignments, applications, verifications,
-				activityDataSeeder).run(new DefaultApplicationArguments(new String[0]));
+				activityDataSeeder, java.time.Clock.fixed(Instant.parse("2026-11-04T00:00:00Z"), java.time.ZoneOffset.UTC))
+				.run(new DefaultApplicationArguments(new String[0]));
 		entityManager.flush();
 		entityManager.clear();
 	}

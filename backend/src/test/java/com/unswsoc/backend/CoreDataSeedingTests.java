@@ -81,6 +81,25 @@ class CoreDataSeedingTests {
 	private JdbcTemplate jdbc;
 
 	@Test
+	void aliceCanDemonstrateRenewalWithoutResettingHerTermOnARepeatedSeed() throws Exception {
+		seed();
+		Membership alice = memberships.findByUserIdAndSocietyId(user(ALICE_EMAIL).getId(), society("chess").getId())
+				.orElseThrow();
+		assertEquals(Instant.parse("2026-11-18T00:00:00Z"), alice.getExpiresAt());
+		assertNull(alice.getCurrentIssuanceId());
+		Instant newExpiry = Instant.parse("2027-11-04T00:00:00Z");
+		UUID newReference = UUID.randomUUID();
+		alice.activateRenewal(newExpiry, newReference, "simulated-successor", Instant.parse("2026-11-04T00:00:00Z"));
+		memberships.saveAndFlush(alice);
+
+		seed();
+
+		Membership preserved = memberships.findById(alice.getId()).orElseThrow();
+		assertEquals(newExpiry, preserved.getExpiresAt());
+		assertEquals(newReference, preserved.getEffectiveCredentialReference());
+	}
+
+	@Test
 	void createsAllMockPersonasAndSocieties() throws Exception {
 		seed();
 
@@ -335,7 +354,7 @@ class CoreDataSeedingTests {
 	private void seed() throws Exception {
 		// Manual execution stays inside the test transaction, so fixture writes always roll back.
 		new DataSeeder(users, societies, memberships, roles, assignments, applications, verifications,
-				activityDataSeeder)
+				activityDataSeeder, java.time.Clock.fixed(Instant.parse("2026-11-04T00:00:00Z"), java.time.ZoneOffset.UTC))
 				.run(new DefaultApplicationArguments(new String[0]));
 		entityManager.flush();
 		entityManager.clear();

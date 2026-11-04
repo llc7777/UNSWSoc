@@ -44,7 +44,7 @@ class DatabaseMigrationTests {
 			Flyway flyway = flyway(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
 			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
-			assertEquals(16, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
+			assertEquals(17, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
 			assertCurrentPendingIndex(connection);
@@ -52,6 +52,50 @@ class DatabaseMigrationTests {
 			assertEquals("validate", environment.getProperty("spring.jpa.hibernate.ddl-auto"));
 			LegacySchemaAdoption.migrate(flyway, false);
 			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+		});
+	}
+
+	@Test
+	void versionFiveUpgradePreservesMembershipsAndReservesLegacyCredentialReferences() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
+					.locations("classpath:db/migration").target("5").load().migrate();
+			UUID first = UUID.randomUUID();
+			UUID second = UUID.randomUUID();
+			UUID society = UUID.randomUUID();
+			UUID originalMembership = UUID.randomUUID();
+			UUID secondMembership = UUID.randomUUID();
+			execute(connection, studentAccount(first, "renewal-upgrade-first@example.test", null));
+			execute(connection, studentAccount(second, "renewal-upgrade-second@example.test", "z7654321"));
+			execute(connection, "INSERT INTO societies(id,slug,name,description,status,created_at,updated_at) VALUES ('"
+					+ society + "','renewal-upgrade','Renewal upgrade','Keep','APPROVED',now(),now())");
+			for (UUID[] values : new UUID[][] {{originalMembership, first}, {secondMembership, second}}) {
+				execute(connection, "INSERT INTO memberships(id,user_id,society_id,status,joined_at,expires_at) VALUES ('"
+						+ values[0] + "','" + values[1] + "','" + society + "','ACTIVE',now()-interval '90 days',now()+interval '10 days')");
+			}
+			String before;
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT md5(string_agg(to_jsonb(m)::text,'' ORDER BY id)) FROM memberships m")) {
+				result.next();
+				before = result.getString(1);
+			}
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT md5(string_agg((to_jsonb(m)-ARRAY['credential_reference','current_issuance_id',"
+							+ "'credential_activated_at','credential_generation'])::text,'' ORDER BY id)) FROM memberships m")) {
+				result.next();
+				assertEquals(before, result.getString(1));
+			}
+			assertEquals(2, count(connection, "SELECT count(*) FROM memberships WHERE credential_reference IS NULL "
+					+ "AND current_issuance_id IS NULL AND credential_activated_at IS NULL AND credential_generation=0"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM memberships WHERE id='" + originalMembership
+					+ "' AND user_id='" + first + "' AND society_id='" + society + "' AND status='ACTIVE'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM societies WHERE renewal_enabled "
+					+ "AND renewal_approval_required AND renewal_window_days=30"));
+			assertEquals("23505", assertThrows(SQLException.class, () -> execute(connection,
+					"UPDATE memberships SET credential_reference='" + originalMembership + "' WHERE id='"
+							+ secondMembership + "'")).getSQLState());
+			validateWithHibernate(schema);
 		});
 	}
 
@@ -66,7 +110,8 @@ class DatabaseMigrationTests {
 					+ "'CULTURAL','APPROVED',now(),now())");
 			String before;
 			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
-					"SELECT md5(row_to_json(s)::text) FROM societies s WHERE id = '" + society + "'")) {
+					"SELECT md5((to_jsonb(s) - ARRAY['renewal_enabled','renewal_window_days','renewal_approval_required'])::text) "
+							+ "FROM societies s WHERE id = '" + society + "'")) {
 				result.next();
 				before = result.getString(1);
 			}
@@ -74,7 +119,8 @@ class DatabaseMigrationTests {
 			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM society_links"));
 			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
-					"SELECT md5(row_to_json(s)::text) FROM societies s WHERE id = '" + society + "'")) {
+					"SELECT md5((to_jsonb(s) - ARRAY['renewal_enabled','renewal_window_days','renewal_approval_required'])::text) "
+							+ "FROM societies s WHERE id = '" + society + "'")) {
 				result.next();
 				assertEquals(before, result.getString(1));
 			}

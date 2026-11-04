@@ -60,7 +60,7 @@ class VotingProofCredentialFailureTest {
 	}
 
 	private void nothingRecorded() {
-		verify(proofs, never()).record(any(), any(), any());
+		verify(proofs, never()).record(any(), any(), any(), any());
 		verify(verifications, never()).save(any());
 	}
 

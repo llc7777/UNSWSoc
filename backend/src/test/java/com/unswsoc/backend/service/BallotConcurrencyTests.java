@@ -113,7 +113,7 @@ class BallotConcurrencyTests {
 		// One wallet proof: the first click uses it, the second finds the ballot already cast
 		proof = verifications.save(new CredentialVerificationResult(member, null,
 				VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.VALID, now));
-		proofs.allow(member.getId(), vote.getId(), proof.getId());
+		proofs.allow(member.getId(), vote.getId(), proof.getId(), membership.getEffectiveCredentialReference());
 	}
 
 	@AfterEach

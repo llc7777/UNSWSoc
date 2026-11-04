@@ -149,7 +149,9 @@ class BallotServiceTests {
 	private CredentialVerificationResult proved(User voter, Vote forVote) {
 		CredentialVerificationResult proof = verifications.save(new CredentialVerificationResult(voter, null,
 				VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.VALID, NOW));
-		proofs.allow(voter.getId(), forVote.getId(), proof.getId());
+		Membership membership = memberships.findByUserIdAndSocietyId(voter.getId(), forVote.getSociety().getId())
+				.orElseThrow();
+		proofs.allow(voter.getId(), forVote.getId(), proof.getId(), membership.getEffectiveCredentialReference());
 		return proof;
 	}
 
@@ -273,6 +275,22 @@ class BallotServiceTests {
 
 		assertThatThrownBy(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()))
 				.isInstanceOf(VotingProofRequiredException.class);
+	}
+
+	@Test
+	void renewalInvalidatesAnAlreadyVerifiedProofAndPreservesContinuousVotingEligibility() {
+		Membership membership = memberships.findByUserIdAndSocietyId(member.getId(), chess.getId()).orElseThrow();
+		proved(member, vote);
+		membership.activateRenewal(END_OF_YEAR.plusSeconds(86_400), java.util.UUID.randomUUID(),
+				"renewed-issuance", NOW);
+		memberships.saveAndFlush(membership);
+
+		assertThatThrownBy(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()))
+				.isInstanceOf(VotingProofRequiredException.class);
+		assertThat(castBallots.countByVoteId(vote.getId())).isZero();
+		assertThat(membership.getJoinedAt()).isEqualTo(JAN);
+		proved(member, vote);
+		assertThat(ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()).voted()).isTrue();
 	}
 
 	@Test
