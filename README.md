@@ -757,6 +757,9 @@ the private connection, tokens, raw credentials or capabilities in tickets or lo
 
 ## Project structure
 
+Prepare an offline operator proposal for the three-claim membership contract with
+the [membership runtime handoff guide](docs/membership-runtime-handoff.md).
+
 The executive membership proof flow, API, separate verifier configuration and
 remaining real-wallet acceptance are documented in [Membership proof](docs/membership-proof.md).
 

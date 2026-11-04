@@ -1,9 +1,12 @@
 package com.unswsoc.backend.service;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 import com.unswsoc.backend.dto.AssignExecutiveRequest;
+import com.unswsoc.backend.dto.SocietyExecutiveResponse;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.RoleAssignment;
@@ -32,42 +35,53 @@ public class ExecutiveService {
 	private final RoleAssignmentRepository assignments;
 	private final RoleRepository roles;
 	private final MembershipRepository memberships;
+	private final Clock clock;
 
 	public ExecutiveService(SocietyRepository societies, RoleAssignmentRepository assignments, RoleRepository roles,
-			MembershipRepository memberships) {
+			MembershipRepository memberships, Clock clock) {
 		this.societies = societies;
 		this.assignments = assignments;
 		this.roles = roles;
 		this.memberships = memberships;
+		this.clock = clock;
 	}
 
 	@Transactional(readOnly = true)
-	public List<RoleAssignment> list(UUID userId, UUID societyId) {
+	public List<SocietyExecutiveResponse> list(UUID userId, UUID societyId) {
 		if (!societies.existsById(societyId)) {
 			throw new SocietyNotFoundException(societyId);
 		}
 		if (!assignments.existsByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId)) {
 			throw new NotSocietyExecutiveException();
 		}
-		return assignments.findAllBySocietyIdAndRoleNameOrderByTitleAsc(societyId, RoleName.EXECUTIVE);
+		// Mapped here, inside the transaction: open-in-view is off, so each user can't be loaded after it closes
+		return assignments.findAllBySocietyIdAndRoleNameOrderByTitleAsc(societyId, RoleName.EXECUTIVE).stream()
+				.map(assignment -> SocietyExecutiveResponse.from(assignment, userId))
+				.toList();
 	}
 
 	@Transactional
-	public RoleAssignment assign(UUID presidentId, UUID societyId, AssignExecutiveRequest body) {
+	public SocietyExecutiveResponse assign(UUID presidentId, UUID societyId, AssignExecutiveRequest body) {
 		Society society = lockedSociety(societyId);
 		requirePresident(presidentId, societyId);
 		Membership membership = memberships.findById(body.membershipId())
 				.filter(m -> m.getSociety().getId().equals(societyId))
 				.orElseThrow(() -> new MembershipNotFoundException(body.membershipId()));
-		if (membership.getStatus() != MembershipStatus.ACTIVE) {
-			throw new ExecutiveRoleConflictException("Only active members can be executives");
+		if (!isCurrent(membership, clock.instant())) {
+			throw new ExecutiveRoleConflictException("Only current members can be executives");
 		}
 		UUID userId = membership.getUser().getId();
 		if (assignments.existsByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId)) {
 			throw new ExecutiveRoleConflictException("This member is already an executive");
 		}
-		return assignments.save(new RoleAssignment(membership.getUser(),
+		RoleAssignment saved = assignments.save(new RoleAssignment(membership.getUser(),
 				roles.getReferenceById(RoleName.EXECUTIVE), society, body.title().trim()));
+		return SocietyExecutiveResponse.from(saved, presidentId);
+	}
+
+	/** Stored ACTIVE isn't enough until the expiry job runs: the term must have started and not yet ended. */
+	static boolean isCurrent(Membership membership, Instant now) {
+		return membership.statusAt(now) == MembershipStatus.ACTIVE && !membership.getJoinedAt().isAfter(now);
 	}
 
 	/** Removes an executive role straight away; the last president stays until another one is assigned. */
