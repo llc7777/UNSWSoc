@@ -73,7 +73,8 @@ public class MembershipReviewService {
 				.filter(assignment -> assignment.getRole().getName() == RoleName.EXECUTIVE)
 				.map(RoleAssignment::getSociety)
 				.map(society -> new ExecutiveSocietyResponse(society.getId(), society.getName(),
-						applications.countBySocietyIdAndStatus(society.getId(), ApplicationStatus.PENDING)))
+						applications.countBySocietyIdAndStatus(society.getId(), ApplicationStatus.PENDING),
+						society.getStatus(), society.getSuspensionReason()))
 				.sorted(Comparator.comparing(ExecutiveSocietyResponse::name))
 				.toList();
 	}

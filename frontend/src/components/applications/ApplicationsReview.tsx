@@ -30,6 +30,8 @@ type Load =
   | {
       state: "ready";
       societyName: string;
+      suspended: boolean;
+      suspensionReason: string | null;
       applications: PendingApplicationResponse[];
       members: MemberResponse[];
     };
@@ -69,6 +71,8 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         setLoad({
           state: "ready",
           societyName: society?.name ?? "Your society",
+          suspended: society?.status === "SUSPENDED",
+          suspensionReason: society?.suspensionReason ?? null,
           applications,
           members,
         });
@@ -304,6 +308,18 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           Edit society page
         </Button>
       </div>
+      {load.suspended && (
+        <AlertBanner
+          variant="warning"
+          title="This society is suspended"
+          className="max-w-5xl"
+        >
+          {load.suspensionReason !== null &&
+            `Reason from the admin: "${load.suspensionReason}". `}
+          Votes are paused and it&apos;s hidden from the society directory
+          until an admin reactivates it.
+        </AlertBanner>
+      )}
       <div className="flex flex-wrap gap-3">
         <Button
           variant="outline"
