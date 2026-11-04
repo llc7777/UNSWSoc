@@ -192,6 +192,16 @@ class VoteResultsTests {
 	}
 
 	@Test
+	void memberWhoseTermHasNotStartedIsRefused() {
+		Vote vote = vote("results-early-member", chess, VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
+		User early = user("Results Early Member");
+		memberships.save(new Membership(early, chess, MembershipStatus.ACTIVE, TOMORROW, END_OF_YEAR));
+
+		assertThatThrownBy(() -> results.results(early.getId(), chess.getId(), vote.getId()))
+				.isInstanceOf(NotSocietyMemberException.class);
+	}
+
+	@Test
 	void draftVoteAndAnotherSocietysVoteAreNotFound() {
 		Vote draft = vote("results-draft", chess, VoteStatus.DRAFT, YESTERDAY, TOMORROW);
 		Vote other = vote("results-other", society("Results Film Club"), VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);

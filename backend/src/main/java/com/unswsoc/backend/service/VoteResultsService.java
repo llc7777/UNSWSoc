@@ -9,7 +9,6 @@ import java.util.stream.Collectors;
 
 import com.unswsoc.backend.dto.VoteResultsResponse;
 import com.unswsoc.backend.dto.VoteResultsResponse.OptionResult;
-import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteStatus;
@@ -60,7 +59,7 @@ public class VoteResultsService {
 
 		if (!roles.existsByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId)) {
 			boolean member = memberships.findByUserIdAndSocietyId(userId, societyId)
-					.filter(membership -> membership.statusAt(now) == MembershipStatus.ACTIVE)
+					.filter(membership -> VoteService.isCurrent(membership, now))
 					.isPresent();
 			if (!member) {
 				throw new NotSocietyMemberException();
