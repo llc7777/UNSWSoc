@@ -95,6 +95,8 @@ class VotingProofServiceTest {
 		when(member.getSociety()).thenReturn(club);
 		when(member.statusAt(any())).thenReturn(status);
 		when(member.getJoinedAt()).thenReturn(joinedAt);
+		// A mock doesn't run Membership.isCurrentAt, so say what the real rule gives for this status and start
+		when(member.isCurrentAt(any())).thenReturn(status == MembershipStatus.ACTIVE && !joinedAt.isAfter(NOW));
 		when(member.getExpiresAt()).thenReturn(NOW.plusSeconds(30 * 86_400));
 		when(memberships.findById(MEMBERSHIP)).thenReturn(Optional.of(member));
 	}

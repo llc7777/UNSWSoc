@@ -79,6 +79,7 @@ class BallotServiceUnitTests {
 		when(options.findById(OPTION)).thenReturn(Optional.of(option));
 		Membership membership = mock(Membership.class);
 		when(membership.statusAt(any())).thenReturn(MembershipStatus.ACTIVE);
+		when(membership.isCurrentAt(any())).thenReturn(true);
 		when(membership.getJoinedAt()).thenReturn(CUTOFF.minusSeconds(86_400));
 		when(memberships.findByUserIdAndSocietyId(USER, SOCIETY)).thenReturn(Optional.of(membership));
 		when(ballots.findByVoteIdAndUserId(VOTE, USER)).thenReturn(Optional.empty());
