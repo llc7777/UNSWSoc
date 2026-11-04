@@ -36,13 +36,13 @@ function RegistrationBadge({ event }: { event: MyEventResponse }) {
 }
 
 /**
- * H18CBANANA-21: the events the student registered for (H18CBANANA-22), on their dashboard, so an
+ * The events the student registered for, on their dashboard, so an
  * executive's edit or cancellation reaches them. Each change gets a banner above the table saying what the
  * event is now. Every student sees the section, with a way to find events when it's empty.
  */
 export function MyEvents() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  // H18CBANANA-22: the title of the event just registered for, from the event page's ?registered=
+  // The title of the event just registered for, from the event page's ?registered=
   const [confirmed, setConfirmed] = useState<string>();
   const dismissConfirmed = useCallback(() => setConfirmed(undefined), []);
 

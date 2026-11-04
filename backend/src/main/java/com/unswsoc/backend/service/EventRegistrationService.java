@@ -18,7 +18,7 @@ import com.unswsoc.backend.exception.AlreadyRegisteredException;
 import com.unswsoc.backend.exception.EventFullException;
 import com.unswsoc.backend.exception.EventLockedException;
 import com.unswsoc.backend.exception.EventNotFoundException;
-import com.unswsoc.backend.exception.NotSocietyMemberException;
+import com.unswsoc.backend.exception.NotActiveMemberException;
 import com.unswsoc.backend.repository.EventRegistrationRepository;
 import com.unswsoc.backend.repository.EventRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
@@ -28,9 +28,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * H18CBANANA-22: students register for events. Members-only events take the society's active members; the rest
- * take any signed-in student. H18CBANANA-21: registered students see their events, and any changes, on their
- * dashboard.
+ * Students register for events. Members-only events take the society's active members; the rest take any
+ * signed-in student. Registered students see their events, and any changes, on their dashboard.
  */
 @Service
 public class EventRegistrationService {
@@ -55,7 +54,7 @@ public class EventRegistrationService {
 	@Transactional
 	public EventResponse register(UUID userId, UUID societyId, UUID eventId) {
 		Instant now = clock.instant();
-		// A suspended society's events take no registrations (H18CBANANA-33)
+		// A suspended society's events take no registrations
 		EventService.activeSociety(societies, societyId);
 		// Locked, so two students can't both take the last place, and an edit or cancel waits for this
 		Event event = events.findByIdAndSocietyId(eventId, societyId)
@@ -64,7 +63,7 @@ public class EventRegistrationService {
 			throw new EventLockedException(eventId);
 		}
 		if (event.getEligibility() == EventEligibility.MEMBERS_ONLY && !isActiveMember(userId, societyId, now)) {
-			throw new NotSocietyMemberException();
+			throw new NotActiveMemberException();
 		}
 
 		var existing = registrations.findByEventIdAndUserId(eventId, userId);

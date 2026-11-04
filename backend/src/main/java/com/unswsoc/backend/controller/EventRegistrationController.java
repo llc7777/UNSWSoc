@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** H18CBANANA-22: students register for events, and see the ones they registered for. */
+/** Students register for events, and see the ones they registered for. */
 @RestController
 public class EventRegistrationController {
 

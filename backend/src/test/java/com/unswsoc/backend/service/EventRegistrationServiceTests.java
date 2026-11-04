@@ -24,7 +24,7 @@ import com.unswsoc.backend.exception.AlreadyRegisteredException;
 import com.unswsoc.backend.exception.EventFullException;
 import com.unswsoc.backend.exception.EventLockedException;
 import com.unswsoc.backend.exception.EventNotFoundException;
-import com.unswsoc.backend.exception.NotSocietyMemberException;
+import com.unswsoc.backend.exception.NotActiveMemberException;
 import com.unswsoc.backend.exception.SocietySuspendedException;
 import com.unswsoc.backend.repository.EventRegistrationRepository;
 import com.unswsoc.backend.repository.EventRepository;
@@ -104,9 +104,9 @@ class EventRegistrationServiceTests {
 		memberships.save(new Membership(lapsed, robotics, MembershipStatus.EXPIRED, NOW.minus(400, ChronoUnit.DAYS),
 				NOW.minus(30, ChronoUnit.DAYS)));
 
-		assertThrows(NotSocietyMemberException.class,
+		assertThrows(NotActiveMemberException.class,
 				() -> service.register(student.getId(), robotics.getId(), night.getId()));
-		assertThrows(NotSocietyMemberException.class,
+		assertThrows(NotActiveMemberException.class,
 				() -> service.register(lapsed.getId(), robotics.getId(), night.getId()));
 		assertEquals(0, registrations.findAllByEventId(night.getId()).size());
 	}

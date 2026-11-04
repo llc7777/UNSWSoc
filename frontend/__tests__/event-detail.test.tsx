@@ -1,6 +1,20 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { EventDetail } from "../src/components/events/EventDetail";
+
+const push = vi.fn();
+// One object, like Next's router, so effects that depend on it are not restarted every render
+const router = { push, replace: vi.fn() };
+vi.mock("next/navigation", () => ({
+  useRouter: () => router,
+  usePathname: () => "/societies/robotics-id/events/e-1",
+}));
 
 const SOCIETY = "robotics-id";
 const ROBOTICS = {
@@ -86,6 +100,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   fetchMock.mockReset();
+  push.mockReset();
   vi.unstubAllGlobals();
 });
 
@@ -114,7 +129,7 @@ test("shows when and where, who can come, places left and the host", async () =>
   ).toBe(`/societies/${SOCIETY}`);
 });
 
-test("an active member registers and is told it's on their dashboard", async () => {
+test("an active member registers and is taken to the dashboard to see it confirmed", async () => {
   backend({ registered: json(event({ registeredCount: 33 }), 201) });
   renderEvent();
 
@@ -123,25 +138,46 @@ test("an active member registers and is told it's on their dashboard", async () 
   ).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "Register" }));
 
-  expect(
-    await screen.findByText(
-      "You're registered. This event is now on your dashboard.",
-    ),
-  ).toBeDefined();
+  await waitFor(() =>
+    expect(push).toHaveBeenCalledWith("/dashboard?registered=e-1"),
+  );
+  expect(screen.getByText("You're registered for this event.")).toBeDefined();
   expect(screen.getByText("7 of 40 left")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Register" })).toBeNull();
 });
 
-test("a student who isn't a member can't register for a members only event", async () => {
+test("a student who isn't a member is refused, with Register greyed out", async () => {
   backend({ memberships: [] });
   renderEvent();
 
   expect(
-    await screen.findByText(
-      "Only active members of UNSW Robotics Society can register. Join the society to take part.",
+    await screen.findByText("Registration refused: members only"),
+  ).toBeDefined();
+  expect(
+    screen.getByText(
+      "Only Active members of UNSW Robotics Society can register. Apply to join first.",
     ),
   ).toBeDefined();
-  expect(screen.queryByRole("button", { name: "Register" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Register" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+});
+
+test("a full event says registration is closed, with a Full badge", async () => {
+  backend({ shown: event({ registeredCount: 40 }) });
+  renderEvent();
+
+  expect(await screen.findByText("Registration closed")).toBeDefined();
+  expect(
+    screen.getByText("This event is full; all 40 places are taken."),
+  ).toBeDefined();
+  expect(screen.getByText("Full")).toBeDefined();
+  expect(screen.getByText("0 of 40 left")).toBeDefined();
+  expect(screen.getByRole("button", { name: "Register" })).toHaveProperty(
+    "disabled",
+    true,
+  );
 });
 
 test("an event for all students can be registered for without a membership", async () => {
@@ -159,15 +195,9 @@ test("an event for all students can be registered for without a membership", asy
 
 test.each([
   [
-    "already registered",
-    { mine: [{ eventId: "e-1" }] },
-    "You're registered for this event.",
-  ],
-  ["full", { shown: event({ registeredCount: 40 }) }, "This event is full."],
-  [
     "cancelled",
     { shown: event({ status: "CANCELLED" }) },
-    "This event was cancelled by UNSW Robotics Society.",
+    "UNSW Robotics Society cancelled this event.",
   ],
   [
     "started",
@@ -178,6 +208,27 @@ test.each([
       }),
     },
     "Registration closed when the event started.",
+  ],
+])(
+  "%s: registration is closed and Register is greyed out",
+  async (_name, setup, message) => {
+    backend(setup as Parameters<typeof backend>[0]);
+    renderEvent();
+
+    expect(await screen.findByText(message)).toBeDefined();
+    expect(screen.getByText("Registration closed")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Register" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  },
+);
+
+test.each([
+  [
+    "already registered",
+    { mine: [{ eventId: "e-1" }] },
+    "You're registered for this event.",
   ],
   [
     "unknown registration",
@@ -192,18 +243,34 @@ test.each([
   expect(screen.queryByRole("button", { name: "Register" })).toBeNull();
 });
 
-test("if the backend refuses, the student is told why", async () => {
-  backend({ registered: json({ status: 409 }, 409) });
-  renderEvent();
+test.each([
+  [
+    "EVENT_FULL",
+    409,
+    "The last place was taken before your registration went through.",
+  ],
+  ["ALREADY_REGISTERED", 409, "You're already registered for this event."],
+  [
+    "EVENT_CLOSED",
+    409,
+    "Registration closed: the event has started or was cancelled.",
+  ],
+  [
+    "NOT_ACTIVE_MEMBER",
+    403,
+    "Only Active members of UNSW Robotics Society can register. Apply to join first.",
+  ],
+])(
+  "a %s refusal from the backend is explained",
+  async (code, status, message) => {
+    backend({ registered: json({ status, code, message: "x" }, status) });
+    renderEvent();
 
-  fireEvent.click(await screen.findByRole("button", { name: "Register" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Register" }));
 
-  expect(
-    await screen.findByText(
-      "You couldn't be registered: you may already be registered, or the event is full or has closed.",
-    ),
-  ).toBeDefined();
-});
+    expect(await screen.findByText(message)).toBeDefined();
+  },
+);
 
 test("an event that isn't listed says so", async () => {
   backend({ shown: event({ eventId: "other" }) });

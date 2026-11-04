@@ -20,6 +20,31 @@ public class GlobalExceptionHandler {
 				.body(ApiError.of(e.status().value(), "SIGN_IN_UNAVAILABLE", e.getMessage()));
 	}
 
+	// Event refusals each get their own code, so the page can say exactly why
+	@ExceptionHandler(EventFullException.class)
+	ResponseEntity<ApiError> eventFull(EventFullException e) {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+				.body(ApiError.of(409, EventFullException.CODE, EventFullException.MESSAGE));
+	}
+
+	@ExceptionHandler(AlreadyRegisteredException.class)
+	ResponseEntity<ApiError> alreadyRegistered(AlreadyRegisteredException e) {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+				.body(ApiError.of(409, AlreadyRegisteredException.CODE, AlreadyRegisteredException.MESSAGE));
+	}
+
+	@ExceptionHandler(EventLockedException.class)
+	ResponseEntity<ApiError> eventClosed(EventLockedException e) {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+				.body(ApiError.of(409, EventLockedException.CODE, EventLockedException.MESSAGE));
+	}
+
+	@ExceptionHandler(NotActiveMemberException.class)
+	ResponseEntity<ApiError> notActiveMember(NotActiveMemberException e) {
+		return ResponseEntity.status(HttpStatus.FORBIDDEN)
+				.body(ApiError.of(403, NotActiveMemberException.CODE, NotActiveMemberException.MESSAGE));
+	}
+
 	// The frontend needs to tell this apart from the other 409s on an event edit (started or cancelled)
 	@ExceptionHandler(EventHasNonMembersException.class)
 	ResponseEntity<ApiError> eventHasNonMembers(EventHasNonMembersException e) {

@@ -224,9 +224,35 @@ class EventControllerTests {
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.registeredCount").value(1));
 		browser.perform(post(events() + "/" + membersOnly.getId() + "/registrations").with(csrf()))
-				.andExpect(status().isForbidden());
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("NOT_ACTIVE_MEMBER"));
 		browser.perform(get("/me/events")).andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(1))
 				.andExpect(jsonPath("$[0].eventId").value(open.getId().toString()));
+	}
+
+	@Test
+	void eachRefusedRegistrationSaysWhy() throws Exception {
+		Event open = existingEvent(EventEligibility.ALL_STUDENTS);
+		browser.perform(post(events() + "/" + open.getId() + "/registrations").with(csrf()))
+				.andExpect(status().isCreated());
+		browser.perform(post(events() + "/" + open.getId() + "/registrations").with(csrf()))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("ALREADY_REGISTERED"));
+
+		Instant starts = Instant.now().plus(3, ChronoUnit.DAYS);
+		Event full = events.save(new Event("ev-" + UUID.randomUUID(), society, "One place", "", "J17", starts,
+				starts.plus(2, ChronoUnit.HOURS), 1, EventEligibility.ALL_STUDENTS, EventStatus.PUBLISHED));
+		User guest = users.save(new User("Guest", "guest-" + UUID.randomUUID() + "@example.test", UserStatus.ACTIVE));
+		registrations.save(new EventRegistration(guest, full, EventRegistrationStatus.REGISTERED, Instant.now()));
+		browser.perform(post(events() + "/" + full.getId() + "/registrations").with(csrf()))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("EVENT_FULL"));
+
+		Event cancelled = events.save(new Event("ev-" + UUID.randomUUID(), society, "Called off", "", "J17", starts,
+				starts.plus(2, ChronoUnit.HOURS), 40, EventEligibility.ALL_STUDENTS, EventStatus.CANCELLED));
+		browser.perform(post(events() + "/" + cancelled.getId() + "/registrations").with(csrf()))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("EVENT_CLOSED"));
 	}
 }

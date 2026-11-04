@@ -152,3 +152,29 @@ test("a failed load says so", async () => {
     ),
   ).toBeDefined();
 });
+
+test("coming from registering shows a toast for that event and tidies the address", async () => {
+  window.history.replaceState(
+    null,
+    "",
+    "/dashboard?registered=Robotics%20Build%20Night",
+  );
+  fetchMock.mockResolvedValue(json([mine("Robotics Build Night", 2)]));
+  render(<MyEvents />);
+
+  expect(
+    await screen.findByText("Registered for Robotics Build Night"),
+  ).toBeDefined();
+  expect(window.location.search).toBe("");
+  expect(screen.getByText("Registered")).toBeDefined();
+});
+
+test("an id that isn't one of the student's registrations shows no toast", async () => {
+  window.history.replaceState(null, "", "/dashboard?registered=someone-elses");
+  fetchMock.mockResolvedValue(json([mine("Robotics Build Night", 2)]));
+  render(<MyEvents />);
+
+  await screen.findByRole("heading", { name: "My events" });
+  expect(screen.queryByText(/^Registered for /)).toBeNull();
+  expect(window.location.search).toBe("");
+});
