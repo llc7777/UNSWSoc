@@ -28,6 +28,8 @@ const MAX = {
   joinedAt: "2026-08-14T01:00:00Z",
   expiresAt: "2026-12-31T12:59:59Z",
   status: "ACTIVE",
+  revokedAt: null,
+  revocationReason: null,
 } as const;
 const REVOKED = {
   ...MAX,

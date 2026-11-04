@@ -15,6 +15,7 @@ function membership(
     status,
     joinedAt: "2026-02-01T00:00:00Z",
     expiresAt,
+    revokedAt: status === "REVOKED" ? "2026-11-03T01:00:00Z" : null,
   };
 }
 
