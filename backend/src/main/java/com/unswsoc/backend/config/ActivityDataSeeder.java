@@ -44,6 +44,9 @@ public class ActivityDataSeeder {
 	private static final Instant CHESS_VOTE_OPEN = Instant.parse("2026-01-05T00:00:00Z");
 	private static final Instant CHESS_VOTE_CLOSE = Instant.parse("2026-01-08T00:00:00Z");
 	private static final Instant CHESS_BALLOT = Instant.parse("2026-01-06T09:00:00Z");
+	// A deliberately long-running mock event lets the door workflow be demonstrated without changing business clocks.
+	private static final Instant CHECK_IN_DEMO_START = Instant.parse("2026-01-01T00:00:00Z");
+	private static final Instant CHECK_IN_DEMO_END = Instant.parse("2030-12-31T12:59:59Z");
 	private static final Instant CODING_START = Instant.parse("2026-11-20T09:00:00Z");
 	private static final Instant CODING_END = Instant.parse("2026-11-20T11:00:00Z");
 	private static final Instant CODING_REGISTRATION = Instant.parse("2026-10-10T08:00:00Z");
@@ -93,6 +96,8 @@ public class ActivityDataSeeder {
 	}
 
 	private void seedChessActivities(User alice, User emma, Society chess) {
+		seedEvent("chess-check-in-demo", chess, "Chess Check-in Demo", "Mock campus entrance",
+				CHECK_IN_DEMO_START, CHECK_IN_DEMO_END, EventStatus.PUBLISHED);
 		Event social = seedEvent("chess-social", chess, "Chess Social", "Mock campus room C1",
 				CHESS_START, CHESS_END, EventStatus.COMPLETED);
 		seedRegistration(alice, social, CHESS_REGISTRATION)
