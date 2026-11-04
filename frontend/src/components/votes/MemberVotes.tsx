@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { TextTile } from "@/components/shared/TextTile";
 import { apiFetch } from "@/lib/api";
 import type { VoteResponse } from "@/lib/types";
+import { CastBallot } from "./CastBallot";
 import { VoteBadge, formatDateTime, useNow } from "./VoteBadge";
 
 /**
  * H18CBANANA-26: the society's votes on its page, for its members. Anyone else gets a 403 from the
- * backend and sees nothing here. Casting a ballot is H18CBANANA-27.
+ * backend and sees nothing here. Open votes take a ballot (H18CBANANA-27).
  */
 export function MemberVotes({ societyId }: { societyId: string }) {
   const [votes, setVotes] = useState<VoteResponse[]>([]);
@@ -42,6 +43,11 @@ export function MemberVotes({ societyId }: { societyId: string }) {
               {formatDateTime(vote.opensAt)} to {formatDateTime(vote.closesAt)}{" "}
               · {vote.options.map((o) => o.label).join(", ")}
             </p>
+            {vote.status === "OPEN" &&
+              now >= Date.parse(vote.opensAt) &&
+              now < Date.parse(vote.closesAt) && (
+                <CastBallot societyId={societyId} vote={vote} />
+              )}
           </li>
         ))}
       </ul>
