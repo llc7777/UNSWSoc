@@ -23,7 +23,7 @@ import com.unswsoc.backend.entity.VerificationStatus;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteOption;
 import com.unswsoc.backend.entity.VoteStatus;
-import com.unswsoc.backend.exception.AlreadyVotedException;
+import com.unswsoc.backend.exception.BallotRefusedException;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
@@ -136,7 +136,7 @@ class BallotConcurrencyTests {
 				.toList();
 
 		assertThat(outcomes).filteredOn(MyBallotResponse.class::isInstance).hasSize(1);
-		assertThat(outcomes).filteredOn(AlreadyVotedException.class::isInstance).hasSize(1);
+		assertThat(outcomes).filteredOn(BallotRefusedException.class::isInstance).hasSize(1);
 		assertThat(castBallots.countByVoteId(vote.getId())).isEqualTo(1);
 	}
 
@@ -145,7 +145,7 @@ class BallotConcurrencyTests {
 			await(together);
 			try {
 				return ballots.cast(member.getId(), society.getId(), vote.getId(), option.getId());
-			} catch (AlreadyVotedException refused) {
+			} catch (BallotRefusedException refused) {
 				return refused;
 			}
 		});
