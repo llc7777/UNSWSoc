@@ -13,6 +13,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 /** CredWorks ordinary offers have no documented idempotency guarantee. Never retry a POST here. */
 public class CredWorksMembershipCredentialIssuer implements MembershipCredentialIssuer {
+	public static final String ISSUANCE_ID_PATTERN = "[A-Za-z0-9_-]{22}";
 	private final RestClient http;
 	private final URI issuerOrigin;
 	private final Clock clock;
@@ -50,7 +51,7 @@ public class CredWorksMembershipCredentialIssuer implements MembershipCredential
 			if (!issuerOrigin.getScheme().equals(uri.getScheme()) || !issuerOrigin.getHost().equals(uri.getHost())
 					|| issuerOrigin.getPort() != uri.getPort() || uri.getRawUserInfo() != null
 					|| uri.getRawFragment() != null || path == null
-					|| !path.matches("/oid4vci/offers/[A-Za-z0-9_-]{22}")
+					|| !path.matches("/oid4vci/offers/" + ISSUANCE_ID_PATTERN)
 					|| !body.code().matches("[A-Za-z0-9_-]{43}")
 					|| !("code=" + body.code()).equals(uri.getRawQuery())
 					|| !expiry.isAfter(clock.instant()) || expiry.isAfter(request.offerExpiresAt())) {
@@ -67,7 +68,7 @@ public class CredWorksMembershipCredentialIssuer implements MembershipCredential
 
 	@Override
 	public MembershipIssuanceResult fetchIssuanceStatus(String issuanceId) {
-		if (issuanceId == null || !issuanceId.matches("[A-Za-z0-9_-]{22}")) {
+		if (issuanceId == null || !issuanceId.matches(ISSUANCE_ID_PATTERN)) {
 			throw new VcPlatformException("Invalid membership issuance reference");
 		}
 		try {
