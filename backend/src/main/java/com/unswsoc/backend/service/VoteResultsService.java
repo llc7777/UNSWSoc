@@ -13,15 +13,16 @@ import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteStatus;
+import com.unswsoc.backend.exception.NotSocietyMemberException;
+import com.unswsoc.backend.exception.VoteNotFoundException;
+import com.unswsoc.backend.exception.VoteResultsNotReadyException;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import com.unswsoc.backend.repository.VoteTallyRepository;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Vote results (H18CBANANA-28). Executives of the society see live counts; active members see
@@ -54,7 +55,7 @@ public class VoteResultsService {
 		Vote vote = votes.findById(voteId)
 				.filter(found -> found.getSociety().getId().equals(societyId))
 				.filter(found -> found.getStatus() == VoteStatus.OPEN || found.getStatus() == VoteStatus.CLOSED)
-				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Vote not found"));
+				.orElseThrow(() -> new VoteNotFoundException(voteId));
 		boolean closed = vote.getStatus() == VoteStatus.CLOSED || !now.isBefore(vote.getClosesAt());
 
 		if (!roles.existsByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId)) {
@@ -62,10 +63,10 @@ public class VoteResultsService {
 					.filter(membership -> membership.statusAt(now) == MembershipStatus.ACTIVE)
 					.isPresent();
 			if (!member) {
-				throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only members of this society can see results");
+				throw new NotSocietyMemberException();
 			}
 			if (!closed) {
-				throw new ResponseStatusException(HttpStatus.CONFLICT, "Results are available once the vote closes");
+				throw new VoteResultsNotReadyException(voteId);
 			}
 		}
 

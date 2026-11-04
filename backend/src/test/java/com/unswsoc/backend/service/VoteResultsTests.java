@@ -23,6 +23,9 @@ import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteBallot;
 import com.unswsoc.backend.entity.VoteOption;
 import com.unswsoc.backend.entity.VoteStatus;
+import com.unswsoc.backend.exception.NotSocietyMemberException;
+import com.unswsoc.backend.exception.VoteNotFoundException;
+import com.unswsoc.backend.exception.VoteResultsNotReadyException;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
@@ -40,8 +43,6 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -121,7 +122,7 @@ class VoteResultsTests {
 
 	private Vote vote(String slug, Society society, VoteStatus status, Instant opensAt, Instant closesAt) {
 		return votes.save(new Vote(slug, society, "President 2027", "Choose the next president",
-				opensAt, closesAt, status));
+				opensAt, closesAt, opensAt, status));
 	}
 
 	private VoteOption option(Vote vote, String label, int position) {
@@ -130,16 +131,6 @@ class VoteResultsTests {
 
 	private void ballot(VoteOption option, String voterName) {
 		ballots.save(new VoteBallot(option, user(voterName), null, LAST_WEEK));
-	}
-
-	private static void assertStatus(ThrowingCall call, HttpStatus expected) {
-		assertThatThrownBy(call::run).isInstanceOfSatisfying(ResponseStatusException.class,
-				refused -> assertThat(refused.getStatusCode()).isEqualTo(expected));
-	}
-
-	@FunctionalInterface
-	private interface ThrowingCall {
-		void run();
 	}
 
 	@Test
@@ -184,7 +175,8 @@ class VoteResultsTests {
 		Vote vote = vote("results-early", chess, VoteStatus.OPEN, YESTERDAY, TOMORROW);
 		option(vote, "Alex", 1);
 
-		assertStatus(() -> results.results(member.getId(), chess.getId(), vote.getId()), HttpStatus.CONFLICT);
+		assertThatThrownBy(() -> results.results(member.getId(), chess.getId(), vote.getId()))
+				.isInstanceOf(VoteResultsNotReadyException.class);
 	}
 
 	@Test
@@ -193,8 +185,10 @@ class VoteResultsTests {
 		User lapsed = user("Results Lapsed");
 		memberships.save(new Membership(lapsed, chess, MembershipStatus.ACTIVE, JAN, LAST_WEEK));
 
-		assertStatus(() -> results.results(outsider.getId(), chess.getId(), vote.getId()), HttpStatus.FORBIDDEN);
-		assertStatus(() -> results.results(lapsed.getId(), chess.getId(), vote.getId()), HttpStatus.FORBIDDEN);
+		assertThatThrownBy(() -> results.results(outsider.getId(), chess.getId(), vote.getId()))
+				.isInstanceOf(NotSocietyMemberException.class);
+		assertThatThrownBy(() -> results.results(lapsed.getId(), chess.getId(), vote.getId()))
+				.isInstanceOf(NotSocietyMemberException.class);
 	}
 
 	@Test
@@ -202,7 +196,9 @@ class VoteResultsTests {
 		Vote draft = vote("results-draft", chess, VoteStatus.DRAFT, YESTERDAY, TOMORROW);
 		Vote other = vote("results-other", society("Results Film Club"), VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
 
-		assertStatus(() -> results.results(executive.getId(), chess.getId(), draft.getId()), HttpStatus.NOT_FOUND);
-		assertStatus(() -> results.results(executive.getId(), chess.getId(), other.getId()), HttpStatus.NOT_FOUND);
+		assertThatThrownBy(() -> results.results(executive.getId(), chess.getId(), draft.getId()))
+				.isInstanceOf(VoteNotFoundException.class);
+		assertThatThrownBy(() -> results.results(executive.getId(), chess.getId(), other.getId()))
+				.isInstanceOf(VoteNotFoundException.class);
 	}
 }
