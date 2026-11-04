@@ -148,16 +148,16 @@ public class BallotService {
 	private boolean isCurrentMember(UUID userId, UUID societyId) {
 		Instant now = clock.instant();
 		return memberships.findByUserIdAndSocietyId(userId, societyId)
-				.filter(membership -> VoteService.isCurrent(membership, now))
+				.filter(membership -> membership.isCurrentAt(now))
 				.isPresent();
 	}
 
 	/**
-	 * Why a membership isn't current, if it isn't. Who counts as current comes from VoteService.isCurrent,
+	 * Why a membership isn't current, if it isn't. Who counts as current comes from Membership.isCurrentAt,
 	 * so the vote list, casting and the wallet check can't disagree; only the reason is worked out here.
 	 */
 	public static Optional<BallotRefusal> whyNotCurrent(Membership membership, Instant now) {
-		if (VoteService.isCurrent(membership, now)) {
+		if (membership.isCurrentAt(now)) {
 			return Optional.empty();
 		}
 		return Optional.of(switch (membership.statusAt(now)) {

@@ -30,7 +30,10 @@ broken. Suspension and immediate role removal behave as described under "Layer 1
 ### Layer 3: method security (`AccessPolicy`)
 - `@access.requireExecutiveOf(#societyId)` checks the caller's current `EXECUTIVE` role assignment for that
   society and answers 403 `NotSocietyExecutiveException`.
-- Used today only by `SocietyProfileController`.
+- Used by `SocietyProfileController` and `CredentialCheckController`.
+- `AccessPolicy` also has explicit-user overloads, `isExecutiveOf(userId, societyId)` and
+  `requireExecutiveOf(userId, societyId)`, for services that already know the user. The caller-from-context
+  versions delegate to them, so the check is written once. Implemented in this MR.
 
 ### Layer 4: service rules
 Each service re-checks what it needs, inside the transaction. This is where the society lock is taken, so the
@@ -38,13 +41,15 @@ check and the change see the same state.
 
 | Decision | Where it is made today | Exception on refusal |
 |---|---|---|
-| Executive of this society | `MembershipReviewService.requireExecutive` | `AccessDeniedException` (generic message) |
-| Executive of this society | `VoteService.requireExecutive` | `NotSocietyExecutiveException` |
-| Executive of this society | `SocietyProfileService.editableSociety` | `NotSocietyExecutiveException` |
-| Executive of this society | `ExecutiveService.list` | `NotSocietyExecutiveException` |
+| Executive of this society | `MembershipReviewService.requireExecutive` (own copy, still to share) | `AccessDeniedException` (generic message) |
+| Executive of this society | `VoteService` (create, edit) via `access.requireExecutiveOf(userId, societyId)` (shared in this MR) | `NotSocietyExecutiveException` |
+| Executive of this society | `SocietyProfileService.editableSociety` via `access.requireExecutiveOf(userId, societyId)` (shared in this MR) | `NotSocietyExecutiveException` |
+| Executive of this society | `ExecutiveService.list` (own copy, still to share) | `NotSocietyExecutiveException` |
 | Executive, active user, approved society | `MembershipProofService.authorize` | `AccessDeniedException` (generic message) |
 | President of this society | `ExecutiveService.requirePresident` | `NotSocietyPresidentException` |
-| Current member or executive can see votes | `VoteService` | `NotSocietyMemberException` |
+| Current member or executive can see votes | `VoteService.list` (executive via `access.isExecutiveOf`, member via `Membership.isCurrentAt`) | `NotSocietyMemberException` |
+| Current member or executive can ask "have I voted" | `BallotService.mine` (member via `Membership.isCurrentAt`) | `BallotRefusedException(NOT_A_MEMBER)` |
+| Current member may cast a ballot, with the reason it fails | `BallotService.whyNotCurrent` (built on `Membership.isCurrentAt`) | `BallotRefusedException` with a refusal code |
 | Admin decides a society request | URL rule (`/admin/**`); no method-level check found | 403 from the security handler |
 
 ## What is deliberate defence in depth (keep)
@@ -57,21 +62,31 @@ check and the change see the same state.
 - **Per-request role reload** in layer 1, even though the session already holds roles.
 
 ## Overlap that is accidental (candidates to share)
-1. **"Is this user an executive of this society" is written six times** with the same repository call
-   (`existsByUserIdAndRoleNameAndSocietyId(..., EXECUTIVE, ...)`), and refuses with two different exception types
-   and three different messages. `AccessPolicy.isExecutiveOf` reads the caller from the `SecurityContext`, so
-   services cannot reuse it with an explicit user id.
-2. **"Is this membership current" exists twice**, as `VoteService.isCurrent` and `ExecutiveService.isCurrent`,
-   with the same body (`statusAt(now) == ACTIVE` and the term has started). The rule belongs on `Membership`.
+Status in this MR: items 1 and 2 are partly done, item 3 is not started.
+
+1. **"Is this user an executive of this society" was written six times** with the same repository call
+   (`existsByUserIdAndRoleNameAndSocietyId(..., EXECUTIVE, ...)`), refusing with two different exception types
+   and three different messages. *Done here for `VoteService` and `SocietyProfileService`, which now use the
+   explicit-user `AccessPolicy` predicate.* Still separate copies: `MembershipReviewService.requireExecutive`,
+   `ExecutiveService.list` and `MembershipProofService.authorize`. These follow !64.
+2. **"Is this membership current" was written twice**, as `VoteService.isCurrent` and `ExecutiveService.isCurrent`,
+   with the same body (`statusAt(now) == ACTIVE` and the term has started). *Done here:* the rule is
+   `Membership.isCurrentAt(now)`, `VoteService`, `ExecutiveService` and `BallotService` all use it, and
+   `VoteService.isCurrent` is removed. `BallotService.whyNotCurrent` only works out the reason on top of it.
 3. **"President" is a title string** (`ExecutiveService.PRESIDENT`, compared ignoring case) used by
    `ExecutiveService` and `SocietyService.makeFirstPresident`. The predicate for "is a president" and "is the last
    president" belongs next to the role assignment, not inside one service.
 
-## Proposed consolidation (not done yet)
-- Add explicit-user society predicates next to `AccessPolicy`, for example `isExecutiveOf(userId, societyId)` and
-  `requireExecutiveOf(userId, societyId)` throwing `NotSocietyExecutiveException`, and make the services call
-  them. `AccessPolicy.isExecutiveOf(societyId)` becomes a thin wrapper over the same predicate.
-- Move the "current membership" rule to a method on `Membership` and delete the two copies.
+## Consolidation
+Implemented in this MR:
+- Explicit-user society predicates next to `AccessPolicy` (`isExecutiveOf(userId, societyId)`,
+  `requireExecutiveOf(userId, societyId)` throwing `NotSocietyExecutiveException`), used by `VoteService` and
+  `SocietyProfileService`. `AccessPolicy.isExecutiveOf(societyId)` is a thin wrapper over the same predicate.
+- The "current membership" rule on `Membership` (`isCurrentAt`), replacing the two copies.
+
+Not done yet, after !64:
+- Make `MembershipReviewService`, `ExecutiveService.list` and `MembershipProofService` use the explicit-user
+  `AccessPolicy` predicate.
 - Move "is a president" and "last president" next to the role assignment and use them from `ExecutiveService`,
   `SocietyService` and the revoke rule.
 - Keep every check listed under "deliberate defence in depth". The change replaces copies, not layers.
