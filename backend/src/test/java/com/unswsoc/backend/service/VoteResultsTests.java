@@ -22,6 +22,7 @@ import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteBallot;
 import com.unswsoc.backend.entity.VoteOption;
+import com.unswsoc.backend.entity.VoteParticipation;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.NotSocietyMemberException;
 import com.unswsoc.backend.exception.VoteNotFoundException;
@@ -33,6 +34,7 @@ import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -93,6 +95,9 @@ class VoteResultsTests {
 	@Autowired
 	private VoteBallotRepository ballots;
 
+	@Autowired
+	private VoteParticipationRepository participations;
+
 	private Society chess;
 	private User executive;
 	private User member;
@@ -130,7 +135,8 @@ class VoteResultsTests {
 	}
 
 	private void ballot(VoteOption option, String voterName) {
-		ballots.save(new VoteBallot(option, user(voterName), null, LAST_WEEK));
+		participations.save(new VoteParticipation(option.getVote(), user(voterName), null));
+		ballots.save(new VoteBallot(option));
 	}
 
 	@Test
