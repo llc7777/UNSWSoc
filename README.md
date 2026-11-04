@@ -702,6 +702,9 @@ commits. This story is not complete until real issuance is wired and verified.
 
 ## Project structure
 
+Prepare an offline operator proposal for the three-claim membership contract with
+the [membership runtime handoff guide](docs/membership-runtime-handoff.md).
+
 The executive membership proof flow, API, separate verifier configuration and
 remaining real-wallet acceptance are documented in [Membership proof](docs/membership-proof.md).
 
@@ -778,6 +781,28 @@ MR without rewriting history. Do not push directly to either shared branch.
 
 The `merge-request-target` CI job rejects feature and fix MRs targeting `main`.
 A Maintainer must enable **Pipelines must succeed** for this to block merges.
+
+## Credential failure coverage (H18CBANANA-36)
+
+The portal must refuse every kind of failed credential and never treat a failure as success. Each case below
+has an automated test that runs in `backend-check` on every merge request. In the report each parameterised
+test is named after its case, for example `wrong society: the membership does not exist`.
+
+| Case | Sign-in | Membership proof | Check-in | Voting |
+|---|---|---|---|---|
+| Expired | `SignInRefusalTest`, `RefusalCodesTest` | `MembershipProofCredentialFailureTest`, `MembershipProofServiceTest` | not built yet (#23) | not built yet (#27) |
+| Revoked | `SignInRefusalTest`, `RefusalCodesTest` | `MembershipProofCredentialFailureTest`, `MembershipProofServiceTest` | not built yet (#23) | not built yet (#27) |
+| Wrong society | not applicable (an identity credential is not tied to a society) | `MembershipProofCredentialFailureTest` | not built yet (#23) | not built yet (#27) |
+| Untrusted issuer | `SignInRefusalTest`, `CredWorksVcPlatformClientTest` | `MembershipProofCredentialFailureTest`, `CredWorksMembershipProofClientTest` | not built yet (#23) | not built yet (#27) |
+| Tampered | `SignInRefusalTest` | `MembershipProofCredentialFailureTest`, `CredWorksMembershipProofClientTest` | not built yet (#23) | not built yet (#27) |
+| Replayed | `SignInRefusalTest`, `AuthServiceTest`, `RedisSignInCoordinatorTest` | `MembershipProofCredentialFailureTest`, `RedisMembershipProofStoreTest` | not built yet (#23) | not built yet (#27) |
+| Timed out | `SignInRefusalTest`, `CredWorksVcPlatformClientTest` | `MembershipProofCredentialFailureTest`, `RedisMembershipProofStoreTest` | not built yet (#23) | not built yet (#27) |
+
+Check-in and voting are not implemented, so they cannot be tested yet. When #23 and #27 land, each should add its own
+rows to this table and call the same membership proof, so a failed credential there is refused the same way.
+
+To read the results, open a merge request's **Tests** tab (GitLab builds it from the JUnit files the CI job
+uploads) or `backend/build/reports/tests/test/index.html` after a local run.
 
 ## GitLab CI
 
