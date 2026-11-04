@@ -248,7 +248,7 @@ class CoreDataSeedingTests {
 		assertTrue(assignments.findByUserIdAndRoleNameAndSocietyId(
 				emma.getId(), RoleName.EXECUTIVE, chess.getId()).isEmpty());
 		assertGlobalRole(user(EMMA_EMAIL), RoleName.STUDENT);
-		for (String table : List.of("event_registrations", "attendance_records", "vote_ballots")) {
+		for (String table : List.of("event_registrations", "attendance_records", "vote_participations")) {
 			assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id = ?",
 					Long.class, emma.getId()));
 		}
@@ -380,7 +380,7 @@ class CoreDataSeedingTests {
 		Map<String, List<String>> result = new LinkedHashMap<>();
 		for (String table : List.of("users", "societies", "memberships", "role_assignments",
 				"membership_applications", "credential_verification_results", "events", "event_registrations",
-				"attendance_records", "votes", "vote_options", "vote_ballots")) {
+				"attendance_records", "votes", "vote_options", "vote_ballots", "vote_participations")) {
 			result.put(table, jdbc.queryForList("SELECT id::text FROM " + table + " ORDER BY id", String.class));
 		}
 		result.put("roles", jdbc.queryForList("SELECT name FROM roles ORDER BY name", String.class));
