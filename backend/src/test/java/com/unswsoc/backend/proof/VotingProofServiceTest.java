@@ -1,0 +1,172 @@
+package com.unswsoc.backend.proof;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.unswsoc.backend.entity.CredentialVerificationResult;
+import com.unswsoc.backend.entity.Membership;
+import com.unswsoc.backend.entity.MembershipStatus;
+import com.unswsoc.backend.entity.Society;
+import com.unswsoc.backend.entity.User;
+import com.unswsoc.backend.entity.UserStatus;
+import com.unswsoc.backend.entity.Vote;
+import com.unswsoc.backend.exception.NotEligibleToVoteException;
+import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
+import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.UserRepository;
+import com.unswsoc.backend.service.BallotService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
+
+/** The voter's own wallet proof before a ballot (H18CBANANA-27), in test mode. */
+class VotingProofServiceTest {
+
+	static final Instant NOW = Instant.parse("2026-11-02T00:00:00Z");
+	static final UUID VOTER = UUID.randomUUID();
+	static final UUID SOCIETY = UUID.randomUUID();
+	static final UUID VOTE = UUID.randomUUID();
+	static final UUID MEMBERSHIP = UUID.randomUUID();
+	static final String REQUEST = UUID.randomUUID().toString();
+	static final MembershipProofProperties SIMULATED = new MembershipProofProperties("simulated", null, null,
+			null, null, null, null, null, null, null, null, null);
+
+	private final RedisMembershipProofStore store = mock(RedisMembershipProofStore.class);
+	private final CredWorksMembershipProofClient provider = mock(CredWorksMembershipProofClient.class);
+	private final RedisVotingProofs proofs = mock(RedisVotingProofs.class);
+	private final BallotService ballots = mock(BallotService.class);
+	private final MembershipRepository memberships = mock(MembershipRepository.class);
+	private final UserRepository users = mock(UserRepository.class);
+	private final CredentialVerificationResultRepository verifications =
+			mock(CredentialVerificationResultRepository.class);
+	private final VotingProofService service = new VotingProofService(SIMULATED, store, provider, proofs, ballots,
+			memberships, users, verifications, Clock.fixed(NOW, ZoneOffset.UTC));
+
+	private final UUID savedProof = UUID.randomUUID();
+
+	@BeforeEach
+	void eligibleVoterWithAnsweredRequest() {
+		Vote vote = mock(Vote.class);
+		when(vote.getEligibilityCutoff()).thenReturn(NOW.minusSeconds(86_400));
+		when(ballots.requireEligible(VOTER, SOCIETY, VOTE)).thenReturn(vote);
+		when(store.release(eq(VOTER), eq(VOTE), eq(REQUEST), any(), any(), anyBoolean())).thenReturn(true);
+		CredentialVerificationResult saved = mock(CredentialVerificationResult.class);
+		when(saved.getId()).thenReturn(savedProof);
+		when(verifications.save(any())).thenReturn(saved);
+		when(users.getReferenceById(VOTER)).thenReturn(mock(User.class));
+	}
+
+	static RedisMembershipProofStore.Claim answered(String outcome) {
+		return new RedisMembershipProofStore.Claim("CLAIMED", "fence", NOW.minusSeconds(10), NOW.plusSeconds(110),
+				"", "", outcome, MEMBERSHIP.toString());
+	}
+
+	private void walletAnswers(String outcome) {
+		when(store.claim(eq(VOTER), eq(VOTE), eq(REQUEST), any(), any())).thenReturn(answered(outcome));
+	}
+
+	private void membership(UUID holder, UUID society, MembershipStatus status, Instant joinedAt) {
+		User user = mock(User.class);
+		when(user.getId()).thenReturn(holder);
+		when(user.getStatus()).thenReturn(UserStatus.ACTIVE);
+		Society club = mock(Society.class);
+		when(club.getId()).thenReturn(society);
+		Membership member = mock(Membership.class);
+		when(member.getUser()).thenReturn(user);
+		when(member.getSociety()).thenReturn(club);
+		when(member.statusAt(any())).thenReturn(status);
+		when(member.getJoinedAt()).thenReturn(joinedAt);
+		when(member.getExpiresAt()).thenReturn(NOW.plusSeconds(30 * 86_400));
+		when(memberships.findById(MEMBERSHIP)).thenReturn(Optional.of(member));
+	}
+
+	@Test
+	void verifiedProofOfTheVotersOwnMembershipIsRecordedForThisVote() {
+		membership(VOTER, SOCIETY, MembershipStatus.ACTIVE, NOW.minusSeconds(30 * 86_400));
+		walletAnswers("VALID");
+
+		MembershipProofResult result = service.result(VOTER, SOCIETY, VOTE, REQUEST);
+
+		assertThat(result.status()).isEqualTo(MembershipProofResult.Status.VERIFIED);
+		verify(proofs).record(VOTER, VOTE, savedProof);
+	}
+
+	@Test
+	void anotherMembersCredentialIsRefused() {
+		membership(UUID.randomUUID(), SOCIETY, MembershipStatus.ACTIVE, NOW.minusSeconds(30 * 86_400));
+		walletAnswers("VALID");
+
+		MembershipProofResult result = service.result(VOTER, SOCIETY, VOTE, REQUEST);
+
+		assertThat(result.status()).isEqualTo(MembershipProofResult.Status.REFUSED);
+		assertThat(result.reasonCode()).isEqualTo("NOT_VOTERS_MEMBERSHIP");
+		verify(proofs, never()).record(any(), any(), any());
+	}
+
+	@Test
+	void membershipFromAnotherSocietyIsRefused() {
+		membership(VOTER, UUID.randomUUID(), MembershipStatus.ACTIVE, NOW.minusSeconds(30 * 86_400));
+		walletAnswers("VALID");
+
+		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("SOCIETY_MISMATCH");
+		verify(proofs, never()).record(any(), any(), any());
+	}
+
+	@Test
+	void membershipThatIsNotCurrentOrStartedAfterTheCutoffIsRefused() {
+		walletAnswers("VALID");
+
+		membership(VOTER, SOCIETY, MembershipStatus.REVOKED, NOW.minusSeconds(30 * 86_400));
+		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("MEMBERSHIP_NOT_CURRENT");
+
+		membership(VOTER, SOCIETY, MembershipStatus.ACTIVE, NOW.minusSeconds(3600));
+		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("MEMBERSHIP_NOT_CURRENT");
+
+		verify(proofs, never()).record(any(), any(), any());
+	}
+
+	@Test
+	void ineligibleVoterIsRefusedBeforeAnyWalletRequest() {
+		when(ballots.requireEligible(VOTER, SOCIETY, VOTE)).thenThrow(new NotEligibleToVoteException());
+
+		assertThatThrownBy(() -> service.start(VOTER, SOCIETY, VOTE)).isInstanceOf(NotEligibleToVoteException.class);
+		verifyNoInteractions(store, provider, proofs);
+	}
+
+	@Test
+	void requestsAreKeyedByVoterAndVoteNotSociety() {
+		when(store.start(eq(VOTER), eq(VOTE), any(), any()))
+				.thenReturn(new RedisMembershipProofStore.Allocation("fence", null));
+
+		MembershipProofRequest request = service.start(VOTER, SOCIETY, VOTE);
+
+		assertThat(request.simulated()).isTrue();
+		verify(store).start(eq(VOTER), eq(VOTE), any(), any());
+		verify(store).publish(eq(VOTER), eq(VOTE), eq("fence"), eq(request.requestId()), any(), any(), any(),
+				any(), any(), any());
+	}
+
+	@Test
+	void realModeCannotSimulate() {
+		VotingProofService real = new VotingProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider,
+				proofs, ballots, memberships, users, verifications, Clock.fixed(NOW, ZoneOffset.UTC));
+
+		assertThatThrownBy(() -> real.simulate(VOTER, SOCIETY, VOTE, REQUEST, MembershipProofService.Outcome.VALID))
+				.isInstanceOf(ResponseStatusException.class);
+		verifyNoInteractions(store, proofs);
+	}
+}

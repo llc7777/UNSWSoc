@@ -11,16 +11,20 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 
 import com.unswsoc.backend.dto.MyBallotResponse;
+import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
+import com.unswsoc.backend.entity.VerificationPurpose;
+import com.unswsoc.backend.entity.VerificationStatus;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteOption;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.AlreadyVotedException;
+import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
@@ -54,6 +58,11 @@ class BallotConcurrencyTests {
 		Clock clock() {
 			return Clock.systemUTC();
 		}
+
+		@Bean
+		FakeVotingProofs votingProofs() {
+			return new FakeVotingProofs();
+		}
 	}
 
 	@Autowired
@@ -77,11 +86,18 @@ class BallotConcurrencyTests {
 	@Autowired
 	private VoteBallotRepository castBallots;
 
+	@Autowired
+	private CredentialVerificationResultRepository verifications;
+
+	@Autowired
+	private FakeVotingProofs proofs;
+
 	private Society society;
 	private User member;
 	private Membership membership;
 	private Vote vote;
 	private VoteOption option;
+	private CredentialVerificationResult proof;
 
 	@BeforeEach
 	void openVote() {
@@ -94,11 +110,16 @@ class BallotConcurrencyTests {
 				now.minus(1, ChronoUnit.HOURS), now.plus(1, ChronoUnit.DAYS), now.minus(1, ChronoUnit.HOURS),
 				VoteStatus.OPEN));
 		option = options.save(new VoteOption(vote, "Alex", 1));
+		// One wallet proof: the first click uses it, the second finds the ballot already cast
+		proof = verifications.save(new CredentialVerificationResult(member, null,
+				VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.VALID, now));
+		proofs.allow(member.getId(), vote.getId(), proof.getId());
 	}
 
 	@AfterEach
 	void cleanUp() {
 		castBallots.deleteAll(castBallots.findAllByVoteId(vote.getId()));
+		verifications.delete(proof);
 		options.deleteAll(options.findAllByVoteIdOrderByPositionAsc(vote.getId()));
 		votes.delete(vote);
 		memberships.delete(membership);
