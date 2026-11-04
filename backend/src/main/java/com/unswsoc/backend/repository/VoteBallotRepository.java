@@ -14,4 +14,6 @@ public interface VoteBallotRepository extends JpaRepository<VoteBallot, UUID> {
 	List<VoteBallot> findAllByVoteId(UUID voteId);
 
 	List<VoteBallot> findAllByUserId(UUID userId);
+
+	long countByVoteId(UUID voteId);
 }
