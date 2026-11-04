@@ -49,9 +49,8 @@ const eventTimeFormat = new Intl.DateTimeFormat("en-AU", {
 /** "Fri 16 Oct 2026", built from parts so it doesn't depend on Intl's commas. */
 export function formatEventDay(value: string | Date | number) {
   const part = (type: Intl.DateTimeFormatPartTypes) =>
-    eventDayParts
-      .formatToParts(new Date(value))
-      .find((p) => p.type === type)?.value;
+    eventDayParts.formatToParts(new Date(value)).find((p) => p.type === type)
+      ?.value;
   return `${part("weekday")} ${part("day")} ${part("month")} ${part("year")}`;
 }
 

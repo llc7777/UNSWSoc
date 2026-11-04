@@ -67,7 +67,9 @@ export function EventDetail({
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      json<SocietyDetailResponse>(`/societies/${encodeURIComponent(societyId)}`),
+      json<SocietyDetailResponse>(
+        `/societies/${encodeURIComponent(societyId)}`,
+      ),
       json<EventResponse[]>(eventsPath(societyId)),
       json<MyEventResponse[]>("/me/events").then(
         (mine) => mine.some((e) => e.eventId === eventId),
@@ -319,7 +321,11 @@ function RegisterPanel({
           ? "You are an Active member, so you can register."
           : "Open to all current UNSW students, so you can register."}
       </TextTile>
-      <Button className="self-start" onClick={onRegister} disabled={registering}>
+      <Button
+        className="self-start"
+        onClick={onRegister}
+        disabled={registering}
+      >
         {registering ? "Registering…" : "Register"}
       </Button>
     </>

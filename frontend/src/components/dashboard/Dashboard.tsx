@@ -13,6 +13,7 @@ import { formatSydneyDate } from "@/lib/dates";
 import { useAuth } from "@/lib/auth";
 import { idleMinutes, minutesLabel } from "@/lib/session";
 import type { ApplicationResponse, ApplicationStatus } from "@/lib/types";
+import { MyEvents } from "@/components/events/MyEvents";
 import { ExecutiveEventLinks } from "./ExecutiveEventLinks";
 import { MyMemberships } from "./MyMemberships";
 
@@ -68,6 +69,7 @@ export function Dashboard() {
       <div className="grid items-start gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
         <div className="flex flex-col gap-8">
           <MyMemberships />
+          <MyEvents />
           <Applications load={load} />
         </div>
 
