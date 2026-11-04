@@ -11,6 +11,7 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
 import { Toast, type ToastVariant } from "@/components/shared/Toast";
 import { ExecutivesPanel } from "@/components/executives/ExecutivesPanel";
+import { RenewalQueue } from "@/components/membership/RenewalQueue";
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatSydneyDate, formatSydneyYear } from "@/lib/dates";
 import type {
@@ -21,7 +22,7 @@ import type {
 import { StatusPanel } from "./StatusPanel";
 
 type Decision = "approve" | "reject";
-type Tab = "applications" | "members" | "executives";
+type Tab = "applications" | "members" | "executives" | "renewals";
 
 type Load =
   | { state: "loading" }
@@ -265,6 +266,12 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           >
             Executives
           </PageTab>
+          <PageTab
+            selected={tab === "renewals"}
+            onClick={() => setTab("renewals")}
+          >
+            Renewals
+          </PageTab>
         </div>
         {problem !== undefined && (
           <AlertBanner
@@ -289,7 +296,9 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
             </Button>
           </AlertBanner>
         )}
-        {tab === "executives" ? (
+        {tab === "renewals" ? (
+          <RenewalQueue key={societyId} societyId={societyId} />
+        ) : tab === "executives" ? (
           <ExecutivesPanel societyId={societyId} members={load.members} />
         ) : tab === "applications" ? (
           <>

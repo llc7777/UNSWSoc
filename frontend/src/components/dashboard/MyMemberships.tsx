@@ -78,6 +78,17 @@ function Memberships({
         ? "No expiry"
         : formatSydneyDate(membership.expiresAt),
       <StatusBadge key="status" variant={STATUS_BADGE[membership.status]} />,
+      membership.status === "ACTIVE" && membership.expiresAt !== null ? (
+        <Button
+          key="renewal"
+          variant="outline"
+          href={`/memberships/${encodeURIComponent(membership.societyId)}/renew`}
+        >
+          Renewal options
+        </Button>
+      ) : (
+        "—"
+      ),
     ],
   }));
 
@@ -89,6 +100,7 @@ function Memberships({
           { header: "Society", className: "w-1/2" },
           { header: "Expires" },
           { header: "Status" },
+          { header: "Renewal" },
         ]}
         rows={rows}
       />
