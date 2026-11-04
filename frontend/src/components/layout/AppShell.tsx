@@ -29,12 +29,11 @@ export function AppShell({ children, allow }: AppShellProps) {
   const signingOut = useRef(false);
 
   useEffect(() => {
-    // H18CBANANA-57: only a confirmed 401 sends the user away; an unreachable backend does not
+    // Only a confirmed 401 sends the user away; an unreachable backend does not
     if (status === "signed-out" && !signingOut.current) {
       router.replace("/");
     }
   }, [status, router]);
-
 
   if (me === null) {
     if (status === "unavailable") {

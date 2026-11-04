@@ -18,7 +18,8 @@ type AuthState = {
   me: MeResponse | null;
   status: AuthStatus;
   loading: boolean;
-  refresh: () => Promise<void>;
+  /** Loads the user again and resolves to the status it ends up in. Never rejects. */
+  refresh: () => Promise<AuthStatus>;
   forget: () => void;
   signOut: () => Promise<void>;
 };
@@ -49,10 +50,17 @@ export function roleLabelFor(roles: RoleName[]) {
 // null when nobody is signed in (401)
 async function loadMe(): Promise<MeResponse | null> {
   try {
-    const response = await apiFetch("/auth/me", { signal: AbortSignal.timeout(10_000) });
+    const response = await apiFetch("/auth/me", {
+      signal: AbortSignal.timeout(10_000),
+    });
     const body: unknown = await response.json();
-    if (typeof body !== "object" || body === null || !("userId" in body) || typeof body.userId !== "string") {
-      throw new Error("Malformed /auth/me response")
+    if (
+      typeof body !== "object" ||
+      body === null ||
+      !("userId" in body) ||
+      typeof body.userId !== "string"
+    ) {
+      throw new Error("Malformed /auth/me response");
     }
     return body as MeResponse;
   } catch (error) {
@@ -68,15 +76,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [status, setStatus] = useState<AuthStatus>("loading");
 
-   // H18CBANANA-57: only a 401 signs the user out. Any other failure keeps the current
-  // user (if any) and marks the backend unavailable, so the page is not thrown away.
-  const load = useCallback(async () => {
+  // Only a 401 signs the user out. Any other failure keeps the current user (if any) and marks
+  // the backend unavailable, so the page is not thrown away.
+  const load = useCallback(async (): Promise<AuthStatus> => {
     try {
       const user = await loadMe();
+      const next = user === null ? "signed-out" : "signed-in";
       setMe(user);
-      setStatus(user === null ? "signed-out" : "signed-in");
+      setStatus(next);
+      return next;
     } catch {
       setStatus("unavailable");
+      return "unavailable";
     }
   }, []);
 
@@ -84,9 +95,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const forget = useCallback(() => {
     setMe(null);
-    setStatus("signed-out");  
-  }, [])
-  
+    setStatus("signed-out");
+  }, []);
+
   const signOut = useCallback(async () => {
     await apiFetch("/auth/csrf");
     await apiFetch("/auth/logout", { method: "POST" });
@@ -105,13 +116,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!cancelled) setStatus("unavailable");
       },
     );
-      return () => {
-        cancelled = true;
-      };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (
-    <AuthContext.Provider value={{ me, status, loading: status == "loading", refresh, forget, signOut }}>
+    <AuthContext.Provider
+      value={{
+        me,
+        status,
+        loading: status === "loading",
+        refresh,
+        forget,
+        signOut,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
