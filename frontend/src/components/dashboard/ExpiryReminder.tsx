@@ -1,13 +1,11 @@
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { formatSydneyDate } from "@/lib/dates";
 import type { MyMembershipResponse } from "@/lib/types";
-
-const REMINDER_DAYS = 14;
-const DAY_MS = 24 * 60 * 60 * 1000;
+import { REMINDER_WINDOW_MS } from "@/lib/useMyMemberships";
 
 /** Active memberships that end within the next 14 days, soonest first. */
 function endingSoon(memberships: MyMembershipResponse[], now: number) {
-  const cutoff = now + REMINDER_DAYS * DAY_MS;
+  const cutoff = now + REMINDER_WINDOW_MS;
   return memberships
     .flatMap((membership) =>
       membership.status === "ACTIVE" && membership.expiresAt !== null
@@ -40,14 +38,17 @@ export function ExpiryReminder({
           : `${soon.length} memberships end soon`
       }
     >
-      <ul className="flex flex-col gap-1">
+      {/* AlertBanner wraps children in a <p>, so a list here has to be spans */}
+      <span role="list" className="flex flex-col gap-1">
         {soon.map(({ membership, ends }) => (
-          <li key={membership.societyId}>
+          <span role="listitem" key={membership.societyId}>
             {membership.societyName} ends on {formatSydneyDate(ends)}.
-          </li>
+          </span>
         ))}
-      </ul>
-      <p>Apply again from the society&apos;s page once it expires to renew.</p>
+      </span>
+      <span className="mt-1 block">
+        Apply again from the society&apos;s page once it expires to renew.
+      </span>
     </AlertBanner>
   );
 }
