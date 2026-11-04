@@ -58,3 +58,8 @@ export function formatEventDay(value: string | Date | number) {
 export function formatEventTime(value: string | Date | number) {
   return eventTimeFormat.format(new Date(value)).replace(/\s/g, " ");
 }
+
+/** "Sat 17 Oct", for a table where the year is obvious. */
+export function formatEventShortDay(value: string | Date | number) {
+  return formatEventDay(value).replace(/ \d{4}$/, "");
+}

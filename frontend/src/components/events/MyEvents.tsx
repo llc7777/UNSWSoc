@@ -4,31 +4,43 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
+import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
-import { formatDateTime, useNow } from "@/components/votes/VoteBadge";
 import { apiFetch } from "@/lib/api";
+import {
+  formatEventDay,
+  formatEventShortDay,
+  formatEventTime,
+} from "@/lib/dates";
 import type { MyEventResponse } from "@/lib/types";
-import { EventBadge } from "./EventBadge";
 
 type Load =
   | { state: "loading" }
   | { state: "error" }
   | { state: "ready"; events: MyEventResponse[] };
 
-/** An edit made after the student registered is worth pointing out. A cancellation has its own badge. */
+/** An edit made after the student registered is worth pointing out. An earlier one is old news. */
 const updatedSinceRegistering = (event: MyEventResponse) =>
   event.status !== "CANCELLED" &&
   event.changedAt !== null &&
   Date.parse(event.changedAt) > Date.parse(event.registeredAt);
 
+function RegistrationBadge({ event }: { event: MyEventResponse }) {
+  if (event.status === "CANCELLED")
+    return <StatusBadge variant="rejected">Cancelled</StatusBadge>;
+  if (updatedSinceRegistering(event))
+    return <StatusBadge variant="info">Updated</StatusBadge>;
+  return <StatusBadge variant="approved">Registered</StatusBadge>;
+}
+
 /**
  * H18CBANANA-21: the events the student registered for (H18CBANANA-22), on their dashboard, so an
- * executive's edit or cancellation reaches them. Every student sees it, with a way to find events when empty.
+ * executive's edit or cancellation reaches them. Each change gets a banner above the table saying what the
+ * event is now. Every student sees the section, with a way to find events when it's empty.
  */
 export function MyEvents() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  const now = useNow();
 
   useEffect(() => {
     let cancelled = false;
@@ -68,51 +80,65 @@ export function MyEvents() {
     );
   }
 
+  const events = [...load.events].sort((a, b) =>
+    a.startsAt.localeCompare(b.startsAt),
+  );
+  const changed = events.filter(
+    (event) => event.status === "CANCELLED" || updatedSinceRegistering(event),
+  );
+
   return (
-    <section className="flex flex-col gap-3">
+    <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h2 className="text-title-3">My events</h2>
         <p className="text-subheadline text-secondary-text">
-          Events you registered for. Changes from the society show here.
+          Your registrations and any changes to them.
         </p>
       </div>
+      {changed.map((event) =>
+        event.status === "CANCELLED" ? (
+          <AlertBanner
+            key={event.eventId}
+            variant="error"
+            title={`${event.title} was cancelled`}
+          >
+            {event.societyName} cancelled this event. Your registration has been
+            removed.
+          </AlertBanner>
+        ) : (
+          <AlertBanner
+            key={event.eventId}
+            variant="warning"
+            title={`${event.title} has changed`}
+          >
+            Now {formatEventDay(event.startsAt)},{" "}
+            {formatEventTime(event.startsAt)} at {event.location}. Updated by{" "}
+            {event.societyName}.
+          </AlertBanner>
+        ),
+      )}
       <Table
         columns={[
-          { header: "Event", className: "w-2/5" },
-          { header: "When" },
-          { header: "Location" },
+          { header: "Event", className: "w-1/2" },
+          { header: "Date" },
           { header: "Status" },
         ]}
-        rows={[...load.events]
-          .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
-          .map((event) => ({
-            id: event.eventId,
-            cells: [
-              <div key="event" className="flex flex-col">
-                <Link
-                  href={`/societies/${encodeURIComponent(event.societyId)}/events/${encodeURIComponent(event.eventId)}`}
-                  className="underline focus-ring"
-                >
-                  {event.title}
-                </Link>
-                <span className="text-footnote text-secondary-text">
-                  {event.societyName}
-                </span>
-              </div>,
-              <span key="when" className="whitespace-nowrap">
-                {formatDateTime(event.startsAt)}
-              </span>,
-              event.location,
-              <div key="status" className="flex flex-col items-start gap-1">
-                <EventBadge event={event} now={now} />
-                {updatedSinceRegistering(event) && event.changedAt !== null && (
-                  <span className="text-footnote text-secondary-text">
-                    Updated {formatDateTime(event.changedAt)}
-                  </span>
-                )}
-              </div>,
-            ],
-          }))}
+        rows={events.map((event) => ({
+          id: event.eventId,
+          cells: [
+            <Link
+              key="event"
+              href={`/societies/${encodeURIComponent(event.societyId)}/events/${encodeURIComponent(event.eventId)}`}
+              className="underline focus-ring"
+            >
+              {event.title}
+            </Link>,
+            <span key="date" className="whitespace-nowrap">
+              {formatEventShortDay(event.startsAt)}
+            </span>,
+            <RegistrationBadge key="status" event={event} />,
+          ],
+        }))}
       />
     </section>
   );
