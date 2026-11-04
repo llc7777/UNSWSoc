@@ -4,11 +4,27 @@ import { SignInFlow } from "../src/components/auth/SignInFlow";
 import { AuthProvider, headerRoleFor } from "../src/lib/auth";
 
 const replace = vi.fn();
+// One object, like Next's router, so effects that depend on it are not restarted every render
+const router = { replace };
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace }),
+  useRouter: () => router,
   usePathname: () => "/sign-in",
 }));
+
+// Lets one test make refresh() fail; every other test uses the real AuthProvider as is.
+// The override is one stable function, so effects that depend on refresh are not restarted.
+let refreshOverride: (() => Promise<never>) | null = null;
+vi.mock("../src/lib/auth", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/lib/auth")>();
+  return {
+    ...real,
+    useAuth: () => {
+      const auth = real.useAuth();
+      return refreshOverride ? { ...auth, refresh: refreshOverride } : auth;
+    },
+  };
+});
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -20,6 +36,7 @@ afterEach(() => {
   cleanup();
   fetchMock.mockReset();
   replace.mockReset();
+  refreshOverride = null;
   vi.unstubAllGlobals();
 });
 
@@ -40,15 +57,20 @@ function startResponse(expiresInMs = 120_000) {
   });
 }
 
-type Routes = Record<string, () => Response>;
+type Routes = Record<
+  string,
+  (init?: RequestInit) => Response | Promise<Response>
+>;
 
 function backend(routes: Routes) {
-  fetchMock.mockImplementation(async (input) => {
+  fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     const key = Object.keys(routes).find((path) => url.endsWith(path));
-    return key ? routes[key]() : new Response(null, { status: 404 });
+    return key ? routes[key](init) : new Response(null, { status: 404 });
   });
 }
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function renderSignIn() {
   render(
@@ -190,6 +212,196 @@ test("an expired request asks to start again", async () => {
     ),
   ).toBeDefined();
   expect(screen.getByRole("button", { name: "Start again" })).toBeDefined();
+});
+
+// H18CBANANA-56: a wallet answer near expiry (or seen late from a background tab) still signs in
+test("a valid result found at the deadline still signs in", async () => {
+  let signedIn = false;
+  let resultCalls = 0;
+  backend({
+    "/api/auth/me": () =>
+      signedIn ? json({ userId: "u-1", roles: ["STUDENT"] }) : signedOut(),
+    "/api/auth/csrf": () => new Response(null, { status: 204 }),
+    "/api/auth/signin/start": () => startResponse(-1000),
+    "/api/auth/signin/result": () => {
+      resultCalls += 1;
+      signedIn = true;
+      return json({
+        userId: "u-1",
+        roles: ["STUDENT"],
+        firstSignIn: false,
+        studentId: "z5123456",
+        verifiedAt: "2026-10-02T03:00:00Z",
+      });
+    },
+  });
+  renderSignIn();
+
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"), {
+    timeout: 4000,
+  });
+  expect(screen.queryByText("This sign-in request has expired")).toBeNull();
+  expect(resultCalls).toBe(1);
+});
+
+// H18CBANANA-56: the countdown follows the backend's clock, not the browser's
+test("a browser clock ahead of the backend does not end the request early", async () => {
+  let signedIn = false;
+  let resultCalls = 0;
+  backend({
+    "/api/auth/me": () =>
+      signedIn ? json({ userId: "u-1", roles: ["STUDENT"] }) : signedOut(),
+    "/api/auth/csrf": () => new Response(null, { status: 204 }),
+    "/api/auth/signin/start": () => {
+      // By the browser's clock the request has already expired; the backend's clock
+      // is 10 seconds behind, so about 9 seconds remain.
+      const response = startResponse(-1000);
+      response.headers.set(
+        "Date",
+        new Date(Date.now() - 10_000).toUTCString(),
+      );
+      return response;
+    },
+    "/api/auth/signin/result": () => {
+      resultCalls += 1;
+      if (resultCalls < 3) {
+        return json({ status: "PENDING" }, 202);
+      }
+      signedIn = true;
+      return json({
+        userId: "u-1",
+        roles: ["STUDENT"],
+        firstSignIn: false,
+        studentId: "z5123456",
+        verifiedAt: "2026-10-02T03:00:00Z",
+      });
+    },
+  });
+  renderSignIn();
+
+  await vi.waitFor(
+    () =>
+      expect(document.body.textContent).toMatch(
+        /Request expires in 00:0[89]/,
+      ),
+    { timeout: 4000 },
+  );
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"), {
+    timeout: 6000,
+  });
+  expect(screen.queryByText("This sign-in request has expired")).toBeNull();
+});
+
+// H18CBANANA-56 review: time the backend spends starting the request is not clock skew
+test("a slow start with matching clocks keeps the full countdown", async () => {
+  backend({
+    "/api/auth/me": signedOut,
+    "/api/auth/csrf": () => new Response(null, { status: 204 }),
+    "/api/auth/signin/start": async () => {
+      await wait(5000);
+      // The backend stamps Date as it sends the response, with a minute left
+      const response = startResponse(60_000);
+      response.headers.set("Date", new Date().toUTCString());
+      return response;
+    },
+    "/api/auth/signin/result": () => json({ status: "PENDING" }, 202),
+  });
+  renderSignIn();
+
+  // Measuring from when the request was sent would show about 00:57 here
+  await vi.waitFor(
+    () =>
+      expect(document.body.textContent).toMatch(
+        /Request expires in 01:0[01]/,
+      ),
+    { timeout: 8000 },
+  );
+}, 15_000);
+
+// H18CBANANA-56 review: a stalled result check must not hold the page at 00:00
+test("a stalled result check past the deadline ends on the expired screen", async () => {
+  let resultCalls = 0;
+  backend({
+    "/api/auth/me": signedOut,
+    "/api/auth/csrf": () => new Response(null, { status: 204 }),
+    "/api/auth/signin/start": () => startResponse(-1000),
+    "/api/auth/signin/result": (init) => {
+      resultCalls += 1;
+      // Never answers; only the page's own timeout ends it
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("The operation timed out.", "TimeoutError")),
+        );
+      });
+    },
+  });
+  renderSignIn();
+
+  expect(
+    await screen.findByText(
+      "This sign-in request has expired",
+      {},
+      { timeout: 9000 },
+    ),
+  ).toBeDefined();
+  expect(screen.getByRole("button", { name: "Start again" })).toBeDefined();
+  // Still one request in flight at a time
+  expect(resultCalls).toBe(1);
+}, 15_000);
+
+const returningUser = () =>
+  json({
+    userId: "u-1",
+    roles: ["STUDENT"],
+    firstSignIn: false,
+    studentId: "z5123456",
+    verifiedAt: "2026-10-02T03:00:00Z",
+  });
+
+// H18CBANANA-56 review: a sign-in that succeeded must never be shown as expired
+test("a refresh that fails after a late sign-in still goes to the dashboard", async () => {
+  refreshOverride = () => Promise.reject(new Error("backend hiccup"));
+  backend({
+    "/api/auth/me": signedOut,
+    "/api/auth/csrf": () => new Response(null, { status: 204 }),
+    // Well past the deadline and its grace, so a failure here would have meant "expired"
+    "/api/auth/signin/start": () => startResponse(-5000),
+    "/api/auth/signin/result": returningUser,
+  });
+  renderSignIn();
+
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"), {
+    timeout: 4000,
+  });
+  expect(screen.queryByText("This sign-in request has expired")).toBeNull();
+});
+
+// H18CBANANA-56 review: a used-up request is not checked again when the tab comes back
+test("returning to the tab after a sign-in does not check the request again", async () => {
+  let resultCalls = 0;
+  backend({
+    "/api/auth/me": signedOut,
+    "/api/auth/csrf": () => new Response(null, { status: 204 }),
+    "/api/auth/signin/start": () => startResponse(),
+    "/api/auth/signin/result": () => {
+      resultCalls += 1;
+      // The request is consumed by the first answer; a second check would be refused
+      return resultCalls === 1
+        ? returningUser()
+        : json({ status: 401, code: "CREDENTIAL_INVALID" }, 401);
+    },
+  });
+  renderSignIn();
+
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"), {
+    timeout: 4000,
+  });
+  // The mocked router does not navigate away, so the page is still mounted
+  document.dispatchEvent(new Event("visibilitychange"));
+  await wait(1500);
+
+  expect(resultCalls).toBe(1);
+  expect(screen.queryByText("Your credential could not be verified.")).toBeNull();
 });
 
 test("the highest role picks the nav tabs", () => {
