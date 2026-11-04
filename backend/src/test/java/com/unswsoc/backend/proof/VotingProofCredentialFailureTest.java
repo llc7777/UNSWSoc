@@ -13,6 +13,9 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.ZoneOffset;
 
+import com.unswsoc.backend.entity.CredentialCheckResult;
+import com.unswsoc.backend.entity.CredentialCheckAction;
+import com.unswsoc.backend.service.CredentialCheckLog;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
@@ -36,12 +39,13 @@ class VotingProofCredentialFailureTest {
 	private final CredWorksMembershipProofClient provider = mock(CredWorksMembershipProofClient.class);
 	private final RedisVotingProofs proofs = mock(RedisVotingProofs.class);
 	private final BallotService ballots = mock(BallotService.class);
+	private final CredentialCheckLog checkLog = mock(CredentialCheckLog.class);
 	private final CredentialVerificationResultRepository verifications =
 			mock(CredentialVerificationResultRepository.class);
 
 	private VotingProofService service(MembershipProofProperties config) {
 		return new VotingProofService(config, store, provider, proofs, ballots, mock(MembershipRepository.class),
-				mock(UserRepository.class), verifications, TransactionOperations.withoutTransaction(),
+				mock(UserRepository.class), verifications, TransactionOperations.withoutTransaction(), checkLog,
 				Clock.fixed(NOW, ZoneOffset.UTC));
 	}
 
@@ -64,6 +68,11 @@ class VotingProofCredentialFailureTest {
 		verify(verifications, never()).save(any());
 	}
 
+	private void refusalLogged(String reason) {
+		verify(checkLog).record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.REFUSED, reason,
+				VotingProofServiceTest.VOTER, VotingProofServiceTest.SOCIETY, null);
+	}
+
 	@ParameterizedTest(name = "{0} -> {1} {2}")
 	@CsvSource({
 		"EXPIRED,             REFUSED,     FRESHNESS_CHECK_FAILED",
@@ -80,6 +89,12 @@ class VotingProofCredentialFailureTest {
 		assertThat(result.status()).isEqualTo(status);
 		assertThat(result.reasonCode()).isEqualTo(reason);
 		nothingRecorded();
+		// A refusal is logged once with its reason. An unreachable provider is not a verdict, so it is not logged.
+		if (status == MembershipProofResult.Status.REFUSED) {
+			refusalLogged(reason);
+		} else {
+			verifyNoInteractions(checkLog);
+		}
 	}
 
 	@ParameterizedTest(name = "provider refuses with {0}")
@@ -95,6 +110,7 @@ class VotingProofCredentialFailureTest {
 		assertThat(result.status()).isEqualTo(MembershipProofResult.Status.REFUSED);
 		assertThat(result.reasonCode()).isEqualTo(code);
 		nothingRecorded();
+		refusalLogged(code);
 	}
 
 	@Test
@@ -107,6 +123,7 @@ class VotingProofCredentialFailureTest {
 		assertThat(result.status()).isEqualTo(MembershipProofResult.Status.EXPIRED);
 		assertThat(result.reasonCode()).isEqualTo("SESSION_EXPIRED");
 		nothingRecorded();
+		verifyNoInteractions(checkLog);
 	}
 
 	@Test
@@ -119,6 +136,6 @@ class VotingProofCredentialFailureTest {
 
 		assertThat(result.status()).isNotEqualTo(MembershipProofResult.Status.VERIFIED);
 		nothingRecorded();
-		verifyNoInteractions(provider);
+		verifyNoInteractions(provider, checkLog);
 	}
 }

@@ -11,6 +11,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.unswsoc.backend.entity.CredentialCheckResult;
+import com.unswsoc.backend.entity.CredentialCheckAction;
+import com.unswsoc.backend.service.CredentialCheckLog;
 import com.unswsoc.backend.entity.Event;
 import com.unswsoc.backend.entity.EventStatus;
 import com.unswsoc.backend.proof.CredWorksMembershipProofClient;
@@ -45,6 +48,7 @@ class EventCheckInServiceTest {
     private final CredWorksMembershipProofClient provider = mock(CredWorksMembershipProofClient.class);
     private final EventCheckInAccess access = mock(EventCheckInAccess.class);
     private final EventCheckInAdmission admission = mock(EventCheckInAdmission.class);
+    private final CredentialCheckLog checkLog = mock(CredentialCheckLog.class);
     private final EventRepository events = mock(EventRepository.class);
     private final AttendanceRecordRepository records = mock(AttendanceRecordRepository.class);
     private final Event event = mock(Event.class);
@@ -53,7 +57,7 @@ class EventCheckInServiceTest {
     private final CredWorksMembershipProofClient.Decision verified = new CredWorksMembershipProofClient.Decision(
             MembershipProofResult.Status.VERIFIED, null, member, society, BigDecimal.valueOf(NOW.plusSeconds(60).getEpochSecond()));
     private final EventCheckInService service = new EventCheckInService(config, store, provider, access, admission,
-            events, records, Clock.fixed(NOW, ZoneOffset.UTC));
+            events, records, checkLog, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void ready() {
@@ -85,6 +89,32 @@ class EventCheckInServiceTest {
         assertThat(result.status()).isEqualTo(EventCheckInResult.Status.REFUSED);
         assertThat(result.reasonCode()).isEqualTo("EVIDENCE_STALE");
         verify(store, never()).release(any(), any(), any(), any(), any(), anyBoolean());
+        verify(checkLog).record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, "EVIDENCE_STALE",
+                owner, society, eventId);
+    }
+
+    @Test
+    void admissionOutcomesAreLogged() {
+        var admitted = new EventCheckInResult(request, EventCheckInResult.Status.ADMITTED, null, false, NOW, "Member");
+        when(admission.admit(owner, society, eventId, request, claim, verified)).thenReturn(admitted);
+        assertThat(service.result(owner, society, eventId, request)).isEqualTo(admitted);
+        verify(checkLog).record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.PASSED,
+                CredentialCheckLog.VERIFIED, owner, society, eventId);
+
+        var already = new EventCheckInResult(request, EventCheckInResult.Status.ALREADY_CHECKED_IN, null, false, NOW,
+                "Member");
+        when(admission.admit(owner, society, eventId, request, claim, verified)).thenReturn(already);
+        assertThat(service.result(owner, society, eventId, request)).isEqualTo(already);
+        verify(checkLog, org.mockito.Mockito.times(2)).record(CredentialCheckAction.EVENT_CHECK_IN,
+                CredentialCheckResult.PASSED, CredentialCheckLog.VERIFIED, owner, society, eventId);
+
+        // Admission can refuse after the provider verified the proof; that verdict is logged too
+        var refused = new EventCheckInResult(request, EventCheckInResult.Status.REFUSED, "MEMBERSHIP_NOT_CURRENT",
+                false, null, null);
+        when(admission.admit(owner, society, eventId, request, claim, verified)).thenReturn(refused);
+        assertThat(service.result(owner, society, eventId, request)).isEqualTo(refused);
+        verify(checkLog).record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED,
+                "MEMBERSHIP_NOT_CURRENT", owner, society, eventId);
     }
 
     @Test
@@ -104,7 +134,7 @@ class EventCheckInServiceTest {
             when(clock.instant()).thenReturn(claim.expiresAt());
             return verified;
         });
-        var delayed = new EventCheckInService(config, store, provider, access, admission, events, records, clock);
+        var delayed = new EventCheckInService(config, store, provider, access, admission, events, records, checkLog, clock);
         assertThat(delayed.result(owner, society, eventId, request).status()).isEqualTo(EventCheckInResult.Status.EXPIRED);
         verifyNoInteractions(admission);
     }
@@ -118,7 +148,7 @@ class EventCheckInServiceTest {
         var unavailable = service.result(owner, society, eventId, request);
         assertThat(unavailable.status()).isEqualTo(EventCheckInResult.Status.UNAVAILABLE);
         assertThat(unavailable.toString()).doesNotContain("remote payload");
-        verifyNoInteractions(admission);
+        verifyNoInteractions(admission, checkLog);
         verify(store, never()).finish(any(), any(), any(), any(), any(), any(), any());
     }
 
