@@ -24,6 +24,14 @@ public interface SocietyRepository extends JpaRepository<Society, UUID> {
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<Society> findLockedById(UUID id);
 
+	/**
+	 * A shared lock: votes and ballots in the society can go ahead together, but a suspension waits for them to
+	 * finish, and they wait for a suspension in progress, so none of them acts on a status that is changing.
+	 */
+	@Lock(LockModeType.PESSIMISTIC_READ)
+	@Query("SELECT s FROM Society s WHERE s.id = :id")
+	Optional<Society> findSharedById(@Param("id") UUID id);
+
 	// Serialize complete profile replacements before loading the ordered links collection.
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("SELECT s FROM Society s WHERE s.id = :id")

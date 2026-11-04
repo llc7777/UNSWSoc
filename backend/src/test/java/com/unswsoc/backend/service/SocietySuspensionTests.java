@@ -11,7 +11,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
+import com.unswsoc.backend.dto.CreateVoteRequest;
 import com.unswsoc.backend.dto.ExecutiveSocietyResponse;
+import com.unswsoc.backend.dto.UpdateVoteRequest;
+import com.unswsoc.backend.dto.VoteResponse;
 import com.unswsoc.backend.dto.SocietySummaryResponse;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
@@ -24,6 +27,7 @@ import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
 import com.unswsoc.backend.exception.SocietyStatusConflictException;
+import com.unswsoc.backend.exception.SocietySuspendedException;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
@@ -54,6 +58,9 @@ class SocietySuspensionTests {
 
 	@Autowired
 	private MembershipReviewService reviews;
+
+	@Autowired
+	private VoteService votes;
 
 	@Autowired
 	private UserRepository users;
@@ -156,6 +163,25 @@ class SocietySuspensionTests {
 		assertTrue(listed.indexOf(suspended.getId()) < listed.indexOf(society.getId()));
 		assertFalse(listed.contains(pending.getId()));
 		assertThrows(AccessDeniedException.class, () -> service.manageable(executive.getId()));
+	}
+
+	@Test
+	void executivesCannotCreateOrEditVotesWhileSuspended() {
+		VoteResponse agm = votes.create(executive.getId(), society.getId(), agm());
+		service.suspend(admin.getId(), society.getId(), "Breach");
+
+		assertThrows(SocietySuspendedException.class, () -> votes.create(executive.getId(), society.getId(), agm()));
+		assertThrows(SocietySuspendedException.class, () -> votes.update(executive.getId(), society.getId(),
+				agm.voteId(), new UpdateVoteRequest("Edited", "", agm.opensAt(), agm.closesAt(),
+						agm.eligibilityCutoff(), List.of("Yes", "No"))));
+
+		service.reactivate(admin.getId(), society.getId());
+		assertEquals("AGM", votes.create(executive.getId(), society.getId(), agm()).title());
+	}
+
+	private static CreateVoteRequest agm() {
+		Instant opens = Instant.now().plus(1, ChronoUnit.DAYS);
+		return new CreateVoteRequest("AGM", "", opens, opens.plus(1, ChronoUnit.DAYS), opens, List.of("Yes", "No"));
 	}
 
 	@Test

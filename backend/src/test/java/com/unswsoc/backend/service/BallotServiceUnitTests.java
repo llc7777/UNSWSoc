@@ -21,6 +21,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
+import com.unswsoc.backend.entity.Society;
+import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.VerificationPurpose;
 import com.unswsoc.backend.entity.VerificationStatus;
@@ -32,6 +34,7 @@ import com.unswsoc.backend.exception.BallotRefusedException;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
+import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
@@ -64,14 +67,19 @@ class BallotServiceUnitTests {
 	private final CredentialVerificationResultRepository verifications =
 			mock(CredentialVerificationResultRepository.class);
 	private final VotingProofs proofs = mock(VotingProofs.class);
+	private final SocietyRepository societies = mock(SocietyRepository.class);
 	private final BallotService service = new BallotService(votes, options, ballots, participations, memberships, users,
-			verifications, proofs, roleAssignments, clockReading(time));
+			verifications, proofs, roleAssignments, societies, clockReading(time));
+	private final Society society = mock(Society.class);
 	private final Vote vote = mock(Vote.class);
 	private final Membership membership = mock(Membership.class);
 	private final UUID proofId = UUID.randomUUID();
 
 	@BeforeEach
 	void openVoteAndEligibleMember() {
+		when(society.getStatus()).thenReturn(SocietyStatus.APPROVED);
+		when(societies.findSharedById(SOCIETY)).thenReturn(Optional.of(society));
+		when(vote.getSociety()).thenReturn(society);
 		when(vote.getId()).thenReturn(VOTE);
 		when(vote.getStatus()).thenReturn(VoteStatus.OPEN);
 		when(vote.getOpensAt()).thenReturn(OPENS);
@@ -114,6 +122,30 @@ class BallotServiceUnitTests {
 						refused -> assertThat(refused.reason()).isEqualTo(BallotRefusal.VOTE_NOT_OPEN));
 		verify(participations, never()).saveAndFlush(any());
 		verify(ballots, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void aProofVerifiedBeforeTheSocietyWasSuspendedCannotCastABallot() {
+		lockHeldUntil(JUST_BEFORE_CLOSE);
+		when(society.getStatus()).thenReturn(SocietyStatus.SUSPENDED);
+
+		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
+				.isInstanceOfSatisfying(BallotRefusedException.class,
+						refused -> assertThat(refused.reason()).isEqualTo(BallotRefusal.SOCIETY_SUSPENDED));
+		verify(proofs, never()).consume(any(), any());
+		verify(participations, never()).saveAndFlush(any());
+		verify(ballots, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void aSuspendedSocietyIsRefusedBeforeTheWalletIsAsked() {
+		when(society.getId()).thenReturn(SOCIETY);
+		when(society.getStatus()).thenReturn(SocietyStatus.SUSPENDED);
+		when(votes.findById(VOTE)).thenReturn(Optional.of(vote));
+
+		assertThatThrownBy(() -> service.requireEligible(USER, SOCIETY, VOTE))
+				.isInstanceOfSatisfying(BallotRefusedException.class,
+						refused -> assertThat(refused.reason()).isEqualTo(BallotRefusal.SOCIETY_SUSPENDED));
 	}
 
 	@Test

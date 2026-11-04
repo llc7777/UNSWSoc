@@ -241,8 +241,8 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         >
           {load.suspensionReason !== null &&
             `Reason from the admin: "${load.suspensionReason}". `}
-          It is hidden from the society directory until an admin reactivates
-          it.
+          Votes are paused and it&apos;s hidden from the society directory
+          until an admin reactivates it.
         </AlertBanner>
       )}
       <div className="flex flex-wrap gap-3">
