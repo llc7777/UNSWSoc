@@ -268,6 +268,7 @@ A fresh environment contains the following records. Business dates and relations
 | `votes` | 2 |
 | `vote_options` | 4 |
 | `vote_ballots` | 3 |
+| `vote_participations` | 3 |
 | `membership_issuance_jobs` | 0; created when a new application is approved |
 
 | Activity | Society | Status | Mock participants |
@@ -277,13 +278,13 @@ A fresh environment contains the following records. Business dates and relations
 | Chess Activity Vote (`chess-activity`) | Chess | CLOSED | Alice and Emma each cast one ballot |
 | Coding Workshop Vote (`coding-workshop-topic`) | Coding | OPEN | Bob cast one ballot |
 
-Each vote has two options. Attendance records reference two EVENT_CHECK_IN / VALID results; ballots reference three VOTING_ELIGIBILITY / VALID results. These five activity results have no application link and contain no raw credential data.
+Each vote has two options. Attendance records reference two EVENT_CHECK_IN / VALID results; participation records reference three VOTING_ELIGIBILITY / VALID results. Anonymous ballots contain only the vote and option, with independent IDs and no user, verification or timestamp link. These five activity results have no application link and contain no raw credential data.
 
 Repeating the seeder fills missing fixtures using stable slugs and relationship keys. Existing user, membership, registration, event, and vote states remain authoritative. New activity records require an active user, approved society, and membership valid at the fixed fixture time. Cancelled registrations do not gain attendance records.
 
 ## Data model and API documentation
 
-The backend has 14 JPA entities and Spring Data repositories, plus an ordered
+The backend has 16 JPA entities and Spring Data repositories, plus an ordered
 `society_links` value collection owned by each society. STUDENT and ADMIN are
 global roles; EXECUTIVE is scoped to one society. Memberships are separate from
 applications; rejected applications may be followed by a new application, while at
@@ -298,7 +299,32 @@ needed for an in-flight presentation, not raw credentials.
 Society, membership and application APIs are implemented. Event, attendance and voting
 entities, repositories and fixtures support later features; their full REST workflows
 remain separate work. A ballot's composite foreign key prevents choosing an option
-from another vote. Issuance jobs preserve approval intent independently of the wallet.
+from another vote. Participation records enforce one vote per member separately
+from anonymous choices. Issuance jobs preserve approval intent independently of the wallet.
+
+### Ballot storage separation
+
+`vote_participations` records the vote, voter, optional successful wallet verification
+and cast time. Its unique `(vote_id, user_id)` key prevents duplicate voting.
+`vote_ballots` records only an independent random ID, vote and option. It has no
+voter, proof, participation ID or timestamp. Casting must write both records in the
+same database transaction; the existing vote lock also serializes ballot casting
+with executive edits. Results count anonymous ballots, while the owner-only voted
+status uses participation.
+
+V7 backfills participation from existing ballots, removes the identifying ballot
+columns and regenerates ballot IDs. It preserves participation, proof metadata and
+option totals. Applied migrations and the historical legacy-schema fingerprint
+remain unchanged. Existing backups, WAL or previously exported data may retain the
+old links; this migration does not erase them or provide cryptographic anonymity.
+V7 is provisional until checked against dev immediately before merge. Stop
+application writers during this schema upgrade and deploy matching application
+code together; old code still writes the removed ballot columns.
+
+This schema prerequisite does not complete #27 by itself. The casting and wallet
+proof MRs must use participation for duplicate checks, cast time and verification,
+and save each anonymous choice in the same transaction. Keep #27 open until those
+integrations and their acceptance checks land.
 
 springdoc-openapi discovers existing Spring MVC controllers automatically. Development
 Swagger and JSON documentation use the URLs above; production profiles disable them.
@@ -416,11 +442,15 @@ erDiagram
     }
     vote_ballots {
         uuid id PK
-        timestamptz cast_at
         uuid option_id FK
+        uuid vote_id FK
+    }
+    vote_participations {
+        uuid id PK
         uuid vote_id FK
         uuid user_id FK
         uuid verification_result_id FK "nullable"
+        timestamptz cast_at
     }
     membership_issuance_jobs {
         uuid id PK
@@ -454,8 +484,9 @@ erDiagram
     votes ||..o{ vote_options : vote_id
     vote_options ||..o{ vote_ballots : option_id
     votes ||..o{ vote_ballots : vote_id
-    users ||..o{ vote_ballots : user_id
-    credential_verification_results o|..o{ vote_ballots : verification_result_id
+    votes ||..o{ vote_participations : vote_id
+    users ||..o{ vote_participations : user_id
+    credential_verification_results o|..o{ vote_participations : verification_result_id
     membership_applications ||..o| membership_issuance_jobs : application_id
     memberships ||..o{ membership_issuance_jobs : membership_id
 ```
@@ -580,11 +611,13 @@ process; multiple replicas require shared admission state or equivalent gateway 
 | `vote_options` | `position` | `integer` | No |  |
 | `vote_options` | `vote_id` | `uuid` | No | FK -> `votes.id` |
 | `vote_ballots` | `id` | `uuid` | No | PK |
-| `vote_ballots` | `cast_at` | `timestamp(6) with time zone` | No |  |
 | `vote_ballots` | `option_id` | `uuid` | No | Composite FK (`option_id`, `vote_id`) -> `vote_options(id, vote_id)` |
 | `vote_ballots` | `vote_id` | `uuid` | No | FK -> `votes.id`; composite FK -> `vote_options.vote_id` |
-| `vote_ballots` | `user_id` | `uuid` | No | FK -> `users.id` |
-| `vote_ballots` | `verification_result_id` | `uuid` | Yes | FK -> `credential_verification_results.id` |
+| `vote_participations` | `id` | `uuid` | No | PK |
+| `vote_participations` | `vote_id` | `uuid` | No | FK -> `votes.id` |
+| `vote_participations` | `user_id` | `uuid` | No | FK -> `users.id` |
+| `vote_participations` | `verification_result_id` | `uuid` | Yes | FK -> `credential_verification_results.id` |
+| `vote_participations` | `cast_at` | `timestamp(6) with time zone` | No |  |
 | `membership_issuance_jobs` | `id` | `uuid` | No | PK; future issuance operation ID |
 | `membership_issuance_jobs` | `application_id` | `uuid` | No | UNIQUE; FK -> `membership_applications.id` |
 | `membership_issuance_jobs` | `membership_id` | `uuid` | No | FK -> `memberships.id` |
@@ -629,7 +662,7 @@ process; multiple replicas require shared admission state or equivalent gateway 
 | `vote_options` | `uk_vote_option_position` | UNIQUE (`vote_id`, `position`) |
 | `vote_options` | `uk_vote_option_id_vote` | UNIQUE (`id`, `vote_id`) |
 | `vote_options` | CHECK | `position >= 1` |
-| `vote_ballots` | `uk_vote_ballot_vote_user` | UNIQUE (`vote_id`, `user_id`) |
+| `vote_participations` | `uk_vote_participation_vote_user` | UNIQUE (`vote_id`, `user_id`) |
 | `vote_ballots` | `fk_vote_ballot_option` | FOREIGN KEY (`option_id`, `vote_id`) REFERENCES `vote_options(id, vote_id)` |
 | `membership_issuance_jobs` | `uk_issuance_job_application` | UNIQUE (`application_id`) |
 | `membership_issuance_jobs` | `idx_issuance_job_waiting` | INDEX (`status`, `queued_at`) |
@@ -701,6 +734,9 @@ The real adapter, authorized wallet handoff and recovery worker require further
 commits. This story is not complete until real issuance is wired and verified.
 
 ## Project structure
+
+Prepare an offline operator proposal for the three-claim membership contract with
+the [membership runtime handoff guide](docs/membership-runtime-handoff.md).
 
 The executive membership proof flow, API, separate verifier configuration and
 remaining real-wallet acceptance are documented in [Membership proof](docs/membership-proof.md).
@@ -778,6 +814,28 @@ MR without rewriting history. Do not push directly to either shared branch.
 
 The `merge-request-target` CI job rejects feature and fix MRs targeting `main`.
 A Maintainer must enable **Pipelines must succeed** for this to block merges.
+
+## Credential failure coverage (H18CBANANA-36)
+
+The portal must refuse every kind of failed credential and never treat a failure as success. Each case below
+has an automated test that runs in `backend-check` on every merge request. In the report each parameterised
+test is named after its case, for example `wrong society: the membership does not exist`.
+
+| Case | Sign-in | Membership proof | Check-in | Voting |
+|---|---|---|---|---|
+| Expired | `SignInRefusalTest`, `RefusalCodesTest` | `MembershipProofCredentialFailureTest`, `MembershipProofServiceTest` | not built yet (#23) | not built yet (#27) |
+| Revoked | `SignInRefusalTest`, `RefusalCodesTest` | `MembershipProofCredentialFailureTest`, `MembershipProofServiceTest` | not built yet (#23) | not built yet (#27) |
+| Wrong society | not applicable (an identity credential is not tied to a society) | `MembershipProofCredentialFailureTest` | not built yet (#23) | not built yet (#27) |
+| Untrusted issuer | `SignInRefusalTest`, `CredWorksVcPlatformClientTest` | `MembershipProofCredentialFailureTest`, `CredWorksMembershipProofClientTest` | not built yet (#23) | not built yet (#27) |
+| Tampered | `SignInRefusalTest` | `MembershipProofCredentialFailureTest`, `CredWorksMembershipProofClientTest` | not built yet (#23) | not built yet (#27) |
+| Replayed | `SignInRefusalTest`, `AuthServiceTest`, `RedisSignInCoordinatorTest` | `MembershipProofCredentialFailureTest`, `RedisMembershipProofStoreTest` | not built yet (#23) | not built yet (#27) |
+| Timed out | `SignInRefusalTest`, `CredWorksVcPlatformClientTest` | `MembershipProofCredentialFailureTest`, `RedisMembershipProofStoreTest` | not built yet (#23) | not built yet (#27) |
+
+Check-in and voting are not implemented, so they cannot be tested yet. When #23 and #27 land, each should add its own
+rows to this table and call the same membership proof, so a failed credential there is refused the same way.
+
+To read the results, open a merge request's **Tests** tab (GitLab builds it from the JUnit files the CI job
+uploads) or `backend/build/reports/tests/test/index.html` after a local run.
 
 ## GitLab CI
 
