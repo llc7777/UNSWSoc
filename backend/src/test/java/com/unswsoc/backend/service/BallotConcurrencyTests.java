@@ -11,21 +11,27 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 
 import com.unswsoc.backend.dto.MyBallotResponse;
+import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
+import com.unswsoc.backend.entity.VerificationPurpose;
+import com.unswsoc.backend.entity.VerificationStatus;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteOption;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.BallotRefusedException;
+import com.unswsoc.backend.exception.BallotRefusal;
+import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,6 +60,11 @@ class BallotConcurrencyTests {
 		Clock clock() {
 			return Clock.systemUTC();
 		}
+
+		@Bean
+		FakeVotingProofs votingProofs() {
+			return new FakeVotingProofs();
+		}
 	}
 
 	@Autowired
@@ -77,11 +88,21 @@ class BallotConcurrencyTests {
 	@Autowired
 	private VoteBallotRepository castBallots;
 
+	@Autowired
+	private VoteParticipationRepository castParticipations;
+
+	@Autowired
+	private CredentialVerificationResultRepository verifications;
+
+	@Autowired
+	private FakeVotingProofs proofs;
+
 	private Society society;
 	private User member;
 	private Membership membership;
 	private Vote vote;
 	private VoteOption option;
+	private CredentialVerificationResult proof;
 
 	@BeforeEach
 	void openVote() {
@@ -94,11 +115,17 @@ class BallotConcurrencyTests {
 				now.minus(1, ChronoUnit.HOURS), now.plus(1, ChronoUnit.DAYS), now.minus(1, ChronoUnit.HOURS),
 				VoteStatus.OPEN));
 		option = options.save(new VoteOption(vote, "Alex", 1));
+		// One wallet proof: the first click uses it, the second finds the ballot already cast
+		proof = verifications.save(new CredentialVerificationResult(member, null,
+				VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.VALID, now));
+		proofs.allow(member.getId(), vote.getId(), proof.getId());
 	}
 
 	@AfterEach
 	void cleanUp() {
 		castBallots.deleteAll(castBallots.findAllByVoteId(vote.getId()));
+		castParticipations.deleteAll(castParticipations.findAllByVoteId(vote.getId()));
+		verifications.delete(proof);
 		options.deleteAll(options.findAllByVoteIdOrderByPositionAsc(vote.getId()));
 		votes.delete(vote);
 		memberships.delete(membership);
@@ -117,6 +144,20 @@ class BallotConcurrencyTests {
 		assertThat(outcomes).filteredOn(MyBallotResponse.class::isInstance).hasSize(1);
 		assertThat(outcomes).filteredOn(BallotRefusedException.class::isInstance).hasSize(1);
 		assertThat(castBallots.countByVoteId(vote.getId())).isEqualTo(1);
+		assertThat(castParticipations.countByVoteId(vote.getId())).isEqualTo(1);
+		var ballot = castBallots.findAllByVoteId(vote.getId()).getFirst();
+		var participation = castParticipations.findByVoteIdAndUserId(vote.getId(), member.getId()).orElseThrow();
+		assertThat(ballot.getId()).isNotNull().isNotEqualTo(participation.getId());
+		assertThat(ballot.getOption().getId()).isEqualTo(option.getId());
+		assertThat(participation.getUser().getId()).isEqualTo(member.getId());
+		assertThat(participation.getVerificationResult().getId()).isEqualTo(proof.getId());
+		assertThat(outcomes).filteredOn(MyBallotResponse.class::isInstance).singleElement().satisfies(outcome -> {
+			MyBallotResponse response = (MyBallotResponse) outcome;
+			assertThat(response.castAt()).isNull();
+		});
+		assertThat(outcomes).filteredOn(BallotRefusedException.class::isInstance).singleElement().satisfies(outcome -> {
+			assertThat(((BallotRefusedException) outcome).reason()).isEqualTo(BallotRefusal.ALREADY_VOTED);
+		});
 	}
 
 	private CompletableFuture<Object> castTogether(CyclicBarrier together) {
