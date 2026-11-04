@@ -298,7 +298,7 @@ class ActivityDataSeedingTests {
 		assertThrows(IllegalArgumentException.class, () -> new Event("invalid-event", event(CHESS_EVENT).getSociety(),
 				"Invalid event", "Mock", "Mock location", FIXTURE_TIME, FIXTURE_TIME, EventStatus.DRAFT));
 		assertThrows(IllegalArgumentException.class, () -> new Vote("invalid-vote", vote(CHESS_VOTE).getSociety(),
-				"Invalid vote", "Mock", FIXTURE_TIME, FIXTURE_TIME, VoteStatus.DRAFT));
+				"Invalid vote", "Mock", FIXTURE_TIME, FIXTURE_TIME, FIXTURE_TIME, VoteStatus.DRAFT));
 		assertThrows(IllegalArgumentException.class, () -> new VoteOption(vote(CHESS_VOTE), "Invalid position", 0));
 	}
 
@@ -359,8 +359,8 @@ class ActivityDataSeedingTests {
 		assertEquals(Set.of("id", "user_id", "event_id", "status", "registered_at"), columns("event_registrations"));
 		assertEquals(Set.of("id", "event_id", "user_id", "verification_result_id", "checked_in_at"),
 				columns("attendance_records"));
-		assertEquals(Set.of("id", "slug", "society_id", "title", "description", "opens_at", "closes_at", "status"),
-				columns("votes"));
+		assertEquals(Set.of("id", "slug", "society_id", "title", "description", "opens_at", "closes_at",
+				"eligibility_cutoff", "status"), columns("votes"));
 		assertEquals(Set.of("id", "vote_id", "label", "position"), columns("vote_options"));
 		assertEquals(Set.of("id", "vote_id", "option_id", "user_id", "verification_result_id", "cast_at"),
 				columns("vote_ballots"));

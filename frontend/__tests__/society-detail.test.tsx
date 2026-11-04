@@ -43,11 +43,16 @@ function membership(status: "ACTIVE" | "EXPIRED" | "REVOKED") {
 
 type Routes = Record<string, (init?: RequestInit) => Response>;
 
+// Most tests are about one state, so an empty membership list is the default
+const DEFAULT_ROUTES: Routes = {
+  "GET /api/me/memberships": () => json([]),
+};
+
 // Matches on method + path, e.g. "GET /api/societies/chess-id"
 function backend(routes: Routes) {
   fetchMock.mockImplementation(async (input, init) => {
     const key = `${init?.method ?? "GET"} ${String(input)}`;
-    const route = routes[key];
+    const route = routes[key] ?? DEFAULT_ROUTES[key];
     return route ? route(init) : json({}, 404);
   });
 }
@@ -282,4 +287,137 @@ test("a refused application explains why and shows the current state", async () 
   ).toBeDefined();
   expect(await screen.findByText("Application pending")).toBeDefined();
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a failed membership check pauses applying until it is retried", async () => {
+  let checks = 0;
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([application("APPROVED")]),
+    "GET /api/me/memberships": () =>
+      checks++ === 0
+        ? json({ status: 500 }, 500)
+        : json([membership("ACTIVE")]),
+  });
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(
+    await screen.findByText(
+      "We couldn't check your membership for this society, so applying is paused.",
+    ),
+  ).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Apply to join" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+  expect(
+    await screen.findByText(
+      "You are a member of this society until 31 Dec 2026.",
+    ),
+  ).toBeDefined();
+});
+
+test("a failed application check also pauses applying", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json({ status: 500 }, 500),
+  });
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(
+    await screen.findByText(
+      "We couldn't check your membership for this society, so applying is paused.",
+    ),
+  ).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Apply to join" })).toBeNull();
+});
+
+test("an open page shows the membership as expired once it ends", async () => {
+  let checks = 0;
+  const endsSoon = new Date(Date.now() + 200).toISOString();
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([application("APPROVED")]),
+    "GET /api/me/memberships": () =>
+      checks++ === 0
+        ? json([{ ...membership("ACTIVE"), expiresAt: endsSoon }])
+        : json([membership("EXPIRED")]),
+  });
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(
+    await screen.findByText(/You are a member of this society until/),
+  ).toBeDefined();
+  expect(
+    await screen.findByText(
+      "Your membership expired on 31 Dec 2026. Apply again to renew it.",
+      {},
+      { timeout: 3000 },
+    ),
+  ).toBeDefined();
+});
+
+test("returning to the page checks membership again", async () => {
+  let checks = 0;
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([]),
+    "GET /api/me/memberships": () =>
+      json(checks++ === 0 ? [] : [membership("ACTIVE")]),
+  });
+  render(<SocietyDetail societyId="chess-id" />);
+
+  await screen.findByText(
+    "Open to all current UNSW students. Executives will review your application.",
+  );
+  fireEvent.focus(window);
+
+  expect(
+    await screen.findByText(
+      "You are a member of this society until 31 Dec 2026.",
+    ),
+  ).toBeDefined();
+});
+
+test("members see the society's votes on its page", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([application("APPROVED")]),
+    "GET /api/societies/chess-id/votes": () =>
+      json([
+        {
+          voteId: "v-1",
+          societyId: "chess-id",
+          title: "Who should be president?",
+          description: "",
+          opensAt: "2020-01-01T00:00:00Z",
+          closesAt: "2020-01-08T00:00:00Z",
+          eligibilityCutoff: "2020-01-01T00:00:00Z",
+          status: "OPEN",
+          options: [
+            { optionId: "o-1", label: "Emma", position: 1 },
+            { optionId: "o-2", label: "Alice", position: 2 },
+          ],
+          ballotCount: 2,
+        },
+      ]),
+  });
+
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(await screen.findByText("Who should be president?")).toBeDefined();
+  expect(screen.getByText("Closed")).toBeDefined();
+});
+
+test("non-members don't see a votes section", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([]),
+    "GET /api/societies/chess-id/votes": () => json({}, 403),
+  });
+
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(await screen.findByText("Chess Society")).toBeDefined();
+  expect(screen.queryByRole("heading", { name: "Votes" })).toBeNull();
 });
