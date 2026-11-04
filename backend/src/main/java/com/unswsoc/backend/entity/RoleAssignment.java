@@ -30,6 +30,9 @@ import org.hibernate.annotations.Check;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class RoleAssignment {
 
+	/** The executive title that can never be left empty: the last one stays until another is assigned. */
+	public static final String PRESIDENT_TITLE = "President";
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.UUID)
 	private UUID id;
@@ -60,6 +63,11 @@ public class RoleAssignment {
 		this.society = society;
 		this.title = title;
 		validateScope();
+	}
+
+	/** Whether this is a President assignment. The title is compared ignoring case, as it always was. */
+	public boolean isPresident() {
+		return PRESIDENT_TITLE.equalsIgnoreCase(title);
 	}
 
 	// PostgreSQL treats NULL scopes as equal in the unique index above.

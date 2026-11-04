@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 
+import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.dto.AssignExecutiveRequest;
 import com.unswsoc.backend.dto.SocietyExecutiveResponse;
 import com.unswsoc.backend.entity.Membership;
@@ -13,7 +14,6 @@ import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.exception.ExecutiveNotFoundException;
 import com.unswsoc.backend.exception.ExecutiveRoleConflictException;
 import com.unswsoc.backend.exception.MembershipNotFoundException;
-import com.unswsoc.backend.exception.NotSocietyExecutiveException;
 import com.unswsoc.backend.exception.NotSocietyPresidentException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
 import com.unswsoc.backend.repository.MembershipRepository;
@@ -27,20 +27,20 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ExecutiveService {
 
-	static final String PRESIDENT = "President";
-
 	private final SocietyRepository societies;
 	private final RoleAssignmentRepository assignments;
 	private final RoleRepository roles;
 	private final MembershipRepository memberships;
+	private final AccessPolicy access;
 	private final Clock clock;
 
 	public ExecutiveService(SocietyRepository societies, RoleAssignmentRepository assignments, RoleRepository roles,
-			MembershipRepository memberships, Clock clock) {
+			MembershipRepository memberships, AccessPolicy access, Clock clock) {
 		this.societies = societies;
 		this.assignments = assignments;
 		this.roles = roles;
 		this.memberships = memberships;
+		this.access = access;
 		this.clock = clock;
 	}
 
@@ -49,9 +49,7 @@ public class ExecutiveService {
 		if (!societies.existsById(societyId)) {
 			throw new SocietyNotFoundException(societyId);
 		}
-		if (!assignments.existsByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId)) {
-			throw new NotSocietyExecutiveException();
-		}
+		access.requireExecutiveOf(userId, societyId);
 		// Mapped here, inside the transaction: open-in-view is off, so each user can't be loaded after it closes
 		return assignments.findAllBySocietyIdAndRoleNameOrderByTitleAsc(societyId, RoleName.EXECUTIVE).stream()
 				.map(assignment -> SocietyExecutiveResponse.from(assignment, userId))
@@ -84,9 +82,7 @@ public class ExecutiveService {
 		requirePresident(presidentId, societyId);
 		RoleAssignment assignment = assignments.findByIdAndSocietyIdAndRoleName(assignmentId, societyId,
 				RoleName.EXECUTIVE).orElseThrow(() -> new ExecutiveNotFoundException(assignmentId));
-		if (isPresident(assignment)
-				&& assignments.countBySocietyIdAndRoleNameAndTitleIgnoreCase(societyId, RoleName.EXECUTIVE,
-						PRESIDENT) == 1) {
+		if (assignments.isOnlyPresident(assignment)) {
 			throw new ExecutiveRoleConflictException("Assign another president before removing the last one");
 		}
 		assignments.delete(assignment);
@@ -99,14 +95,10 @@ public class ExecutiveService {
 
 	private void requirePresident(UUID userId, UUID societyId) {
 		boolean president = assignments.findByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId)
-				.filter(ExecutiveService::isPresident)
+				.filter(RoleAssignment::isPresident)
 				.isPresent();
 		if (!president) {
 			throw new NotSocietyPresidentException();
 		}
-	}
-
-	static boolean isPresident(RoleAssignment assignment) {
-		return PRESIDENT.equalsIgnoreCase(assignment.getTitle());
 	}
 }

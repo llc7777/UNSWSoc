@@ -41,16 +41,17 @@ check and the change see the same state.
 
 | Decision | Where it is made today | Exception on refusal |
 |---|---|---|
-| Executive of this society | `MembershipReviewService.requireExecutive` (own copy, still to share) | `AccessDeniedException` (generic message) |
+| Executive of this society | `MembershipReviewService.requireExecutive`, using `access.isExecutiveOf(userId, societyId)` | `AccessDeniedException` (generic message, kept) |
 | Executive of this society | `VoteService` (create, edit) via `access.requireExecutiveOf(userId, societyId)` (shared in this MR) | `NotSocietyExecutiveException` |
 | Executive of this society | `SocietyProfileService.editableSociety` via `access.requireExecutiveOf(userId, societyId)` (shared in this MR) | `NotSocietyExecutiveException` |
-| Executive of this society | `ExecutiveService.list` (own copy, still to share) | `NotSocietyExecutiveException` |
-| Executive, active user, approved society | `MembershipProofService.authorize` | `AccessDeniedException` (generic message) |
-| President of this society | `ExecutiveService.requirePresident` | `NotSocietyPresidentException` |
+| Executive of this society | `ExecutiveService.list` via `access.requireExecutiveOf(userId, societyId)` | `NotSocietyExecutiveException` |
+| Executive, active user, approved society | `MembershipProofService.authorize`, executive part via `access.isExecutiveOf(userId, societyId)` | `AccessDeniedException` (generic message, kept) |
+| President of this society | `ExecutiveService.requirePresident`, using `RoleAssignment.isPresident()` | `NotSocietyPresidentException` |
+| Not the last President | `ExecutiveService.remove` and `MembershipReviewService.revoke`, using `RoleAssignmentRepository.isOnlyPresident` | `ExecutiveRoleConflictException`, `LastPresidentException` |
 | Current member or executive can see votes | `VoteService.list` (executive via `access.isExecutiveOf`, member via `Membership.isCurrentAt`) | `NotSocietyMemberException` |
 | Current member or executive can ask "have I voted" | `BallotService.mine` (member via `Membership.isCurrentAt`) | `BallotRefusedException(NOT_A_MEMBER)` |
 | Current member may cast a ballot, with the reason it fails | `BallotService.whyNotCurrent` (built on `Membership.isCurrentAt`) | `BallotRefusedException` with a refusal code |
-| Admin decides a society request | URL rule (`/admin/**`); no method-level check found | 403 from the security handler |
+| Admin decides or lists society requests | URL rule (`/admin/**`) and a service re-check: `SocietyService.requireAdmin` (pending, approve, reject) and `SocietySuspensionService.requireAdmin` (suspension actions) | 403 from the security handler, or `AccessDeniedException` from the service |
 
 ## What is deliberate defence in depth (keep)
 - **Controller check plus service check** on society profile edits. The service comment says why: it checks the
@@ -60,22 +61,29 @@ check and the change see the same state.
 - **Re-checking after taking the society lock** in `MembershipReviewService`: the caller's role may have been
   removed while waiting, so the check before the lock is not enough.
 - **Per-request role reload** in layer 1, even though the session already holds roles.
+- **URL rule plus service re-check** for admin actions. `AdminSocietyController` has no method annotation, so the
+  service check is the second layer, and it must stay.
 
 ## Overlap that is accidental (candidates to share)
-Status in this MR: items 1 and 2 are partly done, item 3 is not started.
+Status in this MR: items 1 to 3 are done. Item 4 is a candidate left for later.
 
 1. **"Is this user an executive of this society" was written six times** with the same repository call
    (`existsByUserIdAndRoleNameAndSocietyId(..., EXECUTIVE, ...)`), refusing with two different exception types
    and three different messages. *Done here for `VoteService` and `SocietyProfileService`, which now use the
-   explicit-user `AccessPolicy` predicate.* Still separate copies: `MembershipReviewService.requireExecutive`,
-   `ExecutiveService.list` and `MembershipProofService.authorize`. These follow !64.
+   explicit-user `AccessPolicy` predicate.* The remaining copies in `MembershipReviewService.requireExecutive`,
+   `ExecutiveService.list` and `MembershipProofService.authorize` now use it too, after !64 merged. Each keeps its
+   own exception and message, so what callers see is unchanged.
 2. **"Is this membership current" was written twice**, as `VoteService.isCurrent` and `ExecutiveService.isCurrent`,
    with the same body (`statusAt(now) == ACTIVE` and the term has started). *Done here:* the rule is
    `Membership.isCurrentAt(now)`, `VoteService`, `ExecutiveService` and `BallotService` all use it, and
    `VoteService.isCurrent` is removed. `BallotService.whyNotCurrent` only works out the reason on top of it.
-3. **"President" is a title string** (`ExecutiveService.PRESIDENT`, compared ignoring case) used by
-   `ExecutiveService` and `SocietyService.makeFirstPresident`. The predicate for "is a president" and "is the last
-   president" belongs next to the role assignment, not inside one service.
+3. **"President" was a title string** (`ExecutiveService.PRESIDENT`, compared ignoring case) used by
+   `ExecutiveService`, `SocietyService.makeFirstPresident` and the revoke rule. *Done here:* the title is
+   `RoleAssignment.PRESIDENT_TITLE`, "is a president" is `RoleAssignment.isPresident()`, and "is the only
+   president" is `RoleAssignmentRepository.isOnlyPresident`, used by both the executive removal and revoke rules.
+4. **"Is this user a portal admin" is written twice**, as `SocietyService.requireAdmin` and
+   `SocietySuspensionService.requireAdmin`, with the same repository call and different messages. Not changed in
+   this MR; a later candidate for an `AccessPolicy` predicate.
 
 ## Consolidation
 Implemented in this MR:
@@ -84,15 +92,18 @@ Implemented in this MR:
   `SocietyProfileService`. `AccessPolicy.isExecutiveOf(societyId)` is a thin wrapper over the same predicate.
 - The "current membership" rule on `Membership` (`isCurrentAt`), replacing the two copies.
 
-Not done yet, after !64:
-- Make `MembershipReviewService`, `ExecutiveService.list` and `MembershipProofService` use the explicit-user
-  `AccessPolicy` predicate.
-- Move "is a president" and "last president" next to the role assignment and use them from `ExecutiveService`,
+Also implemented in this MR, after !64 merged:
+- `MembershipReviewService`, `ExecutiveService.list` and `MembershipProofService` use the explicit-user
+  `AccessPolicy` predicate. `MembershipReviewService` and `MembershipProofService` still throw
+  `AccessDeniedException` with their original messages, so the response a caller sees does not change.
+- "Is a president" and "only president" live next to the role assignment and are used by `ExecutiveService`,
   `SocietyService` and the revoke rule.
-- Keep every check listed under "deliberate defence in depth". The change replaces copies, not layers.
-- Verify with the existing access tests (`RoleAccessTest`, `RoleRefreshFilterTest`, the controller and service
-  access tests). Add a test only for a concrete gap.
+
+Every check listed under "deliberate defence in depth" is kept. The change replaces copies, not layers. It is
+verified with the existing access tests; no new test was added because no concrete gap turned up.
 
 ## Coordination
-The proposed changes touch `MembershipReviewService` and `ExecutiveService`, which the open revoke MR (!64) also
-changes. Do the code consolidation after !64 merges, or rebase on it, to avoid conflicting edits.
+The consolidation touches `MembershipReviewService` and `ExecutiveService`, which the revoke MR (!64) also changed.
+!64 has merged, so this MR is built on it. Pending MRs that still call `VoteService.isCurrent` or
+`ExecutiveService.isPresident` must switch to `Membership.isCurrentAt` and `RoleAssignment.isPresident` when they
+sync with `dev`.

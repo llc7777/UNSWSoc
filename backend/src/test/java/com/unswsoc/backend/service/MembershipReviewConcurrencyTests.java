@@ -11,6 +11,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.MembershipApplication;
 import com.unswsoc.backend.entity.MembershipStatus;
@@ -51,7 +52,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import(MembershipReviewService.class)
+@Import({MembershipReviewService.class, AccessPolicy.class})
 class MembershipReviewConcurrencyTests {
 
 	@TestConfiguration
