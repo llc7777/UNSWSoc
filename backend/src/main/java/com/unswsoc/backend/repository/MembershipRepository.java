@@ -11,12 +11,23 @@ import com.unswsoc.backend.entity.RoleName;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface MembershipRepository extends JpaRepository<Membership, UUID> {
 
 	Optional<Membership> findByUserIdAndSocietyId(UUID userId, UUID societyId);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<Membership> findLockedByUserIdAndSocietyId(UUID userId, UUID societyId);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<Membership> findLockedById(UUID id);
+
+	@Query("SELECT member FROM Membership member WHERE COALESCE(member.credentialReference, member.id) = :reference")
+	Optional<Membership> findByEffectiveCredentialReference(@Param("reference") UUID reference);
 
 	List<Membership> findAllByUserId(UUID userId);
 
@@ -32,7 +43,7 @@ public interface MembershipRepository extends JpaRepository<Membership, UUID> {
 			LEFT JOIN User requester ON requester.id = :requester
 			LEFT JOIN RoleAssignment assignment ON assignment.user.id = :requester
 			    AND assignment.society.id = society.id AND assignment.role.name = :executive
-			WHERE member.id = :membership
+			WHERE COALESCE(member.credentialReference, member.id) = :membership
 			""")
 	Optional<MembershipProofSnapshot> findProofSnapshot(@Param("membership") UUID membership,
 			@Param("requester") UUID requester, @Param("executive") RoleName executive);
