@@ -33,7 +33,7 @@ function saveProblem(error: unknown) {
 }
 
 /**
- * H18CBANANA-21: an executive edits an event that hasn't started or been cancelled. Registered students
+ * an executive edits an event that hasn't started or been cancelled. Registered students
  * see the new details, and that it changed.
  */
 export function EditEvent({

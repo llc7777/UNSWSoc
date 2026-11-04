@@ -65,7 +65,7 @@ export async function loadCheckInEvents(
   societyId: string,
   signal: AbortSignal,
 ): Promise<SocietyEventResponse[]> {
-  const value = await json(eventsPath(societyId), signal);
+  const value = await json(`${eventsPath(societyId)}/check-in`, signal);
   if (
     !Array.isArray(value) ||
     !value.every(

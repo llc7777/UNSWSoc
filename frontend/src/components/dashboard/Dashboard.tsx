@@ -28,7 +28,7 @@ const STATUS_BADGE = {
   REJECTED: "rejected",
 } as const satisfies Record<ApplicationStatus, string>;
 
-/** Landing page after sign-in (H18CBANANA-4).
+/** Landing page after sign-in.
  **/
 export function Dashboard() {
   const { me } = useAuth();

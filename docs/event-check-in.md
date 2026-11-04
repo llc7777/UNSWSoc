@@ -73,7 +73,7 @@ Base path: `/societies/{societyId}/events`.
 
 | Method and suffix | Purpose |
 | --- | --- |
-| `GET /` | Events with their server-calculated `running` flag. |
+| `GET /check-in` | Events with their server-calculated `running` flag. |
 | `GET /{eventId}/attendance` | Recorded attendance: `attendanceId`, `displayName`, `checkedInAt`. |
 | `POST /{eventId}/check-ins` | Start or resume a request: `requestId`, `walletUri`, `requestedClaims`, `expiresAt`, `simulated`. |
 | `POST /{eventId}/check-ins/{requestId}/result` | Read the decision for that executive and event. |
