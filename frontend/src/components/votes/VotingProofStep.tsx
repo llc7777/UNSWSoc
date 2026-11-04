@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
+import { ApiError } from "@/lib/api";
 import type {
   MembershipProofRequest,
   MembershipProofResult,
@@ -18,12 +19,17 @@ const SIMULATED_OUTCOMES: { outcome: SimulationOutcome; label: string }[] = [
   { outcome: "WRONG_SOCIETY", label: "Credential for another society" },
 ];
 
+// Asking again won't change these answers
+const FINAL_STATUSES = [403, 404, 409, 428];
+
 function refusal(result: MembershipProofResult) {
   if (result.status === "EXPIRED") {
     return "The membership check expired. Start it again.";
   }
   if (result.status === "UNAVAILABLE") {
-    return "We couldn't reach the membership verifier. Try again.";
+    return result.reasonCode === "PROOF_NOT_RECORDED"
+      ? "We couldn't save your membership check. Try again."
+      : "We couldn't reach the membership verifier. Try again.";
   }
   switch (result.reasonCode) {
     case "FRESHNESS_CHECK_FAILED":
@@ -34,8 +40,16 @@ function refusal(result: MembershipProofResult) {
       return "That credential isn't for this society.";
     case "NOT_VOTERS_MEMBERSHIP":
       return "That credential belongs to someone else.";
-    case "MEMBERSHIP_NOT_CURRENT":
-      return "That membership isn't current for this vote.";
+    case "MEMBERSHIP_EXPIRED":
+      return "That membership has expired, so it can't be used to vote.";
+    case "MEMBERSHIP_REVOKED":
+      return "That membership has been revoked, so it can't be used to vote.";
+    case "MEMBERSHIP_NOT_STARTED":
+      return "That membership hasn't started yet.";
+    case "JOINED_AFTER_CUTOFF":
+      return "That membership started after this vote's cut-off.";
+    case "ACCOUNT_SUSPENDED":
+      return "This account has been suspended, so it can't vote.";
     default:
       return "Your membership credential couldn't be verified.";
   }
@@ -62,6 +76,14 @@ export function VotingProofStep({
   const [problem, setProblem] = useState<string>();
   const [attempt, setAttempt] = useState(0);
 
+  // Keep the latest callbacks without restarting the check when the parent re-renders
+  const onVerifiedRef = useRef(onVerified);
+  const onFailedRef = useRef(onFailed);
+  useEffect(() => {
+    onVerifiedRef.current = onVerified;
+    onFailedRef.current = onFailed;
+  });
+
   useEffect(() => {
     const controller = new AbortController();
     startVotingProof(societyId, voteId, controller.signal)
@@ -69,13 +91,14 @@ export function VotingProofStep({
         if (!controller.signal.aborted) setRequest(created);
       })
       .catch((failure: unknown) => {
-        if (!controller.signal.aborted) onFailed(failure);
+        if (!controller.signal.aborted) onFailedRef.current(failure);
       });
     return () => controller.abort();
-  }, [societyId, voteId, attempt, onFailed]);
+  }, [societyId, voteId, attempt]);
 
   useEffect(() => {
-    if (request === undefined) return;
+    // In test mode the outcome buttons answer directly; a background poll would only race them
+    if (request === undefined || request.simulated) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const deadline = Date.parse(request.expiresAt);
@@ -90,25 +113,34 @@ export function VotingProofStep({
         );
         if (controller.signal.aborted) return;
         if (answer.status === "VERIFIED") {
-          onVerified();
+          onVerifiedRef.current();
           return;
         }
         if (answer.status !== "PENDING") {
           setProblem(refusal(answer));
           return;
         }
-      } catch {
+      } catch (failure) {
         if (controller.signal.aborted) return;
+        // A refusal won't change by asking again: hand it to the ballot to explain
+        if (
+          failure instanceof ApiError &&
+          FINAL_STATUSES.includes(failure.status)
+        ) {
+          onFailedRef.current(failure);
+          return;
+        }
       }
       // Ask once more just after the deadline, in case the wallet answered at the last moment
       if (Date.now() < deadline + 15_000) timer = setTimeout(poll, 2_000);
+      else setProblem("The membership check expired. Start it again.");
     }
     void poll();
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [request, societyId, voteId, onVerified]);
+  }, [request, societyId, voteId]);
 
   async function simulate(outcome: SimulationOutcome) {
     if (request === undefined) return;

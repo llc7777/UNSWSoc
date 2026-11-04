@@ -81,12 +81,14 @@ public class BallotService {
 			VoteBallot ballot = ballots.saveAndFlush(
 					new VoteBallot(option, users.getReferenceById(userId), proof, now));
 			return new MyBallotResponse(voteId, true, ballot.getCastAt());
-		} catch (DataIntegrityViolationException failure) {
+		} catch (RuntimeException failure) {
 			// Only the (vote, user) key means a second ballot slipped past the check above
-			if (!isDuplicateBallot(failure)) {
-				throw failure;
+			if (failure instanceof DataIntegrityViolationException integrity && isDuplicateBallot(integrity)) {
+				throw new BallotRefusedException(BallotRefusal.ALREADY_VOTED);
 			}
-			throw new BallotRefusedException(BallotRefusal.ALREADY_VOTED);
+			// The ballot wasn't saved, so give the proof back: the voter can confirm again without the wallet
+			proofs.record(userId, voteId, proof.getId());
+			throw failure;
 		}
 	}
 

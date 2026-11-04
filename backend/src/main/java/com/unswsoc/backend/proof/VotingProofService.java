@@ -8,29 +8,33 @@ import java.util.UUID;
 
 import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Membership;
-import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.entity.VerificationPurpose;
 import com.unswsoc.backend.entity.VerificationStatus;
 import com.unswsoc.backend.entity.Vote;
+import com.unswsoc.backend.exception.BallotRefusal;
 import com.unswsoc.backend.exception.NotSocietyMemberException;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.service.BallotService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
  * The voter shows their own membership credential before a ballot (H18CBANANA-27). Reuses the
  * membership proof flow from H18CBANANA-20, but the voter owns the check and it is tied to one vote.
  * A verified proof is recorded as a VOTING_ELIGIBILITY verification that backs exactly one ballot.
+ * Provider calls run outside any database transaction, so a slow wallet never holds a pooled connection.
  */
 @Service
 public class VotingProofService {
+
+	private static final Logger log = LoggerFactory.getLogger(VotingProofService.class);
 
 	private final MembershipProofProperties config;
 	private final RedisMembershipProofStore store;
@@ -40,12 +44,13 @@ public class VotingProofService {
 	private final MembershipRepository memberships;
 	private final UserRepository users;
 	private final CredentialVerificationResultRepository verifications;
+	private final TransactionOperations transactions;
 	private final Clock clock;
 
 	public VotingProofService(MembershipProofProperties config, RedisMembershipProofStore store,
 			CredWorksMembershipProofClient provider, RedisVotingProofs proofs, BallotService ballots,
 			MembershipRepository memberships, UserRepository users,
-			CredentialVerificationResultRepository verifications, Clock clock) {
+			CredentialVerificationResultRepository verifications, TransactionOperations transactions, Clock clock) {
 		this.config = config;
 		this.store = store;
 		this.provider = provider;
@@ -54,10 +59,10 @@ public class VotingProofService {
 		this.memberships = memberships;
 		this.users = users;
 		this.verifications = verifications;
+		this.transactions = transactions;
 		this.clock = clock;
 	}
 
-	@Transactional(readOnly = true)
 	public MembershipProofRequest start(UUID voter, UUID society, UUID voteId) {
 		// No point asking for a credential from someone who can't vote anyway
 		ballots.requireEligible(voter, society, voteId);
@@ -85,12 +90,12 @@ public class VotingProofService {
 		} catch (ResponseStatusException failure) {
 			throw failure;
 		} catch (RuntimeException failure) {
-			// Do not expose runtime responses, remote session capabilities, or management secrets.
+			// Only the request id and error type: never responses, capabilities or student details
+			log.warn("event=voting_proof_start_failed request={} error={}", id, failure.getClass().getName());
 			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Membership verifier is unavailable");
 		}
 	}
 
-	@Transactional(isolation = Isolation.READ_COMMITTED)
 	public MembershipProofResult result(UUID voter, UUID society, UUID voteId, String request) {
 		Vote vote = ballots.requireEligible(voter, society, voteId);
 		var claim = store.claim(voter, voteId, request, config.fingerprint(), clock.instant());
@@ -109,7 +114,9 @@ public class VotingProofService {
 					: CredWorksMembershipProofClient.unavailable();
 			if (decision.status() == MembershipProofResult.Status.VERIFIED) {
 				var evidence = decision;
-				decision = votersMembership(decision.membership(), decision.society(), voter, society, vote);
+				// A short transaction just for the membership checks, after the provider has answered
+				decision = transactions.execute(status ->
+						votersMembership(evidence.membership(), evidence.society(), voter, society, vote));
 				if (decision.status() == MembershipProofResult.Status.VERIFIED) {
 					deadline = config.simulated() ? BigDecimal.valueOf(claim.expiresAt().getEpochSecond())
 							: evidence.deadline();
@@ -123,32 +130,43 @@ public class VotingProofService {
 			}
 			result = response(request, decision.status(), decision.reason());
 		} catch (RuntimeException failure) {
+			log.warn("event=voting_proof_check_failed request={} error={}", request, failure.getClass().getName());
 			result = response(request, MembershipProofResult.Status.UNAVAILABLE, "PROVIDER_UNAVAILABLE");
-		}
-		boolean terminal = result.status() == MembershipProofResult.Status.VERIFIED
-				|| result.status() == MembershipProofResult.Status.REFUSED;
-		if (!store.release(voter, voteId, request, claim.fence(), clock.instant(), terminal)) {
-			return response(request, clock.instant().isBefore(claim.expiresAt())
-					? MembershipProofResult.Status.UNAVAILABLE : MembershipProofResult.Status.EXPIRED, "CHECK_EXPIRED");
 		}
 		Instant finished = clock.instant();
 		BigDecimal finishedAt = BigDecimal.valueOf(finished.getEpochSecond())
 				.add(BigDecimal.valueOf(finished.getNano(), 9));
 		if (result.status() == MembershipProofResult.Status.VERIFIED
 				&& (deadline == null || deadline.compareTo(finishedAt) <= 0)) {
-			return response(request, MembershipProofResult.Status.REFUSED, "EVIDENCE_STALE");
+			result = response(request, MembershipProofResult.Status.REFUSED, "EVIDENCE_STALE");
 		}
+		// Record the proof before finishing the request: a finished request can't be read again
 		if (result.status() == MembershipProofResult.Status.VERIFIED) {
-			CredentialVerificationResult verified = verifications.save(new CredentialVerificationResult(
-					users.getReferenceById(voter), null, VerificationPurpose.VOTING_ELIGIBILITY,
-					VerificationStatus.VALID, finished));
-			proofs.record(voter, voteId, verified.getId());
+			try {
+				CredentialVerificationResult verified = transactions.execute(status -> verifications.save(
+						new CredentialVerificationResult(users.getReferenceById(voter), null,
+								VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.VALID, finished)));
+				proofs.record(voter, voteId, verified.getId());
+			} catch (RuntimeException failure) {
+				log.warn("event=voting_proof_record_failed request={} error={}", request,
+						failure.getClass().getName());
+				// Left open, so the wallet's answer can be read again
+				store.release(voter, voteId, request, claim.fence(), clock.instant(), false);
+				return response(request, MembershipProofResult.Status.UNAVAILABLE, "PROOF_NOT_RECORDED");
+			}
+		}
+		boolean terminal = result.status() == MembershipProofResult.Status.VERIFIED
+				|| result.status() == MembershipProofResult.Status.REFUSED;
+		boolean released = store.release(voter, voteId, request, claim.fence(), clock.instant(), terminal);
+		// A recorded proof stands even if the request was finished elsewhere in the meantime
+		if (!released && result.status() != MembershipProofResult.Status.VERIFIED) {
+			return response(request, clock.instant().isBefore(claim.expiresAt())
+					? MembershipProofResult.Status.UNAVAILABLE : MembershipProofResult.Status.EXPIRED, "CHECK_EXPIRED");
 		}
 		return result;
 	}
 
 	/** Test mode only: answers for the voter's own membership, like the simulated wallet. */
-	@Transactional(isolation = Isolation.READ_COMMITTED)
 	public MembershipProofResult simulate(UUID voter, UUID society, UUID voteId, String request,
 			MembershipProofService.Outcome outcome) {
 		ballots.requireEligible(voter, society, voteId);
@@ -190,10 +208,20 @@ public class VotingProofService {
 		if (!voter.equals(member.getUser().getId())) {
 			return CredWorksMembershipProofClient.refused("NOT_VOTERS_MEMBERSHIP");
 		}
+		if (member.getUser().getStatus() != UserStatus.ACTIVE) {
+			return CredWorksMembershipProofClient.refused("ACCOUNT_SUSPENDED");
+		}
 		Instant now = clock.instant();
-		if (member.getUser().getStatus() != UserStatus.ACTIVE || member.statusAt(now) != MembershipStatus.ACTIVE
-				|| member.getJoinedAt().isAfter(now) || member.getJoinedAt().isAfter(vote.getEligibilityCutoff())) {
-			return CredWorksMembershipProofClient.refused("MEMBERSHIP_NOT_CURRENT");
+		// Same reasons as the ballot itself, so the voter is told which part failed
+		BallotRefusal refusal = switch (member.statusAt(now)) {
+			case EXPIRED -> BallotRefusal.MEMBERSHIP_EXPIRED;
+			case REVOKED -> BallotRefusal.MEMBERSHIP_REVOKED;
+			case ACTIVE -> member.getJoinedAt().isAfter(now) ? BallotRefusal.MEMBERSHIP_NOT_STARTED
+					: member.getJoinedAt().isAfter(vote.getEligibilityCutoff()) ? BallotRefusal.JOINED_AFTER_CUTOFF
+					: null;
+		};
+		if (refusal != null) {
+			return CredWorksMembershipProofClient.refused(refusal.code());
 		}
 		Instant expires = member.getExpiresAt();
 		BigDecimal deadline = expires == null ? null : BigDecimal.valueOf(expires.getEpochSecond())

@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Credential failures for the voting proof (H18CBANANA-27), the Voting column of #36's coverage table.
@@ -40,7 +41,8 @@ class VotingProofCredentialFailureTest {
 
 	private VotingProofService service(MembershipProofProperties config) {
 		return new VotingProofService(config, store, provider, proofs, ballots, mock(MembershipRepository.class),
-				mock(UserRepository.class), verifications, Clock.fixed(NOW, ZoneOffset.UTC));
+				mock(UserRepository.class), verifications, TransactionOperations.withoutTransaction(),
+				Clock.fixed(NOW, ZoneOffset.UTC));
 	}
 
 	@BeforeEach

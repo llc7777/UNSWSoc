@@ -58,6 +58,8 @@ export function CastBallot({
   const [attempt, setAttempt] = useState(0);
   const [choice, setChoice] = useState<string>();
   const [proving, setProving] = useState(false);
+  // The backend still holds the proof after a failed save, so a retry skips the wallet
+  const [proofReady, setProofReady] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [casting, setCasting] = useState(false);
   const [error, setError] = useState<string>();
@@ -85,6 +87,7 @@ export function CastBallot({
 
   const proved = useCallback(() => {
     setProving(false);
+    setProofReady(true);
     setConfirming(true);
   }, []);
 
@@ -112,6 +115,8 @@ export function CastBallot({
       setBallot({ state: "ready", voted: true });
     } catch (failure) {
       setError(castErrorMessage(failure, vote));
+      if (failure instanceof ApiError && failure.status === 428)
+        setProofReady(false);
       // Another tab may have voted first: check again so the page shows what really happened
       if (failure instanceof ApiError && failure.code === "ALREADY_VOTED")
         recheck();
@@ -177,7 +182,8 @@ export function CastBallot({
         <Button
           onClick={() => {
             setError(undefined);
-            setProving(true);
+            if (proofReady) setConfirming(true);
+            else setProving(true);
           }}
           disabled={choice === undefined || casting}
         >

@@ -27,6 +27,7 @@ public class RedisVotingProofs implements VotingProofs {
 		this.namespace = namespace;
 	}
 
+	@Override
 	public void record(UUID voterId, UUID voteId, UUID verificationId) {
 		redis.opsForValue().set(key(voterId, voteId), verificationId.toString(), LIFETIME);
 	}

@@ -64,6 +64,7 @@ class BallotServiceUnitTests {
 	private final BallotService service = new BallotService(votes, options, ballots, memberships, users,
 			verifications, proofs, roleAssignments, clockReading(time));
 	private final Vote vote = mock(Vote.class);
+	private final UUID proofId = UUID.randomUUID();
 
 	@BeforeEach
 	void openVoteAndEligibleMember() {
@@ -82,7 +83,6 @@ class BallotServiceUnitTests {
 		when(ballots.findByVoteIdAndUserId(VOTE, USER)).thenReturn(Optional.empty());
 		User voter = mock(User.class);
 		when(users.getReferenceById(USER)).thenReturn(voter);
-		UUID proofId = UUID.randomUUID();
 		CredentialVerificationResult proof = mock(CredentialVerificationResult.class);
 		when(proof.getUser()).thenReturn(voter);
 		when(proof.getVerificationPurpose()).thenReturn(VerificationPurpose.VOTING_ELIGIBILITY);
@@ -126,6 +126,7 @@ class BallotServiceUnitTests {
 		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
 				.isInstanceOfSatisfying(BallotRefusedException.class,
 						refused -> assertThat(refused.reason()).isEqualTo(BallotRefusal.ALREADY_VOTED));
+		verify(proofs, never()).record(any(), any(), any());
 	}
 
 	@Test
@@ -135,6 +136,16 @@ class BallotServiceUnitTests {
 		when(ballots.saveAndFlush(any())).thenThrow(failure);
 
 		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION)).isSameAs(failure);
+	}
+
+	@Test
+	void failedSaveGivesTheProofBack() {
+		lockHeldUntil(JUST_BEFORE_CLOSE);
+		when(ballots.saveAndFlush(any())).thenThrow(integrityFailure("fk_vote_ballot_option"));
+
+		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
+				.isInstanceOf(DataIntegrityViolationException.class);
+		verify(proofs).record(USER, VOTE, proofId);
 	}
 
 	private static DataIntegrityViolationException integrityFailure(String constraint) {

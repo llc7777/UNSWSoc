@@ -255,3 +255,74 @@ test("a proof that runs out before confirming asks for the credential again", as
   ).toBeDefined();
   expect(screen.getByRole("button", { name: "Cast vote" })).toBeDefined();
 });
+
+const realProofRequest = (expiresAt: string) => () =>
+  json({
+    requestId: REQUEST_ID,
+    walletUri: "https://wallet.example.test/present",
+    requestedClaims: ["membership_id", "society_id", "member"],
+    expiresAt,
+    simulated: false,
+  });
+
+test("a refusal while waiting for the wallet stops waiting and says why", async () => {
+  backend({
+    [BALLOT]: notVoted,
+    [PROOFS]: realProofRequest("2099-01-01T00:00:00Z"),
+    [PROOF_RESULT]: () =>
+      json({ status: 403, code: "MEMBERSHIP_REVOKED" }, 403),
+  });
+  renderBallot();
+
+  fireEvent.click(await screen.findByLabelText("Emma"));
+  fireEvent.click(screen.getByRole("button", { name: "Cast vote" }));
+
+  expect(
+    await screen.findByText(
+      "Your membership has been revoked, so you can't vote in this society.",
+    ),
+  ).toBeDefined();
+  expect(screen.queryByText("Waiting for your wallet...")).toBeNull();
+});
+
+test("a wallet that never answers ends with a way to start again", async () => {
+  backend({
+    [BALLOT]: notVoted,
+    [PROOFS]: realProofRequest("2000-01-01T00:00:00Z"),
+    [PROOF_RESULT]: proofResult("PENDING"),
+  });
+  renderBallot();
+
+  fireEvent.click(await screen.findByLabelText("Emma"));
+  fireEvent.click(screen.getByRole("button", { name: "Cast vote" }));
+
+  expect(
+    await screen.findByText("The membership check expired. Start it again."),
+  ).toBeDefined();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
+});
+
+test("a ballot that fails to save can be confirmed again without the wallet", async () => {
+  let casts = 0;
+  backend({
+    ...WALLET,
+    [BALLOT]: notVoted,
+    [CAST]: () => (casts++ === 0 ? json({ status: 500 }, 500) : voted()),
+  });
+  renderBallot();
+
+  fireEvent.click(await screen.findByLabelText("Emma"));
+  await proveMembership();
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm vote" }));
+  expect(
+    await screen.findByText("We couldn't record your vote. Try again."),
+  ).toBeDefined();
+
+  fireEvent.click(screen.getByRole("button", { name: "Cast vote" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm vote" }));
+
+  expect(await screen.findByText("You've voted")).toBeDefined();
+  expect(
+    fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/simulate")),
+  ).toHaveLength(1);
+});

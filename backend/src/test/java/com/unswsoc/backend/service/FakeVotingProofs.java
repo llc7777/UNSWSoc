@@ -18,4 +18,9 @@ class FakeVotingProofs implements VotingProofs {
 	public Optional<UUID> consume(UUID voterId, UUID voteId) {
 		return Optional.ofNullable(allowed.remove(voterId + ":" + voteId));
 	}
+
+	@Override
+	public void record(UUID voterId, UUID voteId, UUID verificationId) {
+		allow(voterId, voteId, verificationId);
+	}
 }

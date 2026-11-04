@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -32,6 +33,8 @@ import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.service.BallotService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.server.ResponseStatusException;
 
 /** The voter's own wallet proof before a ballot (H18CBANANA-27), in test mode. */
@@ -55,7 +58,8 @@ class VotingProofServiceTest {
 	private final CredentialVerificationResultRepository verifications =
 			mock(CredentialVerificationResultRepository.class);
 	private final VotingProofService service = new VotingProofService(SIMULATED, store, provider, proofs, ballots,
-			memberships, users, verifications, Clock.fixed(NOW, ZoneOffset.UTC));
+			memberships, users, verifications, TransactionOperations.withoutTransaction(),
+			Clock.fixed(NOW, ZoneOffset.UTC));
 
 	private final UUID savedProof = UUID.randomUUID();
 
@@ -128,15 +132,48 @@ class VotingProofServiceTest {
 	}
 
 	@Test
-	void membershipThatIsNotCurrentOrStartedAfterTheCutoffIsRefused() {
+	void eachMembershipProblemHasItsOwnReason() {
 		walletAnswers("VALID");
 
 		membership(VOTER, SOCIETY, MembershipStatus.REVOKED, NOW.minusSeconds(30 * 86_400));
-		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("MEMBERSHIP_NOT_CURRENT");
+		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("MEMBERSHIP_REVOKED");
+
+		membership(VOTER, SOCIETY, MembershipStatus.EXPIRED, NOW.minusSeconds(30 * 86_400));
+		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("MEMBERSHIP_EXPIRED");
+
+		membership(VOTER, SOCIETY, MembershipStatus.ACTIVE, NOW.plusSeconds(3600));
+		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("MEMBERSHIP_NOT_STARTED");
 
 		membership(VOTER, SOCIETY, MembershipStatus.ACTIVE, NOW.minusSeconds(3600));
-		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("MEMBERSHIP_NOT_CURRENT");
+		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("JOINED_AFTER_CUTOFF");
 
+		verify(proofs, never()).record(any(), any(), any());
+	}
+
+	@Test
+	void proofIsRecordedBeforeTheRequestIsFinished() {
+		membership(VOTER, SOCIETY, MembershipStatus.ACTIVE, NOW.minusSeconds(30 * 86_400));
+		walletAnswers("VALID");
+
+		service.result(VOTER, SOCIETY, VOTE, REQUEST);
+
+		InOrder order = inOrder(proofs, store);
+		order.verify(proofs).record(VOTER, VOTE, savedProof);
+		order.verify(store).release(eq(VOTER), eq(VOTE), eq(REQUEST), any(), any(), eq(true));
+	}
+
+	@Test
+	void failedRecordingLeavesTheRequestOpen() {
+		membership(VOTER, SOCIETY, MembershipStatus.ACTIVE, NOW.minusSeconds(30 * 86_400));
+		walletAnswers("VALID");
+		when(verifications.save(any())).thenThrow(new IllegalStateException("database down"));
+
+		MembershipProofResult result = service.result(VOTER, SOCIETY, VOTE, REQUEST);
+
+		assertThat(result.status()).isEqualTo(MembershipProofResult.Status.UNAVAILABLE);
+		assertThat(result.reasonCode()).isEqualTo("PROOF_NOT_RECORDED");
+		verify(store).release(eq(VOTER), eq(VOTE), eq(REQUEST), any(), any(), eq(false));
+		verify(store, never()).release(eq(VOTER), eq(VOTE), eq(REQUEST), any(), any(), eq(true));
 		verify(proofs, never()).record(any(), any(), any());
 	}
 
@@ -164,7 +201,8 @@ class VotingProofServiceTest {
 	@Test
 	void realModeCannotSimulate() {
 		VotingProofService real = new VotingProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider,
-				proofs, ballots, memberships, users, verifications, Clock.fixed(NOW, ZoneOffset.UTC));
+				proofs, ballots, memberships, users, verifications, TransactionOperations.withoutTransaction(),
+				Clock.fixed(NOW, ZoneOffset.UTC));
 
 		assertThatThrownBy(() -> real.simulate(VOTER, SOCIETY, VOTE, REQUEST, MembershipProofService.Outcome.VALID))
 				.isInstanceOf(ResponseStatusException.class);
