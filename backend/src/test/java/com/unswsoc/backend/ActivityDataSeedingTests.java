@@ -31,6 +31,7 @@ import com.unswsoc.backend.entity.VerificationStatus;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteBallot;
 import com.unswsoc.backend.entity.VoteOption;
+import com.unswsoc.backend.entity.VoteParticipation;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.repository.AttendanceRecordRepository;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
@@ -44,6 +45,7 @@ import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
@@ -63,8 +65,8 @@ class ActivityDataSeedingTests {
 	private static final String ALICE_EMAIL = "alice.student@example.test";
 	private static final String BOB_EMAIL = "bob.student@example.test";
 	private static final String EMMA_EMAIL = "emma.executive@example.test";
-	private static final String ALEX_EMAIL = "alex.admin@example.test";
 	private static final String CHESS_EVENT = "chess-social";
+	private static final String CHECK_IN_DEMO = "chess-check-in-demo";
 	private static final String CODING_EVENT = "coding-workshop";
 	private static final String CHESS_VOTE = "chess-activity";
 	private static final String CODING_VOTE = "coding-workshop-topic";
@@ -99,6 +101,8 @@ class ActivityDataSeedingTests {
 	@Autowired
 	private VoteBallotRepository ballots;
 	@Autowired
+	private VoteParticipationRepository participations;
+	@Autowired
 	private EntityManager entityManager;
 	@Autowired
 	private JdbcTemplate jdbc;
@@ -107,16 +111,41 @@ class ActivityDataSeedingTests {
 	void seedsAllActivityTablesWithExpectedCounts() {
 		seed();
 
-		assertEquals(2, events.count());
+		assertEquals(3, events.count());
 		assertEquals(3, registrations.count());
 		assertEquals(2, attendance.count());
 		assertEquals(2, votes.count());
 		assertEquals(4, options.count());
 		assertEquals(3, ballots.count());
+		assertEquals(3, participations.count());
 		assertEquals(7, verifications.count());
 		assertEquals(2, verificationCount(VerificationPurpose.STUDENT_ELIGIBILITY));
 		assertEquals(2, verificationCount(VerificationPurpose.EVENT_CHECK_IN));
 		assertEquals(3, verificationCount(VerificationPurpose.VOTING_ELIGIBILITY));
+	}
+
+	@Test
+	void checkInDemoStartsWithoutAttendanceAndPreservesRealDoorDecisionsOnRepeatSeed() {
+		seed();
+		Event demo = event(CHECK_IN_DEMO);
+		assertEquals("chess", demo.getSociety().getSlug());
+		assertEquals(EventStatus.PUBLISHED, demo.getStatus());
+		assertFalse(demo.getStartsAt().isAfter(FIXTURE_TIME));
+		assertTrue(demo.getEndsAt().isAfter(FIXTURE_TIME));
+		assertTrue(attendance.findAllByEventId(demo.getId()).isEmpty());
+		CredentialVerificationResult outcome = verifications.save(
+				verification(user(ALICE_EMAIL), VerificationPurpose.EVENT_CHECK_IN, VerificationStatus.VALID));
+		AttendanceRecord checkedIn = attendance.saveAndFlush(new AttendanceRecord(demo, user(ALICE_EMAIL),
+				outcome, FIXTURE_TIME));
+		UUID attendanceId = checkedIn.getId();
+		jdbc.update("UPDATE events SET status = 'CANCELLED' WHERE id = ?", demo.getId());
+		entityManager.clear();
+
+		seed();
+
+		assertEquals(EventStatus.CANCELLED, event(CHECK_IN_DEMO).getStatus());
+		assertEquals(List.of(attendanceId), attendance.findAllByEventId(demo.getId()).stream()
+				.map(AttendanceRecord::getId).toList());
 	}
 
 	@Test
@@ -138,18 +167,20 @@ class ActivityDataSeedingTests {
 				.isEmpty());
 		assertTrue(attendance.findByEventIdAndUserId(event(CODING_EVENT).getId(), user(BOB_EMAIL).getId())
 				.isEmpty());
-		assertTrue(ballots.findByVoteIdAndUserId(vote(CODING_VOTE).getId(), user(EMMA_EMAIL).getId()).isEmpty());
+		assertTrue(participations.findByVoteIdAndUserId(vote(CODING_VOTE).getId(), user(EMMA_EMAIL).getId()).isEmpty());
 		assertTrue(assignments.existsByUserIdAndRoleNameAndSocietyId(user(EMMA_EMAIL).getId(), RoleName.EXECUTIVE,
 				event(CHESS_EVENT).getSociety().getId()));
 		assertFalse(assignments.existsByUserIdAndRoleNameAndSocietyId(user(EMMA_EMAIL).getId(), RoleName.EXECUTIVE,
 				event(CODING_EVENT).getSociety().getId()));
-		assertEquals("Friendly tournament", ballot(CHESS_VOTE, ALICE_EMAIL).getOption().getLabel());
-		assertEquals("Beginner workshop", ballot(CHESS_VOTE, EMMA_EMAIL).getOption().getLabel());
-		assertEquals("Web development", ballot(CODING_VOTE, BOB_EMAIL).getOption().getLabel());
+		assertEquals(Set.of(user(ALICE_EMAIL).getId(), user(EMMA_EMAIL).getId()),
+				Set.copyOf(participations.findAllByVoteId(vote(CHESS_VOTE).getId()).stream()
+						.map(participation -> participation.getUser().getId()).toList()));
+		assertEquals(List.of(user(BOB_EMAIL).getId()), participations.findAllByVoteId(vote(CODING_VOTE).getId()).stream()
+				.map(participation -> participation.getUser().getId()).toList());
+		assertEquals(List.of("Beginner workshop", "Friendly tournament"), ballotLabels(CHESS_VOTE));
+		assertEquals(List.of("Web development"), ballotLabels(CODING_VOTE));
 		for (VoteBallot ballot : ballots.findAll()) {
 			assertEquals(ballot.getVote().getId(), ballot.getOption().getVote().getId());
-			assertFalse(ballot.getCastAt().isBefore(ballot.getVote().getOpensAt()));
-			assertFalse(ballot.getCastAt().isAfter(ballot.getVote().getClosesAt()));
 		}
 	}
 
@@ -164,9 +195,10 @@ class ActivityDataSeedingTests {
 			assertOutcome(record.getVerificationResult(), record.getUser(), VerificationPurpose.EVENT_CHECK_IN);
 			resultIds.add(record.getVerificationResult().getId());
 		}
-		for (VoteBallot ballot : ballots.findAll()) {
-			assertOutcome(ballot.getVerificationResult(), ballot.getUser(), VerificationPurpose.VOTING_ELIGIBILITY);
-			resultIds.add(ballot.getVerificationResult().getId());
+		for (VoteParticipation participation : participations.findAll()) {
+			assertOutcome(participation.getVerificationResult(), participation.getUser(),
+					VerificationPurpose.VOTING_ELIGIBILITY);
+			resultIds.add(participation.getVerificationResult().getId());
 		}
 		assertEquals(5, resultIds.size());
 	}
@@ -216,7 +248,9 @@ class ActivityDataSeedingTests {
 		assertEquals(UserStatus.SUSPENDED, user(ALICE_EMAIL).getStatus());
 		assertTrue(registrations.findByEventIdAndUserId(event(CHESS_EVENT).getId(), aliceId).isEmpty());
 		assertTrue(attendance.findByEventIdAndUserId(event(CHESS_EVENT).getId(), aliceId).isEmpty());
-		assertTrue(ballots.findByVoteIdAndUserId(vote(CHESS_VOTE).getId(), aliceId).isEmpty());
+		assertTrue(participations.findByVoteIdAndUserId(vote(CHESS_VOTE).getId(), aliceId).isEmpty());
+		assertEquals(2, ballots.count());
+		assertEquals(2, participations.count());
 		assertTrue(verifications.findAllByUserId(aliceId).stream().allMatch(
 				result -> result.getVerificationPurpose() == VerificationPurpose.STUDENT_ELIGIBILITY));
 	}
@@ -264,11 +298,11 @@ class ActivityDataSeedingTests {
 	}
 
 	@Test
-	void rejectsDuplicateBallotForVoteAndUser() {
+	void rejectsDuplicateParticipationForVoteAndUser() {
 		seed();
 
-		VoteBallot duplicate = new VoteBallot(option(CHESS_VOTE, 2), user(ALICE_EMAIL), null, FIXTURE_TIME);
-		assertThrows(DataIntegrityViolationException.class, () -> ballots.saveAndFlush(duplicate));
+		VoteParticipation duplicate = new VoteParticipation(vote(CHESS_VOTE), user(ALICE_EMAIL), null);
+		assertThrows(DataIntegrityViolationException.class, () -> participations.saveAndFlush(duplicate));
 	}
 
 	@Test
@@ -285,10 +319,8 @@ class ActivityDataSeedingTests {
 
 		// Direct SQL bypasses constructor checks and exercises the composite foreign key.
 		assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
-				"INSERT INTO vote_ballots (id, vote_id, option_id, user_id, verification_result_id, cast_at) "
-						+ "VALUES (?, ?, ?, ?, NULL, ?)",
-				UUID.randomUUID(), vote(CODING_VOTE).getId(), option(CHESS_VOTE, 1).getId(), user(ALEX_EMAIL).getId(),
-				java.sql.Timestamp.from(Instant.parse("2026-10-10T09:00:00Z"))));
+				"INSERT INTO vote_ballots (id, vote_id, option_id) VALUES (?, ?, ?)",
+				UUID.randomUUID(), vote(CODING_VOTE).getId(), option(CHESS_VOTE, 1).getId()));
 	}
 
 	@Test
@@ -333,7 +365,7 @@ class ActivityDataSeedingTests {
 		User alice = user(ALICE_EMAIL);
 		User bob = user(BOB_EMAIL);
 		Event chessEvent = event(CHESS_EVENT);
-		VoteOption chessOption = option(CHESS_VOTE, 1);
+		Vote chessVote = vote(CHESS_VOTE);
 		Instant checkIn = Instant.parse("2026-01-10T09:15:00Z");
 		assertThrows(IllegalArgumentException.class, () -> new AttendanceRecord(chessEvent, alice,
 				verification(bob, VerificationPurpose.EVENT_CHECK_IN, VerificationStatus.VALID), checkIn));
@@ -341,12 +373,12 @@ class ActivityDataSeedingTests {
 				verification(alice, VerificationPurpose.STUDENT_ELIGIBILITY, VerificationStatus.VALID), checkIn));
 		assertThrows(IllegalArgumentException.class, () -> new AttendanceRecord(chessEvent, alice,
 				verification(alice, VerificationPurpose.EVENT_CHECK_IN, VerificationStatus.INVALID), checkIn));
-		assertThrows(IllegalArgumentException.class, () -> new VoteBallot(chessOption, alice,
-				verification(bob, VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.VALID), FIXTURE_TIME));
-		assertThrows(IllegalArgumentException.class, () -> new VoteBallot(chessOption, alice,
-				verification(alice, VerificationPurpose.STUDENT_ELIGIBILITY, VerificationStatus.VALID), FIXTURE_TIME));
-		assertThrows(IllegalArgumentException.class, () -> new VoteBallot(chessOption, alice,
-				verification(alice, VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.REVOKED), FIXTURE_TIME));
+		assertThrows(IllegalArgumentException.class, () -> new VoteParticipation(chessVote, alice,
+				verification(bob, VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.VALID)));
+		assertThrows(IllegalArgumentException.class, () -> new VoteParticipation(chessVote, alice,
+				verification(alice, VerificationPurpose.STUDENT_ELIGIBILITY, VerificationStatus.VALID)));
+		assertThrows(IllegalArgumentException.class, () -> new VoteParticipation(chessVote, alice,
+				verification(alice, VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.REVOKED)));
 	}
 
 	@Test
@@ -362,8 +394,9 @@ class ActivityDataSeedingTests {
 		assertEquals(Set.of("id", "slug", "society_id", "title", "description", "opens_at", "closes_at",
 				"eligibility_cutoff", "status"), columns("votes"));
 		assertEquals(Set.of("id", "vote_id", "label", "position"), columns("vote_options"));
-		assertEquals(Set.of("id", "vote_id", "option_id", "user_id", "verification_result_id", "cast_at"),
-				columns("vote_ballots"));
+		assertEquals(Set.of("id", "vote_id", "option_id"), columns("vote_ballots"));
+		assertEquals(Set.of("id", "vote_id", "user_id", "verification_result_id"),
+				columns("vote_participations"));
 	}
 
 	private void seed() {
@@ -394,8 +427,9 @@ class ActivityDataSeedingTests {
 		return options.findByVoteIdAndPosition(vote(voteSlug).getId(), position).orElseThrow();
 	}
 
-	private VoteBallot ballot(String voteSlug, String email) {
-		return ballots.findByVoteIdAndUserId(vote(voteSlug).getId(), user(email).getId()).orElseThrow();
+	private List<String> ballotLabels(String voteSlug) {
+		return ballots.findAllByVoteId(vote(voteSlug).getId()).stream()
+				.map(ballot -> ballot.getOption().getLabel()).sorted().toList();
 	}
 
 	private long verificationCount(VerificationPurpose purpose) {
@@ -415,6 +449,7 @@ class ActivityDataSeedingTests {
 		assertEquals(user.getId(), result.getUser().getId());
 		assertEquals(purpose, result.getVerificationPurpose());
 		assertEquals(VerificationStatus.VALID, result.getVerificationStatus());
+		assertNotNull(result.getVerifiedAt());
 		assertNull(result.getApplication());
 	}
 
@@ -425,7 +460,7 @@ class ActivityDataSeedingTests {
 	private Map<String, List<String>> persistedIdentities() {
 		Map<String, List<String>> result = new LinkedHashMap<>();
 		for (String table : List.of("events", "event_registrations", "attendance_records", "votes", "vote_options",
-				"vote_ballots", "credential_verification_results")) {
+				"vote_ballots", "vote_participations", "credential_verification_results")) {
 			result.put(table, jdbc.queryForList("SELECT id::text FROM " + table + " ORDER BY id", String.class));
 		}
 		return result;
