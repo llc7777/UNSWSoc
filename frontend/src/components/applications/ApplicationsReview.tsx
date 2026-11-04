@@ -135,7 +135,9 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
       // unreadable body then triggers a reload for the real values instead of reporting a failed mutation.
       let revoked: MemberResponse | undefined;
       try {
-        revoked = (await response.json()) as MemberResponse;
+        const body: unknown = await response.json();
+        // Only trust details that describe this member's revocation; anything else counts as unusable
+        revoked = isRevokedMember(body, member) ? body : undefined;
       } catch {
         revoked = undefined;
       }
@@ -543,6 +545,20 @@ function DecisionDialog({
         </>
       }
     />
+  );
+}
+
+function isRevokedMember(
+  body: unknown,
+  member: MemberResponse,
+): body is MemberResponse {
+  if (typeof body !== "object" || body === null) return false;
+  const candidate = body as Partial<MemberResponse>;
+  return (
+    candidate.membershipId === member.membershipId &&
+    candidate.status === "REVOKED" &&
+    typeof candidate.revokedAt === "string" &&
+    typeof candidate.displayName === "string"
   );
 }
 

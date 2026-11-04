@@ -387,6 +387,32 @@ test("a revocation that succeeds but returns an unreadable body is not reported 
   expect(await screen.findByText(/Revoked 3 Nov 2026/)).toBeDefined();
 });
 
+test("a successful revocation whose JSON has the wrong shape still retires the row and reloads the list", async () => {
+  for (const body of [{}, null, [], { membershipId: "other" }]) {
+    backend({
+      decision: json(body),
+      membersAfter: [REVOKED_CHRIS],
+    });
+    render(<ApplicationsReview societyId={SOCIETY} />);
+
+    await revoke("Chris D.", "Left the club");
+
+    expect(
+      await screen.findByText(
+        "Chris D.'s membership revoked · status Revoked",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText(/could not be revoked/)).toBeNull();
+    expect(await screen.findByText(/Revoked 3 Nov 2026/)).toBeDefined();
+    // Nothing left to revoke on that row, so no second mutation is offered
+    expect(
+      screen.queryByRole("button", { name: "Revoke Chris D." }),
+    ).toBeNull();
+    cleanup();
+    fetchMock.mockReset();
+  }
+});
+
 test("when the member list cannot be reloaded after a revoke, the row still shows Revoked with no Revoke button", async () => {
   backend({
     decision: new Response("not json", { status: 200 }),
