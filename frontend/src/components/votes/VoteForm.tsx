@@ -38,6 +38,8 @@ function check(
 }
 
 function saveProblem(error: unknown) {
+  if (error instanceof ApiError && error.code === "SOCIETY_SUSPENDED")
+    return "This society is suspended, so votes can't be created or changed until an admin reactivates it.";
   if (error instanceof ApiError && error.status === 409)
     return "Someone has already voted, so this vote can't be changed any more.";
   if (error instanceof ApiError && error.status === 400)

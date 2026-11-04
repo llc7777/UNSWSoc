@@ -61,6 +61,7 @@ test("lists each membership with its expiry and current status", async () => {
       status: "REVOKED",
       joinedAt: "2026-03-01T00:00:00Z",
       expiresAt: null,
+      revokedAt: "2026-11-03T01:00:00Z",
     },
   ]);
   render(<MyMemberships />);
@@ -98,6 +99,26 @@ test("a failed load can be retried", async () => {
   expect(
     await screen.findByText("You aren't a member of any society yet."),
   ).toBeDefined();
+});
+
+test("tells a student when a membership was revoked, without any reason", async () => {
+  backend([
+    {
+      societyId: "robotics-id",
+      societyName: "UNSW Robotics Society",
+      status: "REVOKED",
+      joinedAt: "2026-03-01T00:00:00Z",
+      expiresAt: "2026-12-31T12:59:59Z",
+      revokedAt: "2026-11-03T01:00:00Z",
+    },
+  ]);
+  render(<MyMemberships />);
+
+  const banner = await screen.findByRole("alert");
+  expect(banner.textContent).toContain(
+    "Your UNSW Robotics Society membership was revoked on 3 Nov 2026.",
+  );
+  expect(banner.textContent).toContain("no longer works");
 });
 
 test("an open dashboard drops the reminder once the membership ends", async () => {
@@ -197,4 +218,21 @@ test("an open dashboard shows the reminder once the 14-day window starts", async
   expect(screen.getByText("A membership ends soon")).toBeDefined();
   // Moving the clock alone: no extra request was needed
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test("shows no revocation banner when nothing is revoked", async () => {
+  backend([
+    {
+      societyId: "chess-id",
+      societyName: "Chess Club",
+      status: "ACTIVE",
+      joinedAt: "2026-02-01T00:00:00Z",
+      expiresAt: "2026-12-31T12:59:59Z",
+      revokedAt: null,
+    },
+  ]);
+  render(<MyMemberships />);
+
+  expect(await screen.findByText("Chess Club")).toBeDefined();
+  expect(screen.queryByText(/was revoked/)).toBeNull();
 });

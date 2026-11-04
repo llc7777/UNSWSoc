@@ -106,7 +106,7 @@ public class SocietyService {
 		if (!roleAssignments.existsByUserIdAndRoleNameAndSocietyId(requester.getId(), RoleName.EXECUTIVE,
 				society.getId())) {
 			roleAssignments.save(new RoleAssignment(requester, roles.getReferenceById(RoleName.EXECUTIVE), society,
-					ExecutiveService.PRESIDENT));
+					RoleAssignment.PRESIDENT_TITLE));
 		}
 	}
 
