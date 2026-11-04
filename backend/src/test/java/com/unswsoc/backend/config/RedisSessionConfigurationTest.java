@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.session.data.redis.autoconfigure.SessionDataRedisProperties;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -57,6 +59,27 @@ class RedisSessionConfigurationTest {
 		} finally {
 			sessions.deleteById(session.getId());
 			redis.delete("spring:session:sessions:" + session.getId());
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"creationTime", "lastAccessedTime", "maxInactiveInterval"})
+	void aPartiallyDeletedSessionIsDiscardedWithoutTouchingAnotherNamespace(String missingField) {
+		var session = sessions.createSession();
+		String key = NAMESPACE + ":sessions:" + session.getId();
+		String defaultKey = "spring:session:sessions:" + session.getId();
+		try {
+			session.setAttribute("binding-probe", "partial");
+			redis.opsForHash().put(defaultKey, "namespace-probe", "keep");
+			// An in-flight attribute write can recreate only part of a concurrently deleted session hash.
+			assertThat(redis.opsForHash().delete(key, missingField)).isEqualTo(1);
+
+			assertThat(sessions.findById(session.getId())).isNull();
+			assertThat(redis.hasKey(key)).isFalse();
+			assertThat(redis.opsForHash().get(defaultKey, "namespace-probe")).isEqualTo("keep");
+		} finally {
+			sessions.deleteById(session.getId());
+			redis.delete(defaultKey);
 		}
 	}
 }
