@@ -240,3 +240,18 @@ export type ExecutiveSocietyResponse = {
   name: string;
   pendingApplications: number;
 };
+
+/** GET .../votes/{voteId}/results (H18CBANANA-28). Totals only, never who chose what. */
+export type VoteResultsResponse = {
+  voteId: string;
+  title: string;
+  closesAt: string;
+  closed: boolean;
+  totalBallots: number;
+  options: {
+    optionId: string;
+    label: string;
+    position: number;
+    votes: number;
+  }[];
+};
