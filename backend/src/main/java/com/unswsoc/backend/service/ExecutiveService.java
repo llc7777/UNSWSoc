@@ -113,7 +113,7 @@ public class ExecutiveService {
 		}
 	}
 
-	private static boolean isPresident(RoleAssignment assignment) {
+	static boolean isPresident(RoleAssignment assignment) {
 		return PRESIDENT.equalsIgnoreCase(assignment.getTitle());
 	}
 }

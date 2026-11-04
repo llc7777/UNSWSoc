@@ -101,6 +101,48 @@ class DatabaseMigrationTests {
 	}
 
 	@Test
+	void revocationRecordMigrationKeepsExistingRevokedRowsAndRefusesAnInconsistentRecord() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
+					.locations("classpath:db/migration").target("3").load().migrate();
+			UUID member = UUID.randomUUID();
+			UUID executive = UUID.randomUUID();
+			UUID society = UUID.randomUUID();
+			UUID membership = UUID.randomUUID();
+			execute(connection, "INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES ('"
+					+ member + "','Member','member@revoke.test','ACTIVE',now(),now()), ('"
+					+ executive + "','Executive','exec@revoke.test','ACTIVE',now(),now())");
+			execute(connection, "INSERT INTO societies(id,slug,name,description,status,created_at,updated_at) VALUES ('"
+					+ society + "','revoke-society','Revoke society','About','APPROVED',now(),now())");
+			// Revoked before the record existed, so it has none
+			execute(connection, "INSERT INTO memberships(id,user_id,society_id,status,joined_at) VALUES ('"
+					+ membership + "','" + member + "','" + society + "','REVOKED',now())");
+
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+
+			assertEquals(1, count(connection, "SELECT count(*) FROM memberships WHERE id = '" + membership
+					+ "' AND status = 'REVOKED' AND revoked_at IS NULL AND revoked_by_id IS NULL"));
+			String row = "UPDATE memberships SET %s WHERE id = '" + membership + "'";
+			// Who without when, a reason without when, and a blank reason are all refused
+			for (String inconsistent : new String[] {"revoked_by_id = '" + executive + "'",
+					"revocation_reason = 'No date'", "revoked_at = now(), revoked_by_id = '" + executive
+					+ "', revocation_reason = '   '", "revoked_at = now(), revoked_by_id = '" + executive
+					+ "', revocation_reason = E'\\t\\n '"}) {
+				assertEquals("23514", assertThrows(SQLException.class,
+						() -> execute(connection, row.formatted(inconsistent))).getSQLState(), inconsistent);
+			}
+			assertDoesNotThrow(() -> execute(connection, row.formatted("revoked_at = now(), revoked_by_id = '"
+					+ executive + "', revocation_reason = 'Removed'")));
+			// A record on a membership that is no longer revoked is refused too
+			assertEquals("23514", assertThrows(SQLException.class, () -> execute(connection, row.formatted(
+					"status = 'ACTIVE'"))).getSQLState());
+			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection, row.formatted(
+					"revoked_by_id = '" + UUID.randomUUID() + "'"))).getSQLState());
+			validateWithHibernate(schema);
+		});
+	}
+
+	@Test
 	void legacyUpgradePreservesRowsAndIdsAndAllowsReapplication() throws Exception {
 		withIsolatedSchema((schema, connection) -> {
 			createLegacySchema(connection);

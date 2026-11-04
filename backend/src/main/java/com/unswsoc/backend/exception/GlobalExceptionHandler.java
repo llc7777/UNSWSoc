@@ -20,6 +20,13 @@ public class GlobalExceptionHandler {
 				.body(ApiError.of(e.status().value(), "SIGN_IN_UNAVAILABLE", e.getMessage()));
 	}
 
+	// A 409 the revoke dialog can tell apart from "already revoked": ApiErrorController returns only the status
+	@ExceptionHandler(LastPresidentException.class)
+	ResponseEntity<ApiError> lastPresident(LastPresidentException e) {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+				.body(ApiError.of(409, LastPresidentException.CODE, LastPresidentException.MESSAGE));
+	}
+
 	@ExceptionHandler(SignInRefusedException.class)
 	ResponseEntity<ApiError> refused(SignInRefusedException e) {
 		var reason = e.reason();

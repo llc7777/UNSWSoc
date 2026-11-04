@@ -125,6 +125,19 @@ class MembershipIssuanceEligibilityTests {
 	}
 
 	@Test
+	void aMembershipRevokedByAnExecutiveCanNoLongerHaveItsCredentialIssued() {
+		assertThat(eligibility.check(job.getId()).isEligible()).isTrue();
+
+		membership.revoke(executive, "Removed by the committee", NOW);
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(eligibility.check(job.getId())).isEqualTo(MembershipIssuanceEligibility.MEMBERSHIP_NOT_ACTIVE);
+		assertThat(jobs.findById(job.getId()).orElseThrow().getStatus())
+				.isEqualTo(MembershipIssuanceJobStatus.WAITING_FOR_HOLDER);
+	}
+
+	@Test
 	void aPreviouslyEligibleCheckDoesNotAuthorizeALaterCheckAfterRevocation() {
 		assertThat(eligibility.check(job.getId()).isEligible()).isTrue();
 		// Keep the managed object cached as ACTIVE. The scalar query must still see the SQL update.
