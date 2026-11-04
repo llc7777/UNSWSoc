@@ -142,8 +142,9 @@ needs a separately reviewed reconciliation before upgrade; the V7/V12 upgrade ch
 do not claim to repair that history.
 
 The existing migration tests cover preserved data and strict ordering from V7 and
-a synthetic V12 history tip. The V12 fixture is an ordering check, not a substitute
-for testing the actual !51 schema and trusted issuance integration when it lands.
+the actual !51 V12 schema. The integration also exercises a confirmed real initial
+issuance receipt becoming the renewal predecessor, followed by rejection of that
+receipt after a rejoin. These checks do not establish physical-wallet compatibility.
 
 ## Provider recovery and pinned contract
 

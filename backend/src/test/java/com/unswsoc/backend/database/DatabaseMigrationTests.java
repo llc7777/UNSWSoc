@@ -7,8 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -21,7 +19,6 @@ import javax.sql.DataSource;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -63,15 +60,9 @@ class DatabaseMigrationTests {
 	@ParameterizedTest
 	@ValueSource(strings = {"7", "12"})
 	void establishedDatabaseUpgradePreservesMembershipsAndReservesLegacyCredentialReferences(
-			String appliedVersion, @TempDir Path integrationMigrations) throws Exception {
+			String appliedVersion) throws Exception {
 		withIsolatedSchema((schema, connection) -> {
-			var configuration = Flyway.configure().configuration(flyway(schema).getConfiguration());
-			if ("12".equals(appliedVersion)) {
-				// Model an already-applied integration tip without importing another feature's migrations.
-				Files.writeString(integrationMigrations.resolve("V12__existing_integration_tip.sql"), "SELECT 1;");
-				configuration.locations("classpath:db/migration", "filesystem:" + integrationMigrations.toAbsolutePath());
-			}
-			Flyway upgrade = configuration.load();
+			Flyway upgrade = flyway(schema);
 			Flyway.configure().configuration(upgrade.getConfiguration()).target(appliedVersion).load().migrate();
 			assertEquals(appliedVersion, upgrade.info().current().getVersion().toString());
 			assertFalse(upgrade.getConfiguration().isOutOfOrder());
