@@ -52,4 +52,10 @@ public class EventRegistration {
 		this.status = Objects.requireNonNull(status, "status is required");
 		this.registeredAt = Objects.requireNonNull(registeredAt, "registeredAt is required");
 	}
+
+	/** A student who had dropped out registers again (H18CBANANA-22). One row per student and event. */
+	public void registerAgain(Instant registeredAt) {
+		this.status = EventRegistrationStatus.REGISTERED;
+		this.registeredAt = Objects.requireNonNull(registeredAt, "registeredAt is required");
+	}
 }
