@@ -251,7 +251,7 @@ and high availability separately. Redis is authenticated and has no published ho
 
 Chess and Coding are APPROVED; Robotics is PENDING. Emma has no Coding executive assignment. Alice and Bob each have a separate mock STUDENT_ELIGIBILITY / VALID application verification result.
 
-A fresh environment contains the following records. Business dates and relationships are fixed; UUIDs and creation timestamps are generated after each reset. In test mode (`VC_MODE=simulated`, the default) you can sign in as a persona by entering its zID in the simulated wallet, e.g. `z0000003` to review Chess applications as Emma.
+A fresh environment contains the following records. Activity dates and relationships are fixed; UUIDs and creation timestamps are generated after each reset. Alice's newly seeded Chess membership expires 14 days after seeding, so she can demonstrate renewal. Repeated seeding preserves its existing expiry and credential state. In test mode (`VC_MODE=simulated`, the default) you can sign in as a persona by entering its zID in the simulated wallet, e.g. `z0000003` to review Chess applications as Emma.
 
 | Table | Seeded rows |
 | --- | --- |
@@ -269,6 +269,7 @@ A fresh environment contains the following records. Business dates and relations
 | `vote_options` | 4 |
 | `vote_ballots` | 3 |
 | `membership_issuance_jobs` | 0; created when a new application is approved |
+| `membership_renewals` | 0; created when a member requests renewal |
 
 | Activity | Society | Status | Mock participants |
 | --- | --- | --- | --- |
@@ -283,7 +284,7 @@ Repeating the seeder fills missing fixtures using stable slugs and relationship 
 
 ## Data model and API documentation
 
-The backend has 14 JPA entities and Spring Data repositories, plus an ordered
+The backend has 15 JPA entities and Spring Data repositories, plus an ordered
 `society_links` value collection owned by each society. STUDENT and ADMIN are
 global roles; EXECUTIVE is scoped to one society. Memberships are separate from
 applications; rejected applications may be followed by a new application, while at
@@ -293,7 +294,14 @@ Application records store workflow data. `credential_verification_results` separ
 stores only user/application references, purpose, result and time. Raw credentials,
 presentations, SD-JWTs, private keys and full provider payloads are never persisted
 in the application schema. Redis temporarily holds only the remote session metadata
-needed for an in-flight presentation, not raw credentials.
+needed for an in-flight presentation, not raw credentials. Renewal rows also hold
+short-lived, confidential handoff metadata and private idempotency keys for recovery;
+these are server-only except the member's own wallet handoff URL.
+
+Pre-expiry renewal, executive approvals and the separate simulated/native provider
+modes are described in [Membership renewal](docs/membership-renewal.md). Renewal is
+disabled until explicitly configured. Real mode also requires a trusted original
+issuance ID linked by the initial issuer; seeding never invents this association.
 
 Society, membership and application APIs are implemented. Event, attendance and voting
 entities, repositories and fixtures support later features; their full REST workflows

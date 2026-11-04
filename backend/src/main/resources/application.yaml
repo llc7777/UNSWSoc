@@ -65,6 +65,13 @@ logging:
     level: "%5p [%X{requestId:-}]"
 
 unswsoc:
+  membership-renewal:
+    mode: ${MEMBERSHIP_RENEWAL_MODE:disabled}
+    management-url: ${MEMBERSHIP_RENEWAL_MANAGEMENT_URL:}
+    management-token: ${MEMBERSHIP_RENEWAL_MANAGEMENT_TOKEN:}
+    issuer-origin: ${MEMBERSHIP_RENEWAL_ISSUER_ORIGIN:}
+    configuration-id: ${MEMBERSHIP_RENEWAL_CONFIGURATION_ID:}
+    runtime-revision: ${MEMBERSHIP_RENEWAL_RUNTIME_REVISION:}
   membership-proof:
     mode: ${MEMBERSHIP_PROOF_MODE:disabled}
     management-url: ${MEMBERSHIP_PROOF_MANAGEMENT_URL:}
