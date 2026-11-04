@@ -123,7 +123,7 @@ class BallotServiceUnitTests {
 		lockHeldUntil(released);
 
 		assertThat(service.cast(USER, SOCIETY, VOTE, OPTION).castAt()).isNull();
-		verify(membership).statusAt(released);
+		verify(membership).isCurrentAt(released);
 		verify(participations).saveAndFlush(any());
 		verify(ballots).saveAndFlush(any());
 	}
