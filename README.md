@@ -268,6 +268,7 @@ A fresh environment contains the following records. Business dates and relations
 | `votes` | 2 |
 | `vote_options` | 4 |
 | `vote_ballots` | 3 |
+| `vote_participations` | 3 |
 | `membership_issuance_jobs` | 0; created when a new application is approved |
 
 | Activity | Society | Status | Mock participants |
@@ -278,7 +279,7 @@ A fresh environment contains the following records. Business dates and relations
 | Chess Activity Vote (`chess-activity`) | Chess | CLOSED | Alice and Emma each cast one ballot |
 | Coding Workshop Vote (`coding-workshop-topic`) | Coding | OPEN | Bob cast one ballot |
 
-Each vote has two options. Attendance records reference two EVENT_CHECK_IN / VALID results; ballots reference three VOTING_ELIGIBILITY / VALID results. These five activity results have no application link and contain no raw credential data.
+Each vote has two options. Attendance records reference two EVENT_CHECK_IN / VALID results; participation records reference three VOTING_ELIGIBILITY / VALID results. Anonymous ballots contain only the vote and option, with independent IDs and no user, verification or timestamp link. These five activity results have no application link and contain no raw credential data.
 
 The mock check-in demo runs from 1 January 2026 until the end of the 2030 Sydney
 membership year. Its extended window is only a development fixture. Real events
@@ -289,7 +290,7 @@ Repeating the seeder fills missing fixtures using stable slugs and relationship 
 
 ## Data model and API documentation
 
-The backend has 14 JPA entities and Spring Data repositories, plus an ordered
+The backend has 16 JPA entities and Spring Data repositories, plus an ordered
 `society_links` value collection owned by each society. STUDENT and ADMIN are
 global roles; EXECUTIVE is scoped to one society. Memberships are separate from
 applications; rejected applications may be followed by a new application, while at
@@ -301,10 +302,55 @@ presentations, SD-JWTs, private keys and full provider payloads are never persis
 in the application schema. Redis temporarily holds only the remote session metadata
 needed for an in-flight presentation, not raw credentials.
 
-Society, membership, application, vote management and credential event check-in APIs
-are implemented. General event creation, registration and ballot casting remain
+Society, membership, application, vote management, ballot casting and credential
+event check-in APIs are implemented. General event creation and registration remain
 separate workflows. A ballot's composite foreign key prevents choosing an option
-from another vote. Issuance jobs preserve approval intent independently of the wallet.
+from another vote. Participation records enforce one vote per member separately
+from anonymous choices. Issuance jobs preserve approval intent independently of the wallet.
+
+### Ballot storage separation
+
+`vote_participations` records the vote, voter and optional successful wallet verification.
+It does not retain a cast timestamp. Its unique `(vote_id, user_id)` key prevents duplicate voting.
+`vote_ballots` records only an independent random ID, vote and option. It has no
+voter, proof, participation ID or timestamp. Casting writes both records in the
+same database transaction; the existing vote lock also serializes ballot casting
+with executive edits. Results count anonymous ballots, while the owner-only voted
+status uses participation. A `(vote_id, option_id)` index supports vote counts and
+per-option tallies without restoring identity fields.
+
+V7 backfills participation without retaining cast timestamps and rebuilds the ballot
+table with independent random IDs in shuffled insertion order. It preserves
+participation, proof references and option totals. Applied migrations and the historical legacy-schema fingerprint
+remain unchanged. Existing backups, WAL or previously exported data may retain the
+old links. Future writes still share a database transaction, so PostgreSQL system
+metadata such as `xmin` and physical row order can correlate participation and
+choices. The optional verification reference also leads to a verification time.
+The chosen scope for criterion 4 is separation of persisted application records
+and API responses: the modeled ballot fields and supported stored-record service/API
+queries do not store or expose a per-member choice mapping. The casting process
+necessarily receives the caller and their choice, so a malicious application
+process is not covered either. Raw-table readers and database
+operators are outside this scope, even if their access is SELECT-only rather than
+superuser access. This is not a guarantee of anonymity against database access or
+historical copies. Keep participation and choice writes atomic so a failed cast
+cannot leave a counted choice without participation, or participation without a choice.
+
+This limit was confirmed on disposable PostgreSQL 18.6 with the actual migrations
+and two synthetic post-migration cast transactions. A SELECT-only, non-superuser
+reader joined the rows by vote and matching `xmin`, recovering both voter/choice
+pairs despite independent IDs and no cast timestamps. This SQL-level check used
+the same paired-insert transaction boundary as casting; it did not run an HTTP
+wallet flow. See the PostgreSQL
+[system-column documentation](https://www.postgresql.org/docs/current/ddl-system-columns.html).
+V7 is provisional until checked against dev immediately before merge. Stop
+application writers during this schema upgrade and deploy matching application
+code together; old code still writes the removed ballot columns.
+
+Casting and wallet-proof support use participation for duplicate checks and
+verification, and save each choice in the same transaction. The nullable `castAt`
+receipt field returns `null`; neither table stores a cast timestamp. Keep #27 open
+until the integrated flow passes acceptance within the chosen application-level scope.
 
 springdoc-openapi discovers existing Spring MVC controllers automatically. Development
 Swagger and JSON documentation use the URLs above; production profiles disable them.
@@ -422,8 +468,11 @@ erDiagram
     }
     vote_ballots {
         uuid id PK
-        timestamptz cast_at
         uuid option_id FK
+        uuid vote_id FK
+    }
+    vote_participations {
+        uuid id PK
         uuid vote_id FK
         uuid user_id FK
         uuid verification_result_id FK "nullable"
@@ -460,8 +509,9 @@ erDiagram
     votes ||..o{ vote_options : vote_id
     vote_options ||..o{ vote_ballots : option_id
     votes ||..o{ vote_ballots : vote_id
-    users ||..o{ vote_ballots : user_id
-    credential_verification_results o|..o{ vote_ballots : verification_result_id
+    votes ||..o{ vote_participations : vote_id
+    users ||..o{ vote_participations : user_id
+    credential_verification_results o|..o{ vote_participations : verification_result_id
     membership_applications ||..o| membership_issuance_jobs : application_id
     memberships ||..o{ membership_issuance_jobs : membership_id
 ```
@@ -586,11 +636,12 @@ process; multiple replicas require shared admission state or equivalent gateway 
 | `vote_options` | `position` | `integer` | No |  |
 | `vote_options` | `vote_id` | `uuid` | No | FK -> `votes.id` |
 | `vote_ballots` | `id` | `uuid` | No | PK |
-| `vote_ballots` | `cast_at` | `timestamp(6) with time zone` | No |  |
 | `vote_ballots` | `option_id` | `uuid` | No | Composite FK (`option_id`, `vote_id`) -> `vote_options(id, vote_id)` |
 | `vote_ballots` | `vote_id` | `uuid` | No | FK -> `votes.id`; composite FK -> `vote_options.vote_id` |
-| `vote_ballots` | `user_id` | `uuid` | No | FK -> `users.id` |
-| `vote_ballots` | `verification_result_id` | `uuid` | Yes | FK -> `credential_verification_results.id` |
+| `vote_participations` | `id` | `uuid` | No | PK |
+| `vote_participations` | `vote_id` | `uuid` | No | FK -> `votes.id` |
+| `vote_participations` | `user_id` | `uuid` | No | FK -> `users.id` |
+| `vote_participations` | `verification_result_id` | `uuid` | Yes | FK -> `credential_verification_results.id` |
 | `membership_issuance_jobs` | `id` | `uuid` | No | PK; future issuance operation ID |
 | `membership_issuance_jobs` | `application_id` | `uuid` | No | UNIQUE; FK -> `membership_applications.id` |
 | `membership_issuance_jobs` | `membership_id` | `uuid` | No | FK -> `memberships.id` |
@@ -635,7 +686,8 @@ process; multiple replicas require shared admission state or equivalent gateway 
 | `vote_options` | `uk_vote_option_position` | UNIQUE (`vote_id`, `position`) |
 | `vote_options` | `uk_vote_option_id_vote` | UNIQUE (`id`, `vote_id`) |
 | `vote_options` | CHECK | `position >= 1` |
-| `vote_ballots` | `uk_vote_ballot_vote_user` | UNIQUE (`vote_id`, `user_id`) |
+| `vote_participations` | `uk_vote_participation_vote_user` | UNIQUE (`vote_id`, `user_id`) |
+| `vote_ballots` | `idx_vote_ballot_vote_option` | INDEX (`vote_id`, `option_id`) |
 | `vote_ballots` | `fk_vote_ballot_option` | FOREIGN KEY (`option_id`, `vote_id`) REFERENCES `vote_options(id, vote_id)` |
 | `membership_issuance_jobs` | `uk_issuance_job_application` | UNIQUE (`application_id`) |
 | `membership_issuance_jobs` | `idx_issuance_job_waiting` | INDEX (`status`, `queued_at`) |

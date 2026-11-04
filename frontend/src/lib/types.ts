@@ -227,6 +227,13 @@ export type VoteResponse = {
   ballotCount: number;
 };
 
+/** GET .../votes/{voteId}/ballot and the 201 from POST .../ballots (H18CBANANA-27). Never says which option. */
+export type MyBallotResponse = {
+  voteId: string;
+  voted: boolean;
+  castAt: string | null;
+};
+
 /** One item in GET /executive/societies: a society the signed-in user runs, with its pending count */
 export type ExecutiveSocietyResponse = {
   societyId: string;

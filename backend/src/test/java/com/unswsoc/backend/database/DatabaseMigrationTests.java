@@ -3,6 +3,7 @@ package com.unswsoc.backend.database;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -43,15 +44,15 @@ class DatabaseMigrationTests {
 		withIsolatedSchema((schema, connection) -> {
 			Flyway flyway = flyway(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(4, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
-			assertEquals(15, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
+			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(17, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
 			assertCurrentPendingIndex(connection);
 			validateWithHibernate(schema);
 			assertEquals("validate", environment.getProperty("spring.jpa.hibernate.ddl-auto"));
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(4, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 		});
 	}
 
@@ -71,7 +72,7 @@ class DatabaseMigrationTests {
 				before = result.getString(1);
 			}
 			LegacySchemaAdoption.migrate(flyway(schema), false);
-			assertEquals(4, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM society_links"));
 			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
 					"SELECT md5(row_to_json(s)::text) FROM societies s WHERE id = '" + society + "'")) {
@@ -136,7 +137,7 @@ class DatabaseMigrationTests {
 			assertCurrentPendingIndex(connection);
 			validateWithHibernate(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(4, count(connection, "SELECT count(*) FROM flyway_schema_history"));
+			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history"));
 		});
 	}
 
@@ -166,6 +167,121 @@ class DatabaseMigrationTests {
 							+ "VALUES ('" + UUID.randomUUID() + "','upgrade-chess-late','" + society + "','Late','',now(),"
 							+ "now() + interval '1 day',now() + interval '1 hour','OPEN')"));
 			assertEquals("23514", late.getSQLState());
+			validateWithHibernate(schema);
+		});
+	}
+
+	@Test
+	void versionFiveUpgradeSeparatesParticipationFromChoicesWithoutLosingVotes() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().configuration(flyway(schema).getConfiguration()).target("5").load().migrate();
+			UUID firstUser = UUID.randomUUID();
+			UUID secondUser = UUID.randomUUID();
+			UUID society = UUID.randomUUID();
+			UUID firstVote = UUID.randomUUID();
+			UUID secondVote = UUID.randomUUID();
+			UUID firstOption = UUID.randomUUID();
+			UUID unusedOption = UUID.randomUUID();
+			UUID secondVoteOption = UUID.randomUUID();
+			UUID proof = UUID.randomUUID();
+			UUID firstBallot = UUID.randomUUID();
+			UUID secondBallot = UUID.randomUUID();
+			UUID thirdBallot = UUID.randomUUID();
+			execute(connection, studentAccount(firstUser, "first-voter@example.test", "z1000001"));
+			execute(connection, studentAccount(secondUser, "second-voter@example.test", "z1000002"));
+			execute(connection, "INSERT INTO societies(id,slug,name,description,status,created_at,updated_at) VALUES ('"
+					+ society + "','private-ballot-upgrade','Private ballot upgrade','','APPROVED',now(),now())");
+			execute(connection, "INSERT INTO votes(id,slug,society_id,title,description,opens_at,closes_at,eligibility_cutoff,status) VALUES ('"
+					+ firstVote + "','first-upgrade-vote','" + society + "','First vote','','2026-11-01Z','2026-11-08Z','2026-11-01Z','CLOSED'), ('"
+					+ secondVote + "','second-upgrade-vote','" + society + "','Second vote','','2026-11-01Z','2026-11-08Z','2026-11-01Z','CLOSED')");
+			execute(connection, "INSERT INTO vote_options(id,vote_id,label,position) VALUES ('" + firstOption
+					+ "','" + firstVote + "','First choice',1), ('" + unusedOption + "','" + firstVote
+					+ "','Unused choice',2), ('" + secondVoteOption + "','" + secondVote + "','Other vote choice',1)");
+			execute(connection, "INSERT INTO credential_verification_results(id,user_id,verification_purpose,verification_status,verified_at) VALUES ('"
+					+ proof + "','" + firstUser + "','VOTING_ELIGIBILITY','VALID','2026-11-04T02:00:00Z')");
+			execute(connection, "INSERT INTO vote_ballots(id,vote_id,option_id,user_id,verification_result_id,cast_at) VALUES ('"
+					+ firstBallot + "','" + firstVote + "','" + firstOption + "','" + firstUser + "','" + proof
+					+ "','2026-11-04T02:00:01.123456Z'), ('" + secondBallot + "','" + firstVote + "','" + firstOption
+					+ "','" + secondUser + "',NULL,'2026-11-04T02:00:02.234567Z'), ('" + thirdBallot + "','"
+					+ secondVote + "','" + secondVoteOption + "','" + firstUser + "','" + proof + "','2026-11-04T02:00:03.345678Z')");
+
+			long originalRelation;
+			long originalHeap;
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT 'vote_ballots'::regclass::oid, pg_relation_filenode('vote_ballots'::regclass)")) {
+				assertTrue(result.next());
+				originalRelation = result.getLong(1);
+				originalHeap = result.getLong(2);
+			}
+
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT 'vote_ballots'::regclass::oid, pg_relation_filenode('vote_ballots'::regclass)")) {
+				assertTrue(result.next());
+				assertNotEquals(originalRelation, result.getLong(1));
+				assertNotEquals(originalHeap, result.getLong(2));
+			}
+
+			assertEquals(3, count(connection, "SELECT count(*) FROM vote_ballots"));
+			assertEquals(3, count(connection, "SELECT count(*) FROM vote_participations"));
+			assertEquals(2, count(connection, "SELECT count(*) FROM vote_ballots WHERE vote_id = '" + firstVote
+					+ "' AND option_id = '" + firstOption + "'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM vote_ballots WHERE vote_id = '" + secondVote
+					+ "' AND option_id = '" + secondVoteOption + "'"));
+			assertEquals(3, count(connection, "SELECT count(*) FROM vote_options WHERE (id = '" + firstOption
+					+ "' AND vote_id = '" + firstVote + "' AND label = 'First choice' AND position = 1) OR (id = '"
+					+ unusedOption + "' AND vote_id = '" + firstVote + "' AND label = 'Unused choice' AND position = 2) OR (id = '"
+					+ secondVoteOption + "' AND vote_id = '" + secondVote + "' AND label = 'Other vote choice' AND position = 1)"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM vote_participations WHERE vote_id = '" + firstVote
+					+ "' AND user_id = '" + firstUser + "' AND verification_result_id = '" + proof
+					+ "'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM vote_participations WHERE vote_id = '" + firstVote
+					+ "' AND user_id = '" + secondUser + "' AND verification_result_id IS NULL"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM vote_participations WHERE vote_id = '" + secondVote
+					+ "' AND user_id = '" + firstUser + "' AND verification_result_id = '" + proof
+					+ "'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM credential_verification_results WHERE id = '" + proof
+					+ "' AND user_id = '" + firstUser + "' AND verification_purpose = 'VOTING_ELIGIBILITY' "
+					+ "AND verification_status = 'VALID' AND verified_at = '2026-11-04T02:00:00Z'"));
+			String oldIds = "('" + firstBallot + "','" + secondBallot + "','" + thirdBallot + "')";
+			assertEquals(0, count(connection, "SELECT count(*) FROM vote_ballots WHERE id IN " + oldIds));
+			assertEquals(0, count(connection, "SELECT count(*) FROM vote_participations WHERE id IN " + oldIds));
+			assertEquals(0, count(connection, "SELECT count(*) FROM vote_ballots ballot JOIN vote_participations participation ON ballot.id = participation.id"));
+			assertEquals(3, count(connection, "SELECT count(*) FROM information_schema.columns WHERE table_schema = '"
+					+ schema + "' AND table_name = 'vote_ballots'"));
+			assertEquals(0, count(connection, "SELECT count(*) FROM information_schema.columns WHERE table_schema = '"
+					+ schema + "' AND table_name = 'vote_ballots' AND column_name NOT IN ('id','vote_id','option_id')"));
+			assertEquals(4, count(connection, "SELECT count(*) FROM information_schema.columns WHERE table_schema = '"
+					+ schema + "' AND table_name = 'vote_participations'"));
+			assertEquals(0, count(connection, "SELECT count(*) FROM information_schema.columns WHERE table_schema = '"
+					+ schema + "' AND table_name = 'vote_participations' AND column_name NOT IN ('id','vote_id','user_id','verification_result_id')"));
+			assertEquals(0, count(connection, "SELECT count(*) FROM information_schema.columns WHERE table_schema = '"
+					+ schema + "' AND table_name IN ('vote_ballots','vote_participations') "
+					+ "AND data_type IN ('timestamp with time zone','timestamp without time zone')"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM pg_constraint WHERE conrelid = 'vote_ballots'::regclass "
+					+ "AND contype = 'p' AND conname = 'vote_ballots_pkey'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM pg_constraint WHERE conrelid = 'vote_ballots'::regclass "
+					+ "AND contype = 'f' AND conname = 'fk_vote_ballot_option'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM pg_indexes WHERE schemaname = '" + schema
+					+ "' AND tablename = 'vote_ballots' AND indexname = 'idx_vote_ballot_vote_option' "
+					+ "AND indexdef LIKE 'CREATE INDEX % USING btree (vote_id, option_id)'"));
+			String participation = "INSERT INTO vote_participations(id,vote_id,user_id,verification_result_id) VALUES ('%s','%s','%s',%s)";
+			assertEquals("23505", assertThrows(SQLException.class, () -> execute(connection, participation.formatted(
+					UUID.randomUUID(), firstVote, firstUser, "NULL"))).getSQLState());
+			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection, participation.formatted(
+					UUID.randomUUID(), UUID.randomUUID(), secondUser, "NULL"))).getSQLState());
+			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection, participation.formatted(
+					UUID.randomUUID(), secondVote, UUID.randomUUID(), "NULL"))).getSQLState());
+			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection, participation.formatted(
+					UUID.randomUUID(), secondVote, secondUser, "'" + UUID.randomUUID() + "'"))).getSQLState());
+			assertEquals("23502", assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO vote_participations(id,vote_id,user_id) VALUES ('" + UUID.randomUUID() + "','"
+							+ secondVote + "',NULL)")).getSQLState());
+			assertEquals("23505", assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO vote_ballots(id,vote_id,option_id) SELECT id,vote_id,option_id FROM vote_ballots LIMIT 1")).getSQLState());
+			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO vote_ballots(id,vote_id,option_id) VALUES ('" + UUID.randomUUID() + "','" + firstVote
+							+ "','" + secondVoteOption + "')")).getSQLState());
 			validateWithHibernate(schema);
 		});
 	}
@@ -422,6 +538,12 @@ class DatabaseMigrationTests {
 			assertThrows(IllegalStateException.class, () -> LegacySchemaAdoption.migrate(flyway(schema), false));
 			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
 		});
+	}
+
+	/** Every versioned migration on the classpath, so adding one never means editing the expected totals. */
+	private static int migrationCount() throws java.io.IOException {
+		return new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
+				.getResources("classpath:db/migration/V*.sql").length;
 	}
 
 	private void createLegacySchema(Connection connection) throws SQLException {
