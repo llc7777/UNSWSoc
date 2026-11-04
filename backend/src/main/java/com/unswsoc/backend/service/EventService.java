@@ -13,6 +13,8 @@ import com.unswsoc.backend.entity.EventStatus;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
+import com.unswsoc.backend.exception.EventLockedException;
+import com.unswsoc.backend.exception.EventNotFoundException;
 import com.unswsoc.backend.exception.InvalidEventException;
 import com.unswsoc.backend.exception.NotSocietyExecutiveException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
@@ -23,7 +25,7 @@ import com.unswsoc.backend.repository.SocietyRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Society events (H18CBANANA-21). Editing and cancelling come next; registering is H18CBANANA-22. */
+/** Society events (H18CBANANA-21): executives create, edit and cancel them. Registering is H18CBANANA-22. */
 @Service
 public class EventService {
 
@@ -49,17 +51,42 @@ public class EventService {
 	public EventResponse create(UUID executiveId, UUID societyId, EventRequest body) {
 		requireExecutive(executiveId, societyId);
 		Society society = approvedSociety(societyId);
-		if (!body.endsAt().isAfter(body.startsAt())) {
-			throw new InvalidEventException("The event must end after it starts");
-		}
-		if (!body.startsAt().isAfter(clock.instant())) {
-			throw new InvalidEventException("The start time must be in the future");
-		}
+		validate(body);
 
 		Event event = events.save(new Event(uniqueSlug(society, body.title()), society, body.title().trim(), "",
 				body.location().trim(), body.startsAt(), body.endsAt(), body.capacity(), body.eligibility(),
 				EventStatus.PUBLISHED));
 		return EventResponse.from(event, 0);
+	}
+
+	/** Replaces the event's details, until it starts or is cancelled. */
+	@Transactional
+	public EventResponse update(UUID executiveId, UUID societyId, UUID eventId, EventRequest body) {
+		requireExecutive(executiveId, societyId);
+		Event event = lockedEvent(societyId, eventId);
+		requireChangeable(event);
+		validate(body);
+		long registered = registeredCount(event);
+		if (body.capacity() < registered) {
+			throw new InvalidEventException("Capacity can't be below the " + registered + " students already registered");
+		}
+
+		event.revise(body.title().trim(), body.location().trim(), body.startsAt(), body.endsAt(), body.capacity(),
+				body.eligibility(), clock.instant());
+		return EventResponse.from(event, registered);
+	}
+
+	/** Calls the event off before it starts. Registrations are kept, so registered students see it as cancelled. */
+	@Transactional
+	public EventResponse cancel(UUID executiveId, UUID societyId, UUID eventId) {
+		requireExecutive(executiveId, societyId);
+		Event event = lockedEvent(societyId, eventId);
+		// Cancelling twice (a double click, two executives at once) is not an error
+		if (event.getStatus() != EventStatus.CANCELLED) {
+			requireChangeable(event);
+			event.cancel(clock.instant());
+		}
+		return EventResponse.from(event, registeredCount(event));
 	}
 
 	/** An approved society's events, soonest first. Drafts are never shown. */
@@ -68,9 +95,32 @@ public class EventService {
 		approvedSociety(societyId);
 		return events.findAllBySocietyIdOrderByStartsAtAsc(societyId).stream()
 				.filter(event -> event.getStatus() != EventStatus.DRAFT)
-				.map(event -> EventResponse.from(event,
-						registrations.countByEventIdAndStatus(event.getId(), EventRegistrationStatus.REGISTERED)))
+				.map(event -> EventResponse.from(event, registeredCount(event)))
 				.toList();
+	}
+
+	private Event lockedEvent(UUID societyId, UUID eventId) {
+		return events.findByIdAndSocietyId(eventId, societyId).orElseThrow(() -> new EventNotFoundException(eventId));
+	}
+
+	// Check-in runs against the event once it starts, so from then on it stays as it is
+	private void requireChangeable(Event event) {
+		if (event.getStatus() == EventStatus.CANCELLED || !event.getStartsAt().isAfter(clock.instant())) {
+			throw new EventLockedException(event.getId());
+		}
+	}
+
+	private void validate(EventRequest body) {
+		if (!body.endsAt().isAfter(body.startsAt())) {
+			throw new InvalidEventException("The event must end after it starts");
+		}
+		if (!body.startsAt().isAfter(clock.instant())) {
+			throw new InvalidEventException("The start time must be in the future");
+		}
+	}
+
+	private long registeredCount(Event event) {
+		return registrations.countByEventIdAndStatus(event.getId(), EventRegistrationStatus.REGISTERED);
 	}
 
 	private Society approvedSociety(UUID societyId) {

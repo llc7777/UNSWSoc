@@ -2,6 +2,8 @@ package com.unswsoc.backend.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -23,6 +25,8 @@ import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
+import com.unswsoc.backend.exception.EventLockedException;
+import com.unswsoc.backend.exception.EventNotFoundException;
 import com.unswsoc.backend.exception.InvalidEventException;
 import com.unswsoc.backend.exception.NotSocietyExecutiveException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
@@ -173,5 +177,90 @@ class EventServiceTests {
 		Society pending = societies.save(new Society("pending", "Pending Club", "Waiting", SocietyStatus.PENDING));
 
 		assertThrows(SocietyNotFoundException.class, () -> service.list(pending.getId()));
+	}
+
+	private void register(Event event, String email) {
+		User user = users.save(new User(email, email, UserStatus.ACTIVE));
+		registrations.save(new EventRegistration(user, event, EventRegistrationStatus.REGISTERED, NOW));
+	}
+
+	@Test
+	void executiveEditsAnEventAndTheChangeIsTimestamped() {
+		EventResponse created = service.create(executive.getId(), robotics.getId(), buildNight());
+		assertNull(created.changedAt());
+		Instant starts = NOW.plus(5, ChronoUnit.DAYS);
+
+		EventResponse edited = service.update(executive.getId(), robotics.getId(), created.eventId(),
+				new EventRequest(" Build Night (moved) ", "Library L5", starts, starts.plus(2, ChronoUnit.HOURS), 60,
+						EventEligibility.MEMBERS_ONLY));
+
+		assertEquals("Build Night (moved)", edited.title());
+		assertEquals("Library L5", edited.location());
+		assertEquals(starts, edited.startsAt());
+		assertEquals(60, edited.capacity());
+		assertEquals(EventEligibility.MEMBERS_ONLY, edited.eligibility());
+		assertNotNull(edited.changedAt());
+		assertEquals("Build Night (moved)", service.list(robotics.getId()).get(0).title());
+	}
+
+	@Test
+	void capacityCannotDropBelowTheStudentsAlreadyRegistered() {
+		Event event = event("full-night", 3, EventStatus.PUBLISHED);
+		register(event, "one@example.test");
+		register(event, "two@example.test");
+		Instant starts = event.getStartsAt();
+
+		assertThrows(InvalidEventException.class, () -> service.update(executive.getId(), robotics.getId(),
+				event.getId(), new EventRequest("Full night", "Ainsworth J17", starts, event.getEndsAt(), 1,
+						EventEligibility.MEMBERS_ONLY)));
+		assertEquals(40, events.findById(event.getId()).orElseThrow().getCapacity());
+	}
+
+	@Test
+	void studentAndOtherSocietysExecutiveCannotEditOrCancel() {
+		Event event = event("guarded", 3, EventStatus.PUBLISHED);
+		Society chess = societies.save(new Society("chess", "Chess Club", "We play chess", SocietyStatus.APPROVED));
+
+		assertThrows(NotSocietyExecutiveException.class,
+				() -> service.update(student.getId(), robotics.getId(), event.getId(), buildNight()));
+		assertThrows(NotSocietyExecutiveException.class,
+				() -> service.cancel(student.getId(), robotics.getId(), event.getId()));
+		// An executive of chess can't reach robotics' event through chess's address either
+		assertThrows(EventNotFoundException.class,
+				() -> assignAndCancel(chess, event));
+		assertEquals(EventStatus.PUBLISHED, events.findById(event.getId()).orElseThrow().getStatus());
+	}
+
+	private void assignAndCancel(Society chess, Event event) {
+		User chessExec = users.save(new User("Chess Exec", "chess.exec@example.test", UserStatus.ACTIVE));
+		assignments.save(new RoleAssignment(chessExec, roles.findById(RoleName.EXECUTIVE).orElseThrow(), chess));
+		service.cancel(chessExec.getId(), chess.getId(), event.getId());
+	}
+
+	@Test
+	void executiveCancelsAnEventAndRegistrationsAreKept() {
+		Event event = event("called-off", 3, EventStatus.PUBLISHED);
+		register(event, "kept@example.test");
+
+		EventResponse cancelled = service.cancel(executive.getId(), robotics.getId(), event.getId());
+
+		assertEquals(EventStatus.CANCELLED, cancelled.status());
+		assertNotNull(cancelled.changedAt());
+		assertEquals(1, cancelled.registeredCount());
+		// Cancelling again is not an error, and a cancelled event can't be edited
+		assertEquals(EventStatus.CANCELLED,
+				service.cancel(executive.getId(), robotics.getId(), event.getId()).status());
+		assertThrows(EventLockedException.class,
+				() -> service.update(executive.getId(), robotics.getId(), event.getId(), buildNight()));
+	}
+
+	@Test
+	void anEventThatHasStartedCanNoLongerBeEditedOrCancelled() {
+		Event started = event("started", -1, EventStatus.PUBLISHED);
+
+		assertThrows(EventLockedException.class,
+				() -> service.update(executive.getId(), robotics.getId(), started.getId(), buildNight()));
+		assertThrows(EventLockedException.class,
+				() -> service.cancel(executive.getId(), robotics.getId(), started.getId()));
 	}
 }

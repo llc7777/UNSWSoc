@@ -5,7 +5,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.unswsoc.backend.entity.Event;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 
 public interface EventRepository extends JpaRepository<Event, UUID> {
 
@@ -16,4 +18,8 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
 	List<Event> findAllBySocietyIdOrderByStartsAtAsc(UUID societyId);
 
 	boolean existsBySlug(String slug);
+
+	/** Locks the row, so an edit, a cancel and a registration (H18CBANANA-22) can't interleave. */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<Event> findByIdAndSocietyId(UUID id, UUID societyId);
 }

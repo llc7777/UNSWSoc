@@ -14,6 +14,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -37,6 +38,22 @@ public class EventController {
 	public EventResponse create(@AuthenticationPrincipal(expression = "userId()") UUID userId,
 			@PathVariable UUID societyId, @Valid @RequestBody EventRequest body) {
 		return events.create(userId, societyId, body);
+	}
+
+	@PutMapping("/{eventId}")
+	@PreAuthorize("@access.requireExecutiveOf(#societyId)")
+	@Operation(summary = "Edit an event until it starts (this society's executives only)")
+	public EventResponse update(@AuthenticationPrincipal(expression = "userId()") UUID userId,
+			@PathVariable UUID societyId, @PathVariable UUID eventId, @Valid @RequestBody EventRequest body) {
+		return events.update(userId, societyId, eventId, body);
+	}
+
+	@PostMapping("/{eventId}/cancel")
+	@PreAuthorize("@access.requireExecutiveOf(#societyId)")
+	@Operation(summary = "Cancel an event before it starts (this society's executives only)")
+	public EventResponse cancel(@AuthenticationPrincipal(expression = "userId()") UUID userId,
+			@PathVariable UUID societyId, @PathVariable UUID eventId) {
+		return events.cancel(userId, societyId, eventId);
 	}
 
 	@GetMapping
