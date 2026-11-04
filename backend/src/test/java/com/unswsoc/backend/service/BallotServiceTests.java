@@ -26,7 +26,6 @@ import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.BallotRefusal;
 import com.unswsoc.backend.exception.BallotRefusedException;
 import com.unswsoc.backend.exception.InvalidVoteException;
-import com.unswsoc.backend.exception.NotSocietyMemberException;
 import com.unswsoc.backend.exception.VoteNotFoundException;
 import com.unswsoc.backend.exception.VotingProofRequiredException;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
@@ -246,8 +245,7 @@ class BallotServiceTests {
 
 		assertThatThrownBy(() -> ballots.cast(member.getId(), film.getId(), vote.getId(), alex.getId()))
 				.isInstanceOf(VoteNotFoundException.class);
-		assertThatThrownBy(() -> ballots.mine(member.getId(), film.getId(), vote.getId()))
-				.isInstanceOf(NotSocietyMemberException.class);
+		assertRefused(() -> ballots.mine(member.getId(), film.getId(), vote.getId()), BallotRefusal.NOT_A_MEMBER);
 	}
 
 	@Test
@@ -257,8 +255,7 @@ class BallotServiceTests {
 		Role role = roles.findById(RoleName.EXECUTIVE).orElseGet(() -> roles.save(new Role(RoleName.EXECUTIVE)));
 		roleAssignments.save(new RoleAssignment(executive, role, chess));
 
-		assertThatThrownBy(() -> ballots.mine(outsider.getId(), chess.getId(), vote.getId()))
-				.isInstanceOf(NotSocietyMemberException.class);
+		assertRefused(() -> ballots.mine(outsider.getId(), chess.getId(), vote.getId()), BallotRefusal.NOT_A_MEMBER);
 		assertThat(ballots.mine(executive.getId(), chess.getId(), vote.getId()).voted()).isFalse();
 	}
 

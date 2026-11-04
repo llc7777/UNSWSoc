@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.unswsoc.backend.entity.CredentialVerificationResult;
@@ -211,17 +212,12 @@ public class VotingProofService {
 		if (member.getUser().getStatus() != UserStatus.ACTIVE) {
 			return CredWorksMembershipProofClient.refused("ACCOUNT_SUSPENDED");
 		}
-		Instant now = clock.instant();
-		// Same reasons as the ballot itself, so the voter is told which part failed
-		BallotRefusal refusal = switch (member.statusAt(now)) {
-			case EXPIRED -> BallotRefusal.MEMBERSHIP_EXPIRED;
-			case REVOKED -> BallotRefusal.MEMBERSHIP_REVOKED;
-			case ACTIVE -> member.getJoinedAt().isAfter(now) ? BallotRefusal.MEMBERSHIP_NOT_STARTED
-					: member.getJoinedAt().isAfter(vote.getEligibilityCutoff()) ? BallotRefusal.JOINED_AFTER_CUTOFF
-					: null;
-		};
-		if (refusal != null) {
-			return CredWorksMembershipProofClient.refused(refusal.code());
+		// Same rule and reasons as the ballot itself, so the wallet check and casting can't disagree
+		Optional<BallotRefusal> refusal = BallotService.whyNotCurrent(member, clock.instant())
+				.or(() -> member.getJoinedAt().isAfter(vote.getEligibilityCutoff())
+						? Optional.of(BallotRefusal.JOINED_AFTER_CUTOFF) : Optional.empty());
+		if (refusal.isPresent()) {
+			return CredWorksMembershipProofClient.refused(refusal.get().code());
 		}
 		Instant expires = member.getExpiresAt();
 		BigDecimal deadline = expires == null ? null : BigDecimal.valueOf(expires.getEpochSecond())
