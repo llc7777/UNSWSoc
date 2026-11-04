@@ -44,7 +44,7 @@ class DatabaseMigrationTests {
 			Flyway flyway = flyway(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
 			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
-			assertEquals(15, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
+			assertEquals(16, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
 			assertCurrentPendingIndex(connection);
@@ -466,6 +466,12 @@ class DatabaseMigrationTests {
 		});
 	}
 
+	/** Every versioned migration on the classpath, so adding one never means editing the expected totals. */
+	private static int migrationCount() throws java.io.IOException {
+		return new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
+				.getResources("classpath:db/migration/V*.sql").length;
+	}
+
 	private void createLegacySchema(Connection connection) throws SQLException {
 		ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/V1__initial_schema.sql"));
 		execute(connection, "DROP TABLE membership_issuance_jobs");
@@ -506,12 +512,6 @@ class DatabaseMigrationTests {
 		}
 		assertEquals(0, count(connection, "SELECT count(*) FROM pg_constraint WHERE conrelid = "
 				+ "'membership_applications'::regclass AND conname = 'uk_application_applicant_society'"));
-	}
-
-	/** Every versioned migration on the classpath, so adding one never means editing the expected totals. */
-	private static int migrationCount() throws java.io.IOException {
-		return new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
-				.getResources("classpath:db/migration/V*.sql").length;
 	}
 
 	private Flyway flyway(String schema) {
