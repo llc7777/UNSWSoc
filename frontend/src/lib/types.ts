@@ -255,3 +255,21 @@ export type VoteResultsResponse = {
     votes: number;
   }[];
 };
+
+/** One item in GET /societies/{societyId}/events (executives only). */
+export type SocietyEventResponse = {
+  eventId: string;
+  title: string;
+  location: string;
+  startsAt: string;
+  endsAt: string;
+  status: "DRAFT" | "PUBLISHED" | "COMPLETED" | "CANCELLED";
+  running: boolean;
+};
+
+/** One item in GET /societies/{societyId}/events/{eventId}/attendance. */
+export type EventAttendanceResponse = {
+  attendanceId: string;
+  displayName: string;
+  checkedInAt: string;
+};
