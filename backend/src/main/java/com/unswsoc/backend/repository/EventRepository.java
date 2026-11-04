@@ -17,9 +17,17 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
 
 	List<Event> findAllBySocietyIdOrderByStartsAtAsc(UUID societyId);
 
+	List<Event> findAllBySocietyIdOrderByStartsAtDesc(UUID societyId);
+
 	boolean existsBySlug(String slug);
 
-	/** Locks the row, so an edit, a cancel and a registration (H18CBANANA-22) can't interleave. */
+	/**
+	 * Locks the row, so an edit, a cancel and a registration can't interleave. Check-in (H18CBANANA-23) locks the
+	 * same row through findLockedById, so it waits for them too.
+	 */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<Event> findByIdAndSocietyId(UUID id, UUID societyId);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<Event> findLockedById(UUID id);
 }

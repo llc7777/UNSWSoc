@@ -1,4 +1,4 @@
--- H18CBANANA-21: executives create, edit and cancel events.
+-- H18CBANANA-21: executives create, edit and cancel events. V15 by team agreement: V8 to V14 are taken by other MRs.
 
 -- Every event has a capacity and says who may register. Existing events were members-only demos, so they
 -- keep that with a capacity of 50.

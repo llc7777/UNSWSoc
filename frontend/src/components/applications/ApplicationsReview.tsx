@@ -232,6 +232,12 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
       <div className="flex flex-wrap gap-3">
         <Button
           variant="outline"
+          href={`/my-society/${encodeURIComponent(societyId)}/events/check-in`}
+        >
+          Event check-in
+        </Button>
+        <Button
+          variant="outline"
           href={`/my-society/${encodeURIComponent(societyId)}/membership-proof`}
         >
           Verify membership

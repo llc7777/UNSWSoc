@@ -101,6 +101,12 @@ export function MySocieties() {
                 {waiting(society.pendingApplications)}
               </p>
               <div className="flex flex-wrap gap-3">
+                <Button
+                  variant="outline"
+                  href={`/my-society/${encodeURIComponent(society.societyId)}/events/check-in`}
+                >
+                  Event check-in
+                </Button>
                 <Button href={applicationsHref(society.societyId)}>
                   Review applications
                 </Button>

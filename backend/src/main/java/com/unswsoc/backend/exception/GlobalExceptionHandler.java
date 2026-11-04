@@ -33,4 +33,11 @@ public class GlobalExceptionHandler {
 		return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
 				.body(ApiError.of(401, reason.code(), reason.message()));
 	}
+
+	@ExceptionHandler(BallotRefusedException.class)
+	ResponseEntity<ApiError> ballotRefused(BallotRefusedException e) {
+		var reason = e.reason();
+		return ResponseEntity.status(reason.status())
+				.body(ApiError.of(reason.status().value(), reason.code(), reason.message()));
+	}
 }

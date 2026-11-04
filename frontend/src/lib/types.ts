@@ -227,6 +227,13 @@ export type VoteResponse = {
   ballotCount: number;
 };
 
+/** GET .../votes/{voteId}/ballot and the 201 from POST .../ballots (H18CBANANA-27). Never says which option. */
+export type MyBallotResponse = {
+  voteId: string;
+  voted: boolean;
+  castAt: string | null;
+};
+
 /** One item in GET /executive/societies: a society the signed-in user runs, with its pending count */
 export type ExecutiveSocietyResponse = {
   societyId: string;
@@ -274,4 +281,24 @@ export type MyEventResponse = {
   status: EventStatus;
   changedAt: string | null;
   registeredAt: string;
+};
+
+// Event check-in (H18CBANANA-23)
+
+/** One item in GET /societies/{societyId}/events (executives only). */
+export type SocietyEventResponse = {
+  eventId: string;
+  title: string;
+  location: string;
+  startsAt: string;
+  endsAt: string;
+  status: "DRAFT" | "PUBLISHED" | "COMPLETED" | "CANCELLED";
+  running: boolean;
+};
+
+/** One item in GET /societies/{societyId}/events/{eventId}/attendance. */
+export type EventAttendanceResponse = {
+  attendanceId: string;
+  displayName: string;
+  checkedInAt: string;
 };

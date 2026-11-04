@@ -20,14 +20,21 @@ function json(body: unknown, status = 200) {
   });
 }
 
+// Set to make /auth/me fail once the name is saved (an outage right after the PUT)
+let meDownAfterSave = false;
+let meDown = false;
+
 beforeEach(() => {
   me = { displayName: "UNSW student", displayNameRequired: true };
   saveStatus = 200;
+  meDownAfterSave = false;
+  meDown = false;
   document.cookie = "XSRF-TOKEN=token-123";
   vi.stubGlobal("fetch", fetchMock);
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.endsWith("/api/auth/me")) {
+      if (meDown) return new Response(null, { status: 503 });
       return json({ userId: "u-1", roles: ["STUDENT"], ...me });
     }
     if (url.endsWith("/api/me/display-name") && init?.method === "PUT") {
@@ -38,6 +45,7 @@ beforeEach(() => {
         displayName: string;
       };
       me = { displayName, displayNameRequired: false };
+      if (meDownAfterSave) meDown = true;
       return json({ displayName });
     }
     return json({}, 404);
@@ -82,6 +90,31 @@ test("saving a name shows the page", async () => {
     String(url).endsWith("/api/me/display-name"),
   );
   expect(save?.[1]?.method).toBe("PUT");
+});
+
+test("if the account can't be reloaded after saving, the step says so instead of staying on Saving", async () => {
+  meDownAfterSave = true;
+  renderShell();
+
+  fireEvent.change(await screen.findByLabelText("Display name"), {
+    target: { value: "Alex N." },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+
+  expect(
+    await screen.findByText(
+      "Your name was saved, but we couldn't load your account. Try again.",
+    ),
+  ).toBeDefined();
+  expect(
+    screen.getByRole("button", { name: "Save and continue" }),
+  ).toHaveProperty("disabled", false);
+
+  // Once the backend is back, trying again gets through
+  meDown = false;
+  meDownAfterSave = false;
+  fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+  expect(await screen.findByText("Dashboard content")).toBeDefined();
 });
 
 test("an invalid name is explained without asking the backend", async () => {

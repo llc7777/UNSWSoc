@@ -6,6 +6,10 @@ The page explains the three requested claims before showing the wallet QR/link:
 student number. A result confirms membership at that check's time only. Voting,
 attendance and other later actions must perform their own current authorization.
 
+[Event check-in](event-check-in.md) uses this verifier configuration with its own
+event-bound requests and transactional attendance decision. A result from this
+membership-only screen cannot be submitted to admit someone to an event.
+
 ## Modes and operator configuration
 
 `MEMBERSHIP_PROOF_MODE=disabled` is the default. Starting a check returns 503 until
