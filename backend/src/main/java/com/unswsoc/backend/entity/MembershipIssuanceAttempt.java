@@ -25,6 +25,17 @@ public class MembershipIssuanceAttempt {
 	private UUID jobId;
 	@Column(nullable = false)
 	private int attemptNumber;
+	@Column(nullable = false)
+	private UUID credentialReference;
+	@Column(nullable = false)
+	private Instant sourceJoinedAt;
+	@Column(nullable = false)
+	private Instant sourceExpiresAt;
+	@Column(nullable = false)
+	private Instant validFrom;
+	@Column(nullable = false)
+	private Instant validUntil;
+	private Instant issuedAt;
 	@Column(nullable = false, length = 20)
 	private String state;
 	@Column(nullable = false)
@@ -47,10 +58,15 @@ public class MembershipIssuanceAttempt {
 	private String reasonCode;
 
 	public MembershipIssuanceAttempt(UUID jobId, int number, MembershipIssuanceRequest request,
-			boolean simulated, Instant now) {
+			boolean simulated, Instant now, Instant sourceJoinedAt, Instant sourceExpiresAt) {
 		this.id = request.operationId();
 		this.jobId = jobId;
 		this.attemptNumber = number;
+		this.credentialReference = request.membershipId();
+		this.sourceJoinedAt = sourceJoinedAt;
+		this.sourceExpiresAt = sourceExpiresAt;
+		this.validFrom = request.validFrom();
+		this.validUntil = request.validUntil();
 		this.configurationId = request.configurationId();
 		this.recipientThumbprint = request.recipientJwkThumbprint();
 		this.offerExpiresAt = request.offerExpiresAt();
@@ -77,7 +93,7 @@ public class MembershipIssuanceAttempt {
 		reasonCode = "MEMBERSHIP_NOT_ELIGIBLE";
 	}
 
-	public void apply(MembershipIssuanceResult result) {
+	public void apply(MembershipIssuanceResult result, Instant observedAt) {
 		if (result.status() == com.unswsoc.backend.vc.MembershipIssuanceStatus.PENDING) {
 			return;
 		}
@@ -86,6 +102,7 @@ public class MembershipIssuanceAttempt {
 			return;
 		}
 		state = result.status().name();
+		issuedAt = result.status() == com.unswsoc.backend.vc.MembershipIssuanceStatus.ISSUED ? observedAt : null;
 		credentialId = result.credentialId() == null ? null : result.credentialId().toString();
 		reasonCode = result.reasonCode();
 		walletUri = null;

@@ -71,6 +71,14 @@ CredWorks returns 409 `ISSUER_ISSUANCE_NOT_ISSUED` for offered, redeemed or fail
 
 Issuance is not ongoing access authorization. #20 must verify the credential and current membership policy; revocation and renewal belong to their lifecycle stories. An already delivered capability cannot be cancelled by this application's local eligibility check alone.
 
+## Renewal integration
+
+Each attempt freezes the effective credential reference, exact source membership term and second-precision issued validity interval before dispatch. Dispatch refreshes the locked membership and cancels an attempt whose reference or term changed; it never rebuilds issued claims from a later membership state.
+
+`MembershipInitialIssuanceService.find(membership)` resolves one persisted, provider-confirmed real issuance for that exact current reference and term. Pending, uncertain and simulated attempts cannot seed real renewal, and a receipt from an earlier term cannot link a rejoined membership. The renewal integration must resolve and persist this link while holding its existing membership lock. It must retain renewal's rotating `getEffectiveCredentialReference()` implementation when combining the two branches. The standalone issuance implementation uses the stable membership ID before renewal introduces rotations.
+
+The lookup returns internal provider metadata only. It adds no public endpoint and does not accept an issuance ID from the browser or wallet. Provider confirmation does not establish physical wallet compatibility or receipt visibility.
+
 ## Real acceptance checklist
 
 1. Complete the private team starter setup, then register and approve the definition and configuration above. Record the non-secret configuration ID and protected config file path in Jira.

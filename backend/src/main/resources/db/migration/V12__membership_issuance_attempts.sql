@@ -2,6 +2,12 @@ CREATE TABLE membership_issuance_attempts (
     id uuid PRIMARY KEY,
     job_id uuid NOT NULL REFERENCES membership_issuance_jobs(id),
     attempt_number integer NOT NULL CHECK (attempt_number > 0),
+    credential_reference uuid NOT NULL,
+    source_joined_at timestamptz NOT NULL,
+    source_expires_at timestamptz NOT NULL,
+    valid_from timestamptz NOT NULL,
+    valid_until timestamptz NOT NULL,
+    issued_at timestamptz,
     state varchar(20) NOT NULL CHECK (state IN ('SENDING', 'UNCERTAIN', 'OFFERED', 'ISSUED', 'FAILED', 'EXPIRED')),
     simulated boolean NOT NULL,
     started_at timestamptz NOT NULL,
@@ -13,5 +19,6 @@ CREATE TABLE membership_issuance_attempts (
     credential_id varchar(2048),
     reason_code varchar(64),
     CONSTRAINT uk_issuance_attempt_number UNIQUE (job_id, attempt_number),
-    CONSTRAINT ck_issuance_attempt_credential CHECK ((state = 'ISSUED') = (credential_id IS NOT NULL))
+    CONSTRAINT ck_issuance_attempt_credential CHECK ((state = 'ISSUED') = (credential_id IS NOT NULL)),
+    CONSTRAINT ck_issuance_attempt_confirmed CHECK ((state = 'ISSUED') = (issued_at IS NOT NULL))
 );

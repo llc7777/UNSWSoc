@@ -70,6 +70,11 @@ public class Membership {
 		validateDates();
 	}
 
+	/** The credential claim reference. Renewal replaces this with a rotating reference. */
+	public UUID getEffectiveCredentialReference() {
+		return id;
+	}
+
 	/** The status as of {@code now}: an active membership whose expiry has passed counts as expired. */
 	public MembershipStatus statusAt(Instant now) {
 		if (status == MembershipStatus.ACTIVE && expiresAt != null && !expiresAt.isAfter(now)) {

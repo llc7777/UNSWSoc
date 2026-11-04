@@ -89,10 +89,11 @@ public class MembershipCredentialService {
 				throw new ResponseStatusException(HttpStatus.CONFLICT, "Membership has expired");
 			}
 			MembershipIssuanceRequest request = new MembershipIssuanceRequest(UUID.randomUUID(),
-					job.getMembership().getId(), job.getMembership().getSociety().getId(), configuration,
+					job.getMembership().getEffectiveCredentialReference(), job.getMembership().getSociety().getId(), configuration,
 					wallet.thumbprint(), job.getValidFrom().truncatedTo(ChronoUnit.SECONDS), until, deadline);
 			return attempts.saveAndFlush(new MembershipIssuanceAttempt(jobId,
-					previous == null ? 1 : previous.getAttemptNumber() + 1, request, simulated, now)).getId();
+					previous == null ? 1 : previous.getAttemptNumber() + 1, request, simulated, now,
+					job.getMembership().getJoinedAt(), job.getMembership().getExpiresAt())).getId();
 		});
 		if (sendId != null) {
 			// This transaction starts only after the sending marker above has committed.
@@ -122,9 +123,9 @@ public class MembershipCredentialService {
 							// CredWorks tokens redeemed just before offer expiry remain live for 300 seconds.
 							&& !readStartedAt.isBefore(attempt.getOfferExpiresAt().plusSeconds(simulated ? 0 : 300))) {
 						attempt.apply(new MembershipIssuanceResult(MembershipIssuanceStatus.EXPIRED,
-								null, "OFFER_EXPIRED", simulated));
+								null, "OFFER_EXPIRED", simulated), clock.instant());
 					} else {
-						attempt.apply(result);
+						attempt.apply(result, clock.instant());
 					}
 				} catch (VcPlatformException e) {
 					// A read can be repeated safely. Keep the last confirmed state during an outage.
@@ -165,15 +166,19 @@ public class MembershipCredentialService {
 		entities.createNativeQuery("select m.id from memberships m join users u on u.id = m.user_id "
 				+ "join societies s on s.id = m.society_id where m.id = :id for update of u, s, m")
 				.setParameter("id", job.getMembership().getId()).getSingleResult();
-		if (eligibility.check(jobId) != MembershipIssuanceEligibility.ELIGIBLE) {
+		entities.refresh(job.getMembership());
+		if (eligibility.check(jobId) != MembershipIssuanceEligibility.ELIGIBLE
+				|| !attempt.getCredentialReference().equals(job.getMembership().getEffectiveCredentialReference())
+				|| !attempt.getSourceJoinedAt().equals(job.getMembership().getJoinedAt())
+				|| !attempt.getSourceExpiresAt().equals(job.getMembership().getExpiresAt())) {
 			attempt.cancelled();
 			return;
 		}
 		try {
 			MembershipIssuanceRequest request = new MembershipIssuanceRequest(attempt.getId(),
-					job.getMembership().getId(), job.getMembership().getSociety().getId(), attempt.getConfigurationId(),
-					attempt.getRecipientThumbprint(), job.getValidFrom().truncatedTo(ChronoUnit.SECONDS),
-					job.getValidUntil().truncatedTo(ChronoUnit.SECONDS), attempt.getOfferExpiresAt());
+					attempt.getCredentialReference(), job.getMembership().getSociety().getId(), attempt.getConfigurationId(),
+					attempt.getRecipientThumbprint(), attempt.getValidFrom(),
+					attempt.getValidUntil(), attempt.getOfferExpiresAt());
 			var offer = issuer.startIssuance(request);
 			if (offer.simulated() != simulated || offer.expiresAt().isAfter(attempt.getOfferExpiresAt())) {
 				attempt.uncertain();

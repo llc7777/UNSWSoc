@@ -128,6 +128,7 @@ class MembershipCredentialTests {
 		assertThat(offer.walletUri()).startsWith("unswsoc-simulated-issuance:");
 		assertThat(service.list(owner, wallet).getFirst().walletUri()).isNull();
 		assertThat(service.simulateReceipt(owner, jobId, wallet).state()).isEqualTo("ISSUED");
+		assertThat(new MembershipInitialIssuanceService(attempts).find(memberships.findById(memberId).orElseThrow())).isEmpty();
 		assertThat(service.start(owner, jobId, wallet).state()).isEqualTo("ISSUED");
 		assertThat(attempts.findFirstByJobIdOrderByAttemptNumberDesc(jobId).orElseThrow().getAttemptNumber()).isEqualTo(1);
 	}
@@ -223,4 +224,34 @@ class MembershipCredentialTests {
 		assertThat(real.status(owner, jobId, realWallet, true).state()).isEqualTo("OFFERED");
 		assertThat(real.status(owner, jobId, realWallet, true).state()).isEqualTo("EXPIRED");
 	}
+
+	@Test
+	void onlyConfirmedRealIssuanceForTheExactCurrentTermCanSeedRenewal() {
+		MembershipCredentialIssuer remote = mock(MembershipCredentialIssuer.class);
+		when(remote.startIssuance(any())).thenAnswer(call -> {
+			MembershipIssuanceRequest request = call.getArgument(0);
+			assertThat(request.membershipId()).isEqualTo(memberId);
+			return new MembershipCredentialOffer("a".repeat(22), URI.create("openid-credential-offer://?offer=test"),
+					request.offerExpiresAt(), false);
+		});
+		when(remote.fetchIssuanceStatus(anyString())).thenReturn(new MembershipIssuanceResult(
+				MembershipIssuanceStatus.ISSUED, URI.create("urn:uuid:" + UUID.randomUUID()), null, false));
+		var real = new MembershipCredentialService(jobs, attempts, new MembershipIssuanceEligibilityService(jobs, clock),
+				remote, entityManager, transactions, clock, "membership_v1");
+		var realWallet = new AuthenticatedWallet(owner, "h".repeat(43), false);
+		var trusted = new MembershipInitialIssuanceService(attempts);
+		real.start(owner, jobId, realWallet);
+		assertThat(trusted.find(memberships.findById(memberId).orElseThrow())).isEmpty();
+		clock.now = NOW.plusSeconds(5);
+		assertThat(real.status(owner, jobId, realWallet, true).state()).isEqualTo("ISSUED");
+		assertThat(trusted.find(memberships.findById(memberId).orElseThrow())).hasValue(
+				new ConfirmedMembershipIssuance("a".repeat(22), clock.now));
+		assertThat(attempts.findConfirmedInitialIssuances(memberId, UUID.randomUUID(), NOW, NOW.plusSeconds(3600))).isEmpty();
+		new TransactionTemplate(transactions).executeWithoutResult(ignored -> {
+			Membership membership = memberships.findById(memberId).orElseThrow();
+			membership.renew(NOW.plusSeconds(10), NOW.plusSeconds(7200));
+		});
+		assertThat(trusted.find(memberships.findById(memberId).orElseThrow())).isEmpty();
+	}
+
 }

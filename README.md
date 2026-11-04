@@ -795,7 +795,11 @@ Real wallet receipt and compatibility remain acceptance work, so the story stays
 
 The unmerged `V12__membership_issuance_attempts.sql` migration creates the durable
 issuance-attempt store after the founder migration. Its version must be rechecked
-against `dev` before merge too.
+against `dev` before merge too. It also freezes each attempt's credential reference
+and source term, so a successful receipt can seed renewal only for that exact
+membership reference and term. The renewal integration must preserve its rotating
+reference implementation and persist the trusted link under the membership lock.
+See [the integration contract](docs/membership-issuance.md#renewal-integration).
 
 ### Configure the membership issuer separately
 
