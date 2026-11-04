@@ -105,6 +105,12 @@ export function MySocieties() {
                   Review applications
                 </Button>
                 <Button
+                  variant="outline"
+                  href={`/my-society/${encodeURIComponent(society.societyId)}/votes`}
+                >
+                  Votes
+                </Button>
+                <Button
                   href={`/my-society/${encodeURIComponent(society.societyId)}/edit`}
                   variant="outline"
                 >
