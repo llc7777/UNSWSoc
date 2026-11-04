@@ -49,6 +49,7 @@ function backend({
   memberRefreshFailures = 0,
   memberRefreshStatus = 503,
   listStatus = 200,
+  mine = MINE as unknown[],
 }: {
   applications?: unknown;
   members?: unknown[];
@@ -57,11 +58,12 @@ function backend({
   memberRefreshFailures?: number;
   memberRefreshStatus?: number;
   listStatus?: number;
+  mine?: unknown[];
 }) {
   let decided = false;
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
-    if (url === "/api/executive/societies") return json(MINE);
+    if (url === "/api/executive/societies") return json(mine);
     if (url === `${BASE}/applications`) return json(applications, listStatus);
     if (url === `${BASE}/members`) {
       if (decided && memberRefreshFailures-- > 0)
@@ -277,4 +279,36 @@ test("an executive of another society gets the access denied panel", async () =>
       .getByRole("link", { name: "Back to my society" })
       .getAttribute("href"),
   ).toBe("/my-society");
+});
+
+test("a suspended society tells its executives why", async () => {
+  backend({
+    mine: [
+      {
+        ...MINE[0],
+        status: "SUSPENDED",
+        suspensionReason: "Breach of the code of conduct",
+      },
+    ],
+  });
+
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  expect(await screen.findByText("This society is suspended")).toBeDefined();
+  expect(
+    screen.getByText(/Reason from the admin: "Breach of the code of conduct"/),
+  ).toBeDefined();
+});
+
+test("an active society shows no suspension notice", async () => {
+  backend({
+    mine: [{ ...MINE[0], status: "APPROVED", suspensionReason: null }],
+  });
+
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  expect(
+    await screen.findByRole("heading", { name: "UNSW Robotics Society" }),
+  ).toBeDefined();
+  expect(screen.queryByText("This society is suspended")).toBeNull();
 });

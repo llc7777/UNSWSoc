@@ -1,6 +1,7 @@
 package com.unswsoc.backend.service;
 
 import java.time.Clock;
+import java.util.List;
 import java.util.UUID;
 
 import com.unswsoc.backend.entity.RoleName;
@@ -15,7 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * H18CBANANA-33: admins suspend a society that breaks the rules and reactivate it later. Suspension only changes
+ * Admins suspend a society that breaks the rules and reactivate it later. Suspension only changes
  * the society; its memberships and executives stay as they are.
  */
 @Service
@@ -30,6 +31,13 @@ public class SocietySuspensionService {
 		this.societies = societies;
 		this.roleAssignments = roleAssignments;
 		this.clock = clock;
+	}
+
+	/** Societies an admin can suspend or reactivate: approved and suspended ones, by name. */
+	@Transactional(readOnly = true)
+	public List<Society> manageable(UUID adminId) {
+		requireAdmin(adminId);
+		return societies.findAllByStatusInOrderByNameAsc(List.of(SocietyStatus.APPROVED, SocietyStatus.SUSPENDED));
 	}
 
 	@Transactional

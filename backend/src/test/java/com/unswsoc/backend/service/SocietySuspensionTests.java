@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 
 import com.unswsoc.backend.dto.ExecutiveSocietyResponse;
@@ -140,6 +141,21 @@ class SocietySuspensionTests {
 		assertNull(reactivated.getSuspendedAt());
 		assertTrue(listedInDirectory());
 		assertEquals(SocietyStatus.APPROVED, asSeenByItsExecutive().status());
+	}
+
+	@Test
+	void adminsManageApprovedAndSuspendedSocietiesButNotRequests() {
+		Society suspended = societies.save(new Society("suspend-archery", "Suspend Archery", "We shoot",
+				SocietyStatus.APPROVED));
+		service.suspend(admin.getId(), suspended.getId(), "Breach");
+		Society pending = societies.save(new Society("suspend-pending", "Suspend Pending", "Waiting", executive));
+
+		List<UUID> listed = service.manageable(admin.getId()).stream().map(Society::getId).toList();
+
+		assertTrue(listed.contains(suspended.getId()));
+		assertTrue(listed.indexOf(suspended.getId()) < listed.indexOf(society.getId()));
+		assertFalse(listed.contains(pending.getId()));
+		assertThrows(AccessDeniedException.class, () -> service.manageable(executive.getId()));
 	}
 
 	@Test

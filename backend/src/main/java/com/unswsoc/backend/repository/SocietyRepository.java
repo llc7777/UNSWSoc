@@ -1,5 +1,6 @@
 package com.unswsoc.backend.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,6 +36,8 @@ public interface SocietyRepository extends JpaRepository<Society, UUID> {
 	List<Society> findAllByRequestedByIdOrderByCreatedAtDesc(UUID requestedById);
 
 	List<Society> findAllByStatusOrderByCreatedAtAsc(SocietyStatus status);
+
+	List<Society> findAllByStatusInOrderByNameAsc(Collection<SocietyStatus> statuses);
 
 	// An empty search matches every name; a null category means all categories.
 	@Query("""

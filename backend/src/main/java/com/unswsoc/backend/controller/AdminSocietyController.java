@@ -30,6 +30,12 @@ public class AdminSocietyController {
 		this.suspensions = suspensions;
 	}
 
+	@GetMapping
+	@Operation(summary = "List approved and suspended societies, by name")
+	public List<SocietyResponse> manageable(@AuthenticationPrincipal(expression = "userId()") UUID adminId) {
+		return suspensions.manageable(adminId).stream().map(SocietyResponse::from).toList();
+	}
+
 	@GetMapping("/pending")
 	@Operation(summary = "List pending society requests, oldest first")
 	public List<SocietyResponse> pending(@AuthenticationPrincipal(expression = "userId()") UUID adminId) {
