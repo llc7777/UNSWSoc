@@ -1,6 +1,8 @@
 package com.unswsoc.backend.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -22,6 +24,8 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -38,18 +42,19 @@ class UserServiceAccountTest {
 	private final UserService service = new UserService(users, roles, assignments, verifications,
 			Clock.fixed(NOW, ZoneOffset.UTC));
 
-	@Test
-	void firstSignInCreatesTheAccount() {
-		User saved = User.forStudentId(ZID);
-		when(users.findByStudentId(ZID)).thenReturn(Optional.empty());
+	@ParameterizedTest
+	@ValueSource(strings = {"z1234567", "opaque_Ab9Ab9Ab9Ab9Ab9Ab9Ab9Ab9Ab9Ab9Ab9Ab9X"})
+	void firstSignInCreatesTheAccount(String studentId) {
+		User saved = User.forStudentId(studentId);
+		when(users.findByStudentId(studentId)).thenReturn(Optional.empty());
 		when(users.saveAndFlush(any())).thenReturn(saved);
 		hasStudentRole();
 
-		var account = service.findOrCreateAccount(ZID);
+		var account = service.findOrCreateAccount(studentId);
 
 		assertThat(account.created()).isTrue();
-		assertThat(account.studentId()).isEqualTo(ZID);
-		assertThat(account.toString()).doesNotContain(ZID);
+		assertThat(account.studentId()).isEqualTo(studentId);
+		assertThat(account.toString()).doesNotContain(studentId);
 	}
 
 	@Test
@@ -84,6 +89,14 @@ class UserServiceAccountTest {
 		hasStudentRole();
 
 		assertThat(service.findOrCreateAccount(ZID).created()).isFalse();
+	}
+
+	@Test
+	void invalidIdentifiersNeverReachARepository() {
+		for (String invalid : new String[] {null, "", " leading", "trailing\u00a0", "id\u0000x", "x".repeat(129), "\ud800"}) {
+			assertThatThrownBy(() -> service.findOrCreateAccount(invalid)).isInstanceOf(IllegalArgumentException.class);
+		}
+		verifyNoInteractions(users, roles, assignments, verifications);
 	}
 
 	private void hasStudentRole() {

@@ -119,6 +119,7 @@ public class Membership {
 		validateDates();
 	}
 
+
 	/** The status as of {@code now}: an active membership whose expiry has passed counts as expired. */
 	public MembershipStatus statusAt(Instant now) {
 		if (status == MembershipStatus.ACTIVE && expiresAt != null && !expiresAt.isAfter(now)) {

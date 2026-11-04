@@ -92,7 +92,7 @@ test("shows the QR code, requested claims and the simulated wallet link", async 
   renderSignIn();
 
   expect(await screen.findByTitle("Sign-in QR code")).toBeDefined();
-  expect(screen.getByText("Student number (zID)")).toBeDefined();
+  expect(screen.getByText("Student identifier")).toBeDefined();
   expect(screen.getByText("Current enrolment status")).toBeDefined();
   const wallet = screen.getByRole("link", { name: "Open simulated wallet" });
   expect(wallet.getAttribute("href")).toBe("/simulated-wallet/req-1");
@@ -127,6 +127,7 @@ test("a valid credential signs in and lands on the dashboard", async () => {
 test.each(["2026-10-02T03:00:00Z", "2026-10-01T14:30:00Z"])(
   "a first sign-in displays %s on its Sydney date before the dashboard",
   async (verifiedAt) => {
+    const studentId = "opaque_" + "Ab9".repeat(12) + "X";
     let signedIn = false;
     backend({
       "/api/auth/me": () =>
@@ -139,7 +140,7 @@ test.each(["2026-10-02T03:00:00Z", "2026-10-01T14:30:00Z"])(
           userId: "u-1",
           roles: ["STUDENT"],
           firstSignIn: true,
-          studentId: "z5123456",
+          studentId,
           verifiedAt,
         });
       },
@@ -153,7 +154,8 @@ test.each(["2026-10-02T03:00:00Z", "2026-10-01T14:30:00Z"])(
         { timeout: 4000 },
       ),
     ).toBeDefined();
-    expect(screen.getByText("z5123456")).toBeDefined();
+    expect(screen.getByText(studentId)).toBeDefined();
+    expect(screen.getByText("Student identifier")).toBeDefined();
     // The date the backend saved, not the browser's clock
     expect(screen.getByText("Current · verified 2 Oct 2026")).toBeDefined();
     // Stays here until the student chooses to go on

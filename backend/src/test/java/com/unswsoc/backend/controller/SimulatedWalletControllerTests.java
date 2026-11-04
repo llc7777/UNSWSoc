@@ -35,13 +35,14 @@ class SimulatedWalletControllerTests {
 	@Test
 	void signedOutStudentCanShareAValidCredential() throws Exception {
 		String requestId = startSignIn();
+		String studentId = "opaque_" + "Ab9".repeat(12) + "X";
 
-		present(requestId, "{\"outcome\":\"VALID\",\"studentId\":\"z1234567\"}").andExpect(status().isNoContent());
+		present(requestId, "{\"outcome\":\"VALID\",\"studentId\":\"" + studentId + "\"}").andExpect(status().isNoContent());
 
 		PresentationResult result = wallet.fetchResult(requestId);
 		assertThat(result.isValid()).isTrue();
 		assertThat(result.simulated()).isTrue();
-		assertThat(result.claims().studentId()).isEqualTo("z1234567");
+		assertThat(result.claims().studentId()).isEqualTo(studentId);
 	}
 
 	@Test
@@ -99,11 +100,11 @@ class SimulatedWalletControllerTests {
 	}
 
 	@Test
-	void validSignInNeedsAZid() throws Exception {
+	void validSignInNeedsAnExactBoundedIdentifier() throws Exception {
 		String requestId = startSignIn();
 
 		present(requestId, "{\"outcome\":\"VALID\"}").andExpect(status().isBadRequest());
-		present(requestId, "{\"outcome\":\"VALID\",\"studentId\":\"not-a-zid\"}").andExpect(status().isBadRequest());
+		present(requestId, "{\"outcome\":\"VALID\",\"studentId\":\" leading\"}").andExpect(status().isBadRequest());
 	}
 
 	private String startSignIn() {

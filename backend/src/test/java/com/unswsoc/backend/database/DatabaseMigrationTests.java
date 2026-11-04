@@ -49,7 +49,7 @@ class DatabaseMigrationTests {
 			Flyway flyway = flyway(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
 			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
-			assertEquals(18, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
+			assertEquals(19, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
 			assertCurrentPendingIndex(connection);
@@ -246,6 +246,92 @@ class DatabaseMigrationTests {
 							+ "VALUES ('" + UUID.randomUUID() + "','upgrade-chess-late','" + society + "','Late','',now(),"
 							+ "now() + interval '1 day',now() + interval '1 hour','OPEN')"));
 			assertEquals("23514", late.getSQLState());
+			validateWithHibernate(schema);
+		});
+	}
+
+	@Test
+	void versionThreeUpgradePreservesExactIdentifiersAndNullableUniqueIndex() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().configuration(flyway(schema).getConfiguration()).target("3").load().migrate();
+			execute(connection, studentAccount(UUID.randomUUID(), "lower@example.test", "z1234567"));
+			execute(connection, studentAccount(UUID.randomUUID(), "upper@example.test", "Z1234567"));
+			execute(connection, studentAccount(UUID.randomUUID(), "null-one@example.test", null));
+			execute(connection, studentAccount(UUID.randomUUID(), "null-two@example.test", null));
+			String rows = userRowsFingerprint(connection);
+			String index;
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT pg_get_indexdef('uk_user_student_id'::regclass)")) {
+				result.next();
+				index = result.getString(1);
+			}
+
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+
+			assertEquals(rows, userRowsFingerprint(connection));
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT pg_get_indexdef('uk_user_student_id'::regclass)")) {
+				result.next();
+				assertEquals(index, result.getString(1));
+			}
+			assertEquals(128, count(connection, "SELECT character_maximum_length FROM information_schema.columns "
+					+ "WHERE table_schema = '" + schema + "' AND table_name = 'users' AND column_name = 'student_id'"));
+			execute(connection, studentAccount(UUID.randomUUID(), "opaque@example.test", "opaque_" + "Ab9".repeat(12) + "X"));
+			execute(connection, studentAccount(UUID.randomUUID(), "maximum@example.test", "x".repeat(128)));
+			assertEquals("23505", assertThrows(SQLException.class, () -> execute(connection,
+					studentAccount(UUID.randomUUID(), "duplicate@example.test", "z1234567"))).getSQLState());
+			assertEquals("22001", assertThrows(SQLException.class, () -> execute(connection,
+					studentAccount(UUID.randomUUID(), "too-long@example.test", "x".repeat(129)))).getSQLState());
+			validateWithHibernate(schema);
+		});
+	}
+
+
+	@Test
+	void founderUpgradePreservesApplicationJobsAndEnforcesOneApprovalSource() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().configuration(flyway(schema).getConfiguration()).target("10").load().migrate();
+			UUID holder = UUID.randomUUID();
+			UUID admin = UUID.randomUUID();
+			UUID society = UUID.randomUUID();
+			UUID membership = UUID.randomUUID();
+			UUID application = UUID.randomUUID();
+			UUID oldJob = UUID.randomUUID();
+			execute(connection, "INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES ('"
+					+ holder + "','Holder','holder@founder-migration.test','ACTIVE',now(),now()), ('"
+					+ admin + "','Admin','admin@founder-migration.test','ACTIVE',now(),now())");
+			execute(connection, "INSERT INTO societies(id,slug,name,description,status,requested_by_id,reviewed_by_id,created_at,updated_at) "
+					+ "VALUES ('" + society + "','founder-upgrade','Founder Club','About','APPROVED','" + holder
+					+ "','" + admin + "',now(),now())");
+			execute(connection, "INSERT INTO memberships(id,user_id,society_id,status,joined_at,expires_at) VALUES ('"
+					+ membership + "','" + holder + "','" + society + "','ACTIVE','2026-10-01Z','2027-01-01Z')");
+			execute(connection, "INSERT INTO membership_applications(id,applicant_id,society_id,status,applied_at,reviewed_at,reviewed_by_id) "
+					+ "VALUES ('" + application + "','" + holder + "','" + society
+					+ "','APPROVED','2026-10-01Z','2026-10-01Z','" + admin + "')");
+			execute(connection, "INSERT INTO membership_issuance_jobs(id,application_id,membership_id,status,queued_at,valid_from,valid_until) "
+					+ "VALUES ('" + oldJob + "','" + application + "','" + membership
+					+ "','WAITING_FOR_HOLDER','2026-10-01Z','2026-10-01Z','2027-01-01Z')");
+
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+
+			assertEquals(1, count(connection, "SELECT count(*) FROM membership_issuance_jobs WHERE id = '" + oldJob
+					+ "' AND application_id = '" + application + "' AND membership_id = '" + membership
+					+ "' AND society_approval_id IS NULL AND status = 'WAITING_FOR_HOLDER' "
+					+ "AND valid_from = '2026-10-01Z' AND valid_until = '2027-01-01Z'"));
+			execute(connection, "INSERT INTO membership_issuance_jobs(id,society_approval_id,membership_id,status,queued_at,valid_from,valid_until) "
+					+ "VALUES ('" + UUID.randomUUID() + "','" + society + "','" + membership
+					+ "','WAITING_FOR_HOLDER','2026-10-01Z','2026-10-01Z','2027-01-01Z')");
+			SQLException duplicateFounder = assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO membership_issuance_jobs(id,society_approval_id,membership_id,status,queued_at,valid_from,valid_until) "
+							+ "SELECT '" + UUID.randomUUID() + "',society_approval_id,membership_id,status,queued_at,valid_from,valid_until "
+							+ "FROM membership_issuance_jobs WHERE society_approval_id = '" + society + "'"));
+			assertEquals("23505", duplicateFounder.getSQLState());
+			SQLException missingSource = assertThrows(SQLException.class, () -> execute(connection,
+					"UPDATE membership_issuance_jobs SET application_id = NULL WHERE id = '" + oldJob + "'"));
+			assertEquals("23514", missingSource.getSQLState());
+			SQLException twoSources = assertThrows(SQLException.class, () -> execute(connection,
+					"UPDATE membership_issuance_jobs SET society_approval_id = '" + society + "' WHERE id = '" + oldJob + "'"));
+			assertEquals("23514", twoSources.getSQLState());
 			validateWithHibernate(schema);
 		});
 	}

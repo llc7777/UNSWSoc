@@ -1,5 +1,7 @@
 package com.unswsoc.backend.vc;
 
+import com.unswsoc.backend.identity.StudentIdentifier;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
@@ -74,9 +76,8 @@ public class TestVcRequestStore implements VcRequestStore {
 		if (!answerable || request.outcome() != null || !now.isBefore(request.expiresAt())) {
 			throw new IllegalStateException("Simulated request was already answered or has expired");
 		}
-		if (outcome == SimulatedOutcome.VALID && request.profile().disclosesStudentId()
-				&& (studentId == null || studentId.isBlank())) {
-			throw new IllegalArgumentException("A valid sign-in presentation needs a student ID");
+		if (outcome == SimulatedOutcome.VALID && request.profile().disclosesStudentId()) {
+			StudentIdentifier.requireValid(studentId);
 		}
 		String disclosed = outcome == SimulatedOutcome.VALID && request.profile().disclosesStudentId() ? studentId : null;
 		entry.request = new Request(request.profile(), request.startedAt(), request.expiresAt(), true,

@@ -2,9 +2,10 @@
 
 **Acceptance status: partial; real-wallet acceptance is blocked.** The renewal
 adapter, approval flow, recovery and credential-reference rotation are implemented.
-End-to-end #29 remains blocked until the trusted initial issuance path from MR !51
-links its confirmed issuance to the current membership, and issuance, renewal,
-predecessor retirement and subsequent verification pass on the supported wallet.
+End-to-end #29 remains blocked until issuance, renewal, predecessor retirement and
+subsequent verification pass on the supported wallet. The initial issuance
+integration depends on MR !51 and binds only a confirmed real receipt for the exact
+current credential reference and membership term.
 Automated tests and simulator results do not mark this story Done.
 
 A current member opens **Renew membership** from their memberships page. The
@@ -44,7 +45,7 @@ effective reference. A renewed credential can check in; either the original data
 ID or an earlier rotated reference is refused once it has been retired. Existing
 attendance still returns the original check-in time without another record.
 
-Voting retains dev's separate participation and anonymous choice records. Renewal
+Voting retains dev's separate participation and choice records. Renewal
 does not restore a voter or verification link on the choice, nor a cast timestamp
 on the ballot receipt.
 
@@ -103,25 +104,27 @@ verification. Management tokens, private idempotency keys and provider metadata
 never belong in browser settings, logs, commits or public MR descriptions.
 
 **Initial issuance remains a prerequisite.** MR !51 supplies the separate delivery
-flow and has not been imported into this renewal branch. Its successful issuance
-path still needs a reviewed integration that saves the trusted provider issuance ID
-on the matching membership. `Membership.linkInitialIssuance` currently has no
-production caller. Legacy and seeded memberships therefore lack that link. Real renewal returns
-`INITIAL_CREDENTIAL_NOT_LINKED` for these memberships. The trusted initial issuance
-pipeline must persist its actual issuance ID through `Membership.linkInitialIssuance`
-after verifying that the issued holder, society and membership claims match. Initial
-issuance must use `getEffectiveCredentialReference()` for the membership claim;
-the stable database ID can differ after rejoining or renewal. An
-operator migration requires the same evidence. There is deliberately no member API
-that accepts arbitrary provider IDs. This feature does not claim successful real
-wallet acceptance for an unconfigured environment.
+flow. Its persisted, provider-confirmed real issuance attempts freeze the effective
+credential reference and source membership dates. Renewal eligibility resolves a
+single matching receipt without changing membership state. A renewal request then
+holds the membership lock, rechecks that receipt and calls `Membership.linkInitialIssuance`
+before capturing its predecessor. A simulated, pending, ambiguous or historical
+receipt cannot seed real renewal. A rejoin changes the reference and term, so an
+older confirmed issuance cannot become the new term's predecessor.
 
-When integrating !51, freeze `getEffectiveCredentialReference()` and the current
-membership term/generation in its issuance attempt; do not issue the stable database
-ID after rejoining. After validating a successful provider result, lock and recheck
-that exact membership before saving the provider issuance ID. A late result for a
-retired term must not become the predecessor for the new term. Keep the
-`INITIAL_CREDENTIAL_NOT_LINKED` guard; there is no client-supplied ID bypass.
+Legacy and seeded memberships with no matching trusted receipt still return
+`INITIAL_CREDENTIAL_NOT_LINKED`. There is no member API for submitting arbitrary
+provider issuance IDs. The successful provider result must come through the trusted
+initial delivery workflow, rather than an operator or client claiming an issuance
+identifier. Eligibility checks do not persist that link; only the locked request does.
+
+Initial delivery freezes `getEffectiveCredentialReference()` and source dates in its
+attempt and rechecks the same current membership term before dispatching. A late
+provider result may record a historical receipt, but that receipt cannot bind the
+current membership after its reference or term changes.
+When integrating the prerequisite branches, retain renewal's rotating implementation
+of that accessor. The pre-renewal implementation returns the stable database ID only
+because no replacement reference exists yet.
 
 ## Migration and merge ordering
 
