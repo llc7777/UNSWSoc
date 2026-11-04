@@ -9,6 +9,7 @@ import java.util.UUID;
 
 import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Membership;
+import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.entity.VerificationPurpose;
 import com.unswsoc.backend.entity.VerificationStatus;
@@ -208,6 +209,9 @@ public class VotingProofService {
 		}
 		if (!voter.equals(member.getUser().getId())) {
 			return CredWorksMembershipProofClient.refused("NOT_VOTERS_MEMBERSHIP");
+		}
+		if (member.getSociety().getStatus() != SocietyStatus.APPROVED) {
+			return CredWorksMembershipProofClient.refused(BallotRefusal.SOCIETY_SUSPENDED.code());
 		}
 		if (member.getUser().getStatus() != UserStatus.ACTIVE) {
 			return CredWorksMembershipProofClient.refused("ACCOUNT_SUSPENDED");

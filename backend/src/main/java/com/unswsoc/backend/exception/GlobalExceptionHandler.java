@@ -20,6 +20,13 @@ public class GlobalExceptionHandler {
 				.body(ApiError.of(e.status().value(), "SIGN_IN_UNAVAILABLE", e.getMessage()));
 	}
 
+	// A 409 the revoke dialog can tell apart from "already revoked": ApiErrorController returns only the status
+	@ExceptionHandler(LastPresidentException.class)
+	ResponseEntity<ApiError> lastPresident(LastPresidentException e) {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+				.body(ApiError.of(409, LastPresidentException.CODE, LastPresidentException.MESSAGE));
+	}
+
 	@ExceptionHandler(SignInRefusedException.class)
 	ResponseEntity<ApiError> refused(SignInRefusedException e) {
 		var reason = e.reason();
@@ -32,5 +39,12 @@ public class GlobalExceptionHandler {
 		var reason = e.reason();
 		return ResponseEntity.status(reason.status())
 				.body(ApiError.of(reason.status().value(), reason.code(), reason.message()));
+	}
+
+	// Coded, so the vote form can tell it apart from the 409 for a vote that already has ballots
+	@ExceptionHandler(SocietySuspendedException.class)
+	ResponseEntity<ApiError> societySuspended(SocietySuspendedException e) {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+				.body(ApiError.of(409, SocietySuspendedException.CODE, SocietySuspendedException.MESSAGE));
 	}
 }

@@ -15,12 +15,14 @@ import com.unswsoc.backend.dto.CreateVoteRequest;
 import com.unswsoc.backend.dto.UpdateVoteRequest;
 import com.unswsoc.backend.dto.VoteResponse;
 import com.unswsoc.backend.entity.Society;
+import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteOption;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.InvalidVoteException;
 import com.unswsoc.backend.exception.NotSocietyMemberException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
+import com.unswsoc.backend.exception.SocietySuspendedException;
 import com.unswsoc.backend.exception.VoteLockedException;
 import com.unswsoc.backend.exception.VoteNotFoundException;
 import com.unswsoc.backend.repository.MembershipRepository;
@@ -60,8 +62,10 @@ public class VoteService {
 
 	@Transactional
 	public VoteResponse create(UUID executiveId, UUID societyId, CreateVoteRequest body) {
-		Society society = societies.findById(societyId).orElseThrow(() -> new SocietyNotFoundException(societyId));
+		Society society = societies.findSharedById(societyId)
+				.orElseThrow(() -> new SocietyNotFoundException(societyId));
 		access.requireExecutiveOf(executiveId, societyId);
+		requireApproved(society);
 		List<String> labels = labels(body.options());
 		validate(body.opensAt(), body.closesAt(), body.eligibilityCutoff(), labels);
 
@@ -75,6 +79,9 @@ public class VoteService {
 	@Transactional
 	public VoteResponse update(UUID executiveId, UUID societyId, UUID voteId, UpdateVoteRequest body) {
 		access.requireExecutiveOf(executiveId, societyId);
+		// Society before vote, the same order as casting a ballot
+		requireApproved(societies.findSharedById(societyId)
+				.orElseThrow(() -> new SocietyNotFoundException(societyId)));
 		Vote vote = votes.findByIdAndSocietyId(voteId, societyId).orElseThrow(() -> new VoteNotFoundException(voteId));
 		if (ballots.countByVoteId(voteId) > 0) {
 			throw new VoteLockedException(voteId);
@@ -102,6 +109,13 @@ public class VoteService {
 				.map(vote -> VoteResponse.from(vote, options.findAllByVoteIdOrderByPositionAsc(vote.getId()),
 						ballots.countByVoteId(vote.getId())))
 				.toList();
+	}
+
+	// A suspended society's votes are paused: no new votes and no edits until an admin reactivates it
+	private static void requireApproved(Society society) {
+		if (society.getStatus() != SocietyStatus.APPROVED) {
+			throw new SocietySuspendedException();
+		}
 	}
 
 	private List<VoteOption> saveOptions(Vote vote, List<String> labels) {
