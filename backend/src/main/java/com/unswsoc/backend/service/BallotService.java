@@ -2,6 +2,7 @@ package com.unswsoc.backend.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.unswsoc.backend.dto.MyBallotResponse;
@@ -14,7 +15,6 @@ import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.BallotRefusal;
 import com.unswsoc.backend.exception.BallotRefusedException;
 import com.unswsoc.backend.exception.InvalidVoteException;
-import com.unswsoc.backend.exception.NotSocietyMemberException;
 import com.unswsoc.backend.exception.VoteNotFoundException;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
@@ -62,7 +62,10 @@ public class BallotService {
 		Instant now = clock.instant();
 		Membership membership = memberships.findByUserIdAndSocietyId(userId, societyId)
 				.orElseThrow(() -> new BallotRefusedException(BallotRefusal.NOT_A_MEMBER));
-		requireCurrent(membership, now);
+		Optional<BallotRefusal> notCurrent = whyNotCurrent(membership, now);
+		if (notCurrent.isPresent()) {
+			throw new BallotRefusedException(notCurrent.get());
+		}
 		if (!isOpen(vote, now)) {
 			throw new BallotRefusedException(BallotRefusal.VOTE_NOT_OPEN);
 		}
@@ -95,7 +98,7 @@ public class BallotService {
 	public MyBallotResponse mine(UUID userId, UUID societyId, UUID voteId) {
 		// Checked before the vote, so a non-member can't probe which votes exist (same rule as VoteService.list)
 		if (!isExecutive(userId, societyId) && !isCurrentMember(userId, societyId)) {
-			throw new NotSocietyMemberException();
+			throw new BallotRefusedException(BallotRefusal.NOT_A_MEMBER);
 		}
 		votes.findById(voteId)
 				.filter(found -> found.getSociety().getId().equals(societyId))
@@ -116,16 +119,20 @@ public class BallotService {
 				.isPresent();
 	}
 
-	/** The same rule as VoteService.isCurrent, but it says which part failed. */
-	private static void requireCurrent(Membership membership, Instant now) {
-		BallotRefusal refusal = switch (membership.statusAt(now)) {
+	/**
+	 * Why a membership isn't current, if it isn't. Who counts as current comes from VoteService.isCurrent,
+	 * so the vote list, casting and the wallet check can't disagree; only the reason is worked out here.
+	 */
+	public static Optional<BallotRefusal> whyNotCurrent(Membership membership, Instant now) {
+		if (VoteService.isCurrent(membership, now)) {
+			return Optional.empty();
+		}
+		return Optional.of(switch (membership.statusAt(now)) {
 			case EXPIRED -> BallotRefusal.MEMBERSHIP_EXPIRED;
 			case REVOKED -> BallotRefusal.MEMBERSHIP_REVOKED;
-			case ACTIVE -> membership.getJoinedAt().isAfter(now) ? BallotRefusal.MEMBERSHIP_NOT_STARTED : null;
-		};
-		if (refusal != null) {
-			throw new BallotRefusedException(refusal);
-		}
+			// Stored as active but not current means the term hasn't started yet
+			case ACTIVE -> BallotRefusal.MEMBERSHIP_NOT_STARTED;
+		});
 	}
 
 	private static boolean isDuplicateBallot(DataIntegrityViolationException failure) {
