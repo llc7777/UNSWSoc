@@ -262,7 +262,7 @@ A fresh environment contains the following records. Business dates and relations
 | `role_assignments` | 7 |
 | `membership_applications` | 4 |
 | `credential_verification_results` | 7 |
-| `events` | 2 |
+| `events` | 3 |
 | `event_registrations` | 3 |
 | `attendance_records` | 2 |
 | `votes` | 2 |
@@ -273,11 +273,17 @@ A fresh environment contains the following records. Business dates and relations
 | Activity | Society | Status | Mock participants |
 | --- | --- | --- | --- |
 | Chess Social (`chess-social`) | Chess | COMPLETED | Alice and Emma registered and checked in |
+| Chess Check-in Demo (`chess-check-in-demo`) | Chess | PUBLISHED | No pre-recorded attendance; open the door check-in page as Emma |
 | Coding Workshop (`coding-workshop`) | Coding | PUBLISHED | Bob registered |
 | Chess Activity Vote (`chess-activity`) | Chess | CLOSED | Alice and Emma each cast one ballot |
 | Coding Workshop Vote (`coding-workshop-topic`) | Coding | OPEN | Bob cast one ballot |
 
 Each vote has two options. Attendance records reference two EVENT_CHECK_IN / VALID results; ballots reference three VOTING_ELIGIBILITY / VALID results. These five activity results have no application link and contain no raw credential data.
+
+The mock check-in demo runs from 1 January 2026 until the end of the 2030 Sydney
+membership year. Its extended window is only a development fixture. Real events
+are admitted only within their actual published start and end times. Repeating
+the seeder preserves the demo event's state and any attendance recorded at its door.
 
 Repeating the seeder fills missing fixtures using stable slugs and relationship keys. Existing user, membership, registration, event, and vote states remain authoritative. New activity records require an active user, approved society, and membership valid at the fixed fixture time. Cancelled registrations do not gain attendance records.
 
@@ -295,9 +301,9 @@ presentations, SD-JWTs, private keys and full provider payloads are never persis
 in the application schema. Redis temporarily holds only the remote session metadata
 needed for an in-flight presentation, not raw credentials.
 
-Society, membership and application APIs are implemented. Event, attendance and voting
-entities, repositories and fixtures support later features; their full REST workflows
-remain separate work. A ballot's composite foreign key prevents choosing an option
+Society, membership, application, vote management and credential event check-in APIs
+are implemented. General event creation, registration and ballot casting remain
+separate workflows. A ballot's composite foreign key prevents choosing an option
 from another vote. Issuance jobs preserve approval intent independently of the wallet.
 
 springdoc-openapi discovers existing Spring MVC controllers automatically. Development
@@ -707,6 +713,10 @@ the [membership runtime handoff guide](docs/membership-runtime-handoff.md).
 
 The executive membership proof flow, API, separate verifier configuration and
 remaining real-wallet acceptance are documented in [Membership proof](docs/membership-proof.md).
+
+Executives can check attendees in under **My society > Event check-in**. The
+wallet proof, event eligibility, duplicate handling, attendance API and local demo
+steps are documented in [Event check-in](docs/event-check-in.md).
 
 - `backend/`: Spring Boot controllers, services, entities, repositories, VC adapters,
   Flyway migrations and JUnit tests.
