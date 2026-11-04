@@ -13,12 +13,23 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface MembershipRepository extends JpaRepository<Membership, UUID> {
 
 	Optional<Membership> findByUserIdAndSocietyId(UUID userId, UUID societyId);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<Membership> findLockedById(UUID id);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<Membership> findLockedByUserIdAndSocietyId(UUID userId, UUID societyId);
+
+	@Query("SELECT membership.user.id FROM Membership membership WHERE membership.id = :membership")
+	Optional<UUID> findCheckInHolderId(@Param("membership") UUID membership);
 
 	List<Membership> findAllByUserId(UUID userId);
 
