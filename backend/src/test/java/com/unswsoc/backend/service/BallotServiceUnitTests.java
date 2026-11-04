@@ -84,6 +84,7 @@ class BallotServiceUnitTests {
 		User voter = mock(User.class);
 		when(users.getReferenceById(USER)).thenReturn(voter);
 		CredentialVerificationResult proof = mock(CredentialVerificationResult.class);
+		when(proof.getId()).thenReturn(proofId);
 		when(proof.getUser()).thenReturn(voter);
 		when(proof.getVerificationPurpose()).thenReturn(VerificationPurpose.VOTING_ELIGIBILITY);
 		when(proof.getVerificationStatus()).thenReturn(VerificationStatus.VALID);
