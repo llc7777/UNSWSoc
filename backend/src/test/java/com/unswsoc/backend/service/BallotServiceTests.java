@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 
 import com.unswsoc.backend.dto.MyBallotResponse;
+import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.Role;
@@ -17,6 +18,8 @@ import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
+import com.unswsoc.backend.entity.VerificationPurpose;
+import com.unswsoc.backend.entity.VerificationStatus;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteOption;
 import com.unswsoc.backend.entity.VoteStatus;
@@ -24,6 +27,8 @@ import com.unswsoc.backend.exception.BallotRefusal;
 import com.unswsoc.backend.exception.BallotRefusedException;
 import com.unswsoc.backend.exception.InvalidVoteException;
 import com.unswsoc.backend.exception.VoteNotFoundException;
+import com.unswsoc.backend.exception.VotingProofRequiredException;
+import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
@@ -64,6 +69,11 @@ class BallotServiceTests {
 		Clock clock() {
 			return Clock.fixed(NOW, ZoneOffset.UTC);
 		}
+
+		@Bean
+		FakeVotingProofs votingProofs() {
+			return new FakeVotingProofs();
+		}
 	}
 
 	@Autowired
@@ -86,6 +96,12 @@ class BallotServiceTests {
 
 	@Autowired
 	private VoteBallotRepository castBallots;
+
+	@Autowired
+	private CredentialVerificationResultRepository verifications;
+
+	@Autowired
+	private FakeVotingProofs proofs;
 
 	@Autowired
 	private RoleRepository roles;
@@ -129,20 +145,34 @@ class BallotServiceTests {
 				opensAt, closesAt, cutoff, status));
 	}
 
+	/** The voter showed their membership credential for this vote (the wallet step is tested in VotingProofServiceTest). */
+	private CredentialVerificationResult proved(User voter, Vote forVote) {
+		CredentialVerificationResult proof = verifications.save(new CredentialVerificationResult(voter, null,
+				VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.VALID, NOW));
+		proofs.allow(voter.getId(), forVote.getId(), proof.getId());
+		return proof;
+	}
+
 	@Test
 	void currentMemberCastsABallot() {
+		CredentialVerificationResult proof = proved(member, vote);
+
 		MyBallotResponse response = ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId());
 
 		assertThat(response.voted()).isTrue();
 		assertThat(response.castAt()).isEqualTo(NOW);
 		assertThat(castBallots.findByVoteIdAndUserId(vote.getId(), member.getId()))
-				.hasValueSatisfying(ballot -> assertThat(ballot.getOption().getId()).isEqualTo(alex.getId()));
+				.hasValueSatisfying(ballot -> {
+					assertThat(ballot.getOption().getId()).isEqualTo(alex.getId());
+					assertThat(ballot.getVerificationResult().getId()).isEqualTo(proof.getId());
+				});
 	}
 
 	@Test
 	void mineSaysWhetherTheMemberHasVoted() {
 		assertThat(ballots.mine(member.getId(), chess.getId(), vote.getId()).voted()).isFalse();
 
+		proved(member, vote);
 		ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId());
 
 		assertThat(ballots.mine(member.getId(), chess.getId(), vote.getId()).voted()).isTrue();
@@ -150,6 +180,7 @@ class BallotServiceTests {
 
 	@Test
 	void secondBallotIsRefused() {
+		proved(member, vote);
 		ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId());
 
 		assertRefused(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()),
@@ -226,5 +257,31 @@ class BallotServiceTests {
 
 		assertRefused(() -> ballots.mine(outsider.getId(), chess.getId(), vote.getId()), BallotRefusal.NOT_A_MEMBER);
 		assertThat(ballots.mine(executive.getId(), chess.getId(), vote.getId()).voted()).isFalse();
+	}
+
+	@Test
+	void ballotWithoutAWalletProofIsRefused() {
+		assertThatThrownBy(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()))
+				.isInstanceOf(VotingProofRequiredException.class);
+		assertThat(castBallots.findByVoteIdAndUserId(vote.getId(), member.getId())).isEmpty();
+	}
+
+	@Test
+	void proofForAnotherVoteCannotBeUsed() {
+		Vote other = vote("ballot-treasurer", chess, VoteStatus.OPEN, YESTERDAY, TOMORROW, LAST_WEEK);
+		proved(member, other);
+
+		assertThatThrownBy(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()))
+				.isInstanceOf(VotingProofRequiredException.class);
+	}
+
+	@Test
+	void requireEligibleRefusesBeforeAnyWalletStep() {
+		User newcomer = user("Ballot Late Joiner");
+		memberships.save(new Membership(newcomer, chess, MembershipStatus.ACTIVE, THREE_DAYS_AGO, END_OF_YEAR));
+
+		assertThat(ballots.requireEligible(member.getId(), chess.getId(), vote.getId()).getId()).isEqualTo(vote.getId());
+		assertRefused(() -> ballots.requireEligible(newcomer.getId(), chess.getId(), vote.getId()),
+				BallotRefusal.JOINED_AFTER_CUTOFF);
 	}
 }

@@ -3,6 +3,7 @@ package com.unswsoc.backend.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -17,14 +18,18 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
+import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.User;
+import com.unswsoc.backend.entity.VerificationPurpose;
+import com.unswsoc.backend.entity.VerificationStatus;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteOption;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.BallotRefusal;
 import com.unswsoc.backend.exception.BallotRefusedException;
+import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.UserRepository;
@@ -54,9 +59,13 @@ class BallotServiceUnitTests {
 	private final MembershipRepository memberships = mock(MembershipRepository.class);
 	private final UserRepository users = mock(UserRepository.class);
 	private final RoleAssignmentRepository roleAssignments = mock(RoleAssignmentRepository.class);
+	private final CredentialVerificationResultRepository verifications =
+			mock(CredentialVerificationResultRepository.class);
+	private final VotingProofs proofs = mock(VotingProofs.class);
 	private final BallotService service = new BallotService(votes, options, ballots, memberships, users,
-			roleAssignments, clockReading(time));
+			verifications, proofs, roleAssignments, clockReading(time));
 	private final Vote vote = mock(Vote.class);
+	private final UUID proofId = UUID.randomUUID();
 
 	@BeforeEach
 	void openVoteAndEligibleMember() {
@@ -73,7 +82,15 @@ class BallotServiceUnitTests {
 		when(membership.getJoinedAt()).thenReturn(CUTOFF.minusSeconds(86_400));
 		when(memberships.findByUserIdAndSocietyId(USER, SOCIETY)).thenReturn(Optional.of(membership));
 		when(ballots.findByVoteIdAndUserId(VOTE, USER)).thenReturn(Optional.empty());
-		when(users.getReferenceById(USER)).thenReturn(mock(User.class));
+		User voter = mock(User.class);
+		when(users.getReferenceById(USER)).thenReturn(voter);
+		CredentialVerificationResult proof = mock(CredentialVerificationResult.class);
+		when(proof.getId()).thenReturn(proofId);
+		when(proof.getUser()).thenReturn(voter);
+		when(proof.getVerificationPurpose()).thenReturn(VerificationPurpose.VOTING_ELIGIBILITY);
+		when(proof.getVerificationStatus()).thenReturn(VerificationStatus.VALID);
+		when(proofs.consume(USER, VOTE)).thenReturn(Optional.of(proofId));
+		when(verifications.findById(proofId)).thenReturn(Optional.of(proof));
 		when(ballots.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
 	}
 
@@ -111,6 +128,7 @@ class BallotServiceUnitTests {
 		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
 				.isInstanceOfSatisfying(BallotRefusedException.class,
 						refused -> assertThat(refused.reason()).isEqualTo(BallotRefusal.ALREADY_VOTED));
+		verify(proofs, never()).record(any(), any(), any());
 	}
 
 	@Test
@@ -120,6 +138,29 @@ class BallotServiceUnitTests {
 		when(ballots.saveAndFlush(any())).thenThrow(failure);
 
 		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION)).isSameAs(failure);
+	}
+
+	@Test
+	void failedSaveGivesTheProofBack() {
+		lockHeldUntil(JUST_BEFORE_CLOSE);
+		when(ballots.saveAndFlush(any())).thenThrow(integrityFailure("fk_vote_ballot_option"));
+
+		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
+				.isInstanceOf(DataIntegrityViolationException.class);
+		verify(proofs).record(USER, VOTE, proofId);
+	}
+
+	@Test
+	void failingToGiveTheProofBackKeepsTheOriginalError() {
+		lockHeldUntil(JUST_BEFORE_CLOSE);
+		DataIntegrityViolationException failure = integrityFailure("fk_vote_ballot_option");
+		when(ballots.saveAndFlush(any())).thenThrow(failure);
+		IllegalStateException redisDown = new IllegalStateException("redis down");
+		doThrow(redisDown).when(proofs).record(USER, VOTE, proofId);
+
+		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
+				.isSameAs(failure)
+				.satisfies(thrown -> assertThat(thrown.getSuppressed()).containsExactly(redisDown));
 	}
 
 	private static DataIntegrityViolationException integrityFailure(String constraint) {
