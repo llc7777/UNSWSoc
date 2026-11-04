@@ -22,6 +22,7 @@ import com.unswsoc.backend.exception.NotSocietyMemberException;
 import com.unswsoc.backend.repository.EventRegistrationRepository;
 import com.unswsoc.backend.repository.EventRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,20 +39,24 @@ public class EventRegistrationService {
 	private final EventRegistrationRepository registrations;
 	private final MembershipRepository memberships;
 	private final UserRepository users;
+	private final SocietyRepository societies;
 	private final Clock clock;
 
 	public EventRegistrationService(EventRepository events, EventRegistrationRepository registrations,
-			MembershipRepository memberships, UserRepository users, Clock clock) {
+			MembershipRepository memberships, UserRepository users, SocietyRepository societies, Clock clock) {
 		this.events = events;
 		this.registrations = registrations;
 		this.memberships = memberships;
 		this.users = users;
+		this.societies = societies;
 		this.clock = clock;
 	}
 
 	@Transactional
 	public EventResponse register(UUID userId, UUID societyId, UUID eventId) {
 		Instant now = clock.instant();
+		// A suspended society's events take no registrations (H18CBANANA-33)
+		EventService.activeSociety(societies, societyId);
 		// Locked, so two students can't both take the last place, and an edit or cancel waits for this
 		Event event = events.findByIdAndSocietyId(eventId, societyId)
 				.orElseThrow(() -> new EventNotFoundException(eventId));

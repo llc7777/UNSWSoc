@@ -21,6 +21,8 @@ type Society =
   | { state: "ready"; name: string };
 
 function saveProblem(error: unknown) {
+  if (error instanceof ApiError && error.code === "SOCIETY_SUSPENDED")
+    return "This society is suspended, so its events are paused until an admin reactivates it.";
   if (error instanceof ApiError && error.status === 403)
     return "You are not an executive of this society. Nothing was changed.";
   if (error instanceof ApiError && error.status === 400)

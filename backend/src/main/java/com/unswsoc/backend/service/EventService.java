@@ -20,6 +20,7 @@ import com.unswsoc.backend.exception.EventNotFoundException;
 import com.unswsoc.backend.exception.InvalidEventException;
 import com.unswsoc.backend.exception.NotSocietyExecutiveException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
+import com.unswsoc.backend.exception.SocietySuspendedException;
 import com.unswsoc.backend.repository.EventRegistrationRepository;
 import com.unswsoc.backend.repository.EventRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
@@ -56,7 +57,7 @@ public class EventService {
 	@Transactional
 	public EventResponse create(UUID executiveId, UUID societyId, EventRequest body) {
 		requireExecutive(executiveId, societyId);
-		Society society = approvedSociety(societyId);
+		Society society = activeSociety(societies, societyId);
 		validate(body);
 
 		Event event = events.save(new Event(uniqueSlug(society, body.title()), society, body.title().trim(), "",
@@ -69,6 +70,8 @@ public class EventService {
 	@Transactional
 	public EventResponse update(UUID executiveId, UUID societyId, UUID eventId, EventRequest body) {
 		requireExecutive(executiveId, societyId);
+		// Society before event, the same order as registering
+		activeSociety(societies, societyId);
 		Event event = lockedEvent(societyId, eventId);
 		requireChangeable(event);
 		validate(body);
@@ -94,6 +97,7 @@ public class EventService {
 	@Transactional
 	public EventResponse cancel(UUID executiveId, UUID societyId, UUID eventId) {
 		requireExecutive(executiveId, societyId);
+		activeSociety(societies, societyId);
 		Event event = lockedEvent(societyId, eventId);
 		// Cancelling twice (a double click, two executives at once) is not an error
 		if (event.getStatus() != EventStatus.CANCELLED) {
@@ -103,10 +107,16 @@ public class EventService {
 		return EventResponse.from(event, registeredCount(event));
 	}
 
-	/** An approved society's events, soonest first. Drafts are never shown. */
+	/**
+	 * A society's events, soonest first. Drafts are never shown. A suspended society's events are still listed, so
+	 * its executives can see them while changes are paused.
+	 */
 	@Transactional(readOnly = true)
 	public List<EventResponse> list(UUID societyId) {
-		approvedSociety(societyId);
+		societies.findById(societyId)
+				.filter(society -> society.getStatus() == SocietyStatus.APPROVED
+						|| society.getStatus() == SocietyStatus.SUSPENDED)
+				.orElseThrow(() -> new SocietyNotFoundException(societyId));
 		return events.findAllBySocietyIdOrderByStartsAtAsc(societyId).stream()
 				.filter(event -> event.getStatus() != EventStatus.DRAFT)
 				.map(event -> EventResponse.from(event, registeredCount(event)))
@@ -149,10 +159,20 @@ public class EventService {
 		return registrations.countByEventIdAndStatus(event.getId(), EventRegistrationStatus.REGISTERED);
 	}
 
-	private Society approvedSociety(UUID societyId) {
-		return societies.findById(societyId)
-				.filter(society -> society.getStatus() == SocietyStatus.APPROVED)
+	/**
+	 * H18CBANANA-33: a suspended society's events are paused, like its votes. The shared lock lets event changes and
+	 * registrations go ahead together while a suspension waits for them, and they wait for a suspension in progress.
+	 */
+	static Society activeSociety(SocietyRepository societies, UUID societyId) {
+		Society society = societies.findSharedById(societyId)
 				.orElseThrow(() -> new SocietyNotFoundException(societyId));
+		if (society.getStatus() == SocietyStatus.SUSPENDED) {
+			throw new SocietySuspendedException();
+		}
+		if (society.getStatus() != SocietyStatus.APPROVED) {
+			throw new SocietyNotFoundException(societyId);
+		}
+		return society;
 	}
 
 	// Checked here as well as on the controller, so the rule holds wherever the service is called from

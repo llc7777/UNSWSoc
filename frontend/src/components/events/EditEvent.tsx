@@ -19,6 +19,8 @@ import {
 } from "./useSocietyEvents";
 
 function saveProblem(error: unknown) {
+  if (error instanceof ApiError && error.code === "SOCIETY_SUSPENDED")
+    return "This society is suspended, so its events are paused until an admin reactivates it.";
   if (error instanceof ApiError && error.code === "EVENT_HAS_NON_MEMBERS")
     return "Some registered students aren't active members, so this event can't be made members only. Keep it open to all students.";
   if (error instanceof ApiError && error.status === 403)

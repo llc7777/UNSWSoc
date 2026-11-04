@@ -236,3 +236,21 @@ test("coming back to the page after creating doesn't show the created dialog aga
   ).toBeDefined();
   expect(screen.queryByText("Event created")).toBeNull();
 });
+
+test("a suspended society's executive is told events are paused", async () => {
+  backend({
+    created: () =>
+      json({ status: 409, code: "SOCIETY_SUSPENDED", message: "x" }, 409),
+  });
+  render(<CreateEvent societyId={SOCIETY} />);
+  await screen.findByRole("heading", { name: "Create event" });
+  fillValidEvent();
+
+  submit();
+
+  expect(
+    await screen.findByText(
+      "This society is suspended, so its events are paused until an admin reactivates it.",
+    ),
+  ).toBeDefined();
+});

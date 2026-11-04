@@ -33,6 +33,7 @@ import com.unswsoc.backend.exception.EventNotFoundException;
 import com.unswsoc.backend.exception.InvalidEventException;
 import com.unswsoc.backend.exception.NotSocietyExecutiveException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
+import com.unswsoc.backend.exception.SocietySuspendedException;
 import com.unswsoc.backend.repository.EventRegistrationRepository;
 import com.unswsoc.backend.repository.EventRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
@@ -307,5 +308,21 @@ class EventServiceTests {
 				membersOnlyVersionOf(open));
 
 		assertEquals(EventEligibility.MEMBERS_ONLY, edited.eligibility());
+	}
+
+	@Test
+	void aSuspendedSocietysEventsArePausedButStillListed() {
+		Event event = event("paused", 3, EventStatus.PUBLISHED);
+		robotics.suspend("Paused for review", NOW);
+		societies.saveAndFlush(robotics);
+
+		assertThrows(SocietySuspendedException.class,
+				() -> service.create(executive.getId(), robotics.getId(), buildNight()));
+		assertThrows(SocietySuspendedException.class,
+				() -> service.update(executive.getId(), robotics.getId(), event.getId(), buildNight()));
+		assertThrows(SocietySuspendedException.class,
+				() -> service.cancel(executive.getId(), robotics.getId(), event.getId()));
+		assertEquals(EventStatus.PUBLISHED, events.findById(event.getId()).orElseThrow().getStatus());
+		assertEquals(1, service.list(robotics.getId()).size());
 	}
 }

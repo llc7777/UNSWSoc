@@ -37,6 +37,8 @@ const json = <T,>(path: string) =>
 const NOT_FOUND = "This event doesn't exist or isn't listed any more.";
 
 function registerProblem(error: unknown, societyName: string) {
+  if (error instanceof ApiError && error.code === "SOCIETY_SUSPENDED")
+    return `${societyName} is suspended, so registration is paused.`;
   if (error instanceof ApiError && error.status === 403)
     return `Only active members of ${societyName} can register for this event.`;
   if (error instanceof ApiError && error.status === 409)

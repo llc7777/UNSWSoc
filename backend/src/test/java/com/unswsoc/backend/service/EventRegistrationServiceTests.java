@@ -25,6 +25,7 @@ import com.unswsoc.backend.exception.EventFullException;
 import com.unswsoc.backend.exception.EventLockedException;
 import com.unswsoc.backend.exception.EventNotFoundException;
 import com.unswsoc.backend.exception.NotSocietyMemberException;
+import com.unswsoc.backend.exception.SocietySuspendedException;
 import com.unswsoc.backend.repository.EventRegistrationRepository;
 import com.unswsoc.backend.repository.EventRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
@@ -179,5 +180,16 @@ class EventRegistrationServiceTests {
 		assertEquals(EventStatus.CANCELLED, mine.get(1).status());
 		assertEquals(NOW, mine.get(1).changedAt());
 		assertEquals("Robotics Club", mine.get(0).societyName());
+	}
+
+	@Test
+	void aSuspendedSocietysEventsTakeNoRegistrations() {
+		Event night = membersOnly("build-night");
+		robotics.suspend("Paused for review", NOW);
+		societies.saveAndFlush(robotics);
+
+		assertThrows(SocietySuspendedException.class,
+				() -> service.register(member.getId(), robotics.getId(), night.getId()));
+		assertEquals(0, registrations.findAllByEventId(night.getId()).size());
 	}
 }

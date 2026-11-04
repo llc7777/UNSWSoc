@@ -38,6 +38,8 @@ const registeredStudents = (count: number) =>
   count === 1 ? "The 1 registered student" : `The ${count} registered students`;
 
 function cancelProblem(error: unknown) {
+  if (error instanceof ApiError && error.code === "SOCIETY_SUSPENDED")
+    return "This society is suspended, so its events are paused until an admin reactivates it.";
   if (error instanceof ApiError && error.status === 409)
     return "This event has already started, so it can't be cancelled.";
   if (error instanceof ApiError && error.status === 403)
