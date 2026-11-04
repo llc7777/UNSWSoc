@@ -178,9 +178,83 @@ export type MemberResponse = {
   status: MembershipStatus;
 };
 
+/** One item in GET /societies/{societyId}/executives; `you` marks the signed-in user's own role */
+export type SocietyExecutiveResponse = {
+  assignmentId: string;
+  displayName: string;
+  title: string;
+  you: boolean;
+};
+
+/** Body of POST /societies/{societyId}/executives (president only) */
+export type AssignExecutiveRequest = {
+  membershipId: string;
+  title: string;
+};
+
+/** Body of POST /societies/{societyId}/votes */
+export type CreateVoteRequest = {
+  title: string;
+  description: string;
+  opensAt: string;
+  closesAt: string;
+  eligibilityCutoff: string;
+  options: string[];
+};
+
+/** Body of PUT /societies/{societyId}/votes/{voteId}, only allowed before anyone has voted */
+export type UpdateVoteRequest = CreateVoteRequest;
+
+export type VoteStatus = "DRAFT" | "OPEN" | "CLOSED" | "CANCELLED";
+
+export type VoteOptionResponse = {
+  optionId: string;
+  label: string;
+  position: number;
+};
+
+/** One item in GET /societies/{societyId}/votes, and the body of a created vote */
+export type VoteResponse = {
+  voteId: string;
+  societyId: string;
+  title: string;
+  description: string;
+  opensAt: string;
+  closesAt: string;
+  eligibilityCutoff: string;
+  status: VoteStatus;
+  options: VoteOptionResponse[];
+  ballotCount: number;
+};
+
+/** GET .../votes/{voteId}/ballot and the 201 from POST .../ballots (H18CBANANA-27). Never says which option. */
+export type MyBallotResponse = {
+  voteId: string;
+  voted: boolean;
+  castAt: string | null;
+};
+
 /** One item in GET /executive/societies: a society the signed-in user runs, with its pending count */
 export type ExecutiveSocietyResponse = {
   societyId: string;
   name: string;
   pendingApplications: number;
+};
+
+/** One item in GET /societies/{societyId}/events (executives only). */
+export type SocietyEventResponse = {
+  eventId: string;
+  title: string;
+  location: string;
+  startsAt: string;
+  endsAt: string;
+  status: "DRAFT" | "PUBLISHED" | "COMPLETED" | "CANCELLED";
+  running: boolean;
+};
+
+/** One item in GET /societies/{societyId}/events/{eventId}/attendance. */
+export type EventAttendanceResponse = {
+  attendanceId: string;
+  displayName: string;
+  checkedInAt: string;
 };

@@ -10,6 +10,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
 import { Toast, type ToastVariant } from "@/components/shared/Toast";
+import { ExecutivesPanel } from "@/components/executives/ExecutivesPanel";
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatSydneyDate, formatSydneyYear } from "@/lib/dates";
 import type {
@@ -20,7 +21,7 @@ import type {
 import { StatusPanel } from "./StatusPanel";
 
 type Decision = "approve" | "reject";
-type Tab = "applications" | "members";
+type Tab = "applications" | "members" | "executives";
 
 type Load =
   | { state: "loading" }
@@ -228,6 +229,26 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           Edit society page
         </Button>
       </div>
+      <div className="flex flex-wrap gap-3">
+        <Button
+          variant="outline"
+          href={`/my-society/${encodeURIComponent(societyId)}/events/check-in`}
+        >
+          Event check-in
+        </Button>
+        <Button
+          variant="outline"
+          href={`/my-society/${encodeURIComponent(societyId)}/membership-proof`}
+        >
+          Verify membership
+        </Button>
+        <Button
+          variant="outline"
+          href={`/my-society/${encodeURIComponent(societyId)}/votes`}
+        >
+          Votes
+        </Button>
+      </div>
       <div className="flex flex-col gap-8">
         <div className="flex max-w-5xl items-end border-b border-border-grey">
           <PageTab
@@ -243,6 +264,12 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
             onClick={() => setTab("members")}
           >
             Members
+          </PageTab>
+          <PageTab
+            selected={tab === "executives"}
+            onClick={() => setTab("executives")}
+          >
+            Executives
           </PageTab>
         </div>
         {problem !== undefined && (
@@ -268,7 +295,9 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
             </Button>
           </AlertBanner>
         )}
-        {tab === "applications" ? (
+        {tab === "executives" ? (
+          <ExecutivesPanel societyId={societyId} members={load.members} />
+        ) : tab === "applications" ? (
           <>
             {load.applications.length === 0 ? (
               <StatusPanel icon="info" title="No pending applications">

@@ -19,6 +19,7 @@ import com.unswsoc.backend.entity.VerificationStatus;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteBallot;
 import com.unswsoc.backend.entity.VoteOption;
+import com.unswsoc.backend.entity.VoteParticipation;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.repository.AttendanceRecordRepository;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
@@ -29,6 +30,7 @@ import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import org.springframework.stereotype.Component;
 
@@ -42,6 +44,9 @@ public class ActivityDataSeeder {
 	private static final Instant CHESS_VOTE_OPEN = Instant.parse("2026-01-05T00:00:00Z");
 	private static final Instant CHESS_VOTE_CLOSE = Instant.parse("2026-01-08T00:00:00Z");
 	private static final Instant CHESS_BALLOT = Instant.parse("2026-01-06T09:00:00Z");
+	// A deliberately long-running mock event lets the door workflow be demonstrated without changing business clocks.
+	private static final Instant CHECK_IN_DEMO_START = Instant.parse("2026-01-01T00:00:00Z");
+	private static final Instant CHECK_IN_DEMO_END = Instant.parse("2030-12-31T12:59:59Z");
 	private static final Instant CODING_START = Instant.parse("2026-11-20T09:00:00Z");
 	private static final Instant CODING_END = Instant.parse("2026-11-20T11:00:00Z");
 	private static final Instant CODING_REGISTRATION = Instant.parse("2026-10-10T08:00:00Z");
@@ -58,13 +63,14 @@ public class ActivityDataSeeder {
 	private final VoteRepository votes;
 	private final VoteOptionRepository voteOptions;
 	private final VoteBallotRepository ballots;
+	private final VoteParticipationRepository participations;
 	private final CredentialVerificationResultRepository verifications;
 
 	public ActivityDataSeeder(UserRepository users, SocietyRepository societies,
 			MembershipRepository memberships, EventRepository events,
 			EventRegistrationRepository registrations, AttendanceRecordRepository attendanceRecords,
 			VoteRepository votes, VoteOptionRepository voteOptions, VoteBallotRepository ballots,
-			CredentialVerificationResultRepository verifications) {
+			VoteParticipationRepository participations, CredentialVerificationResultRepository verifications) {
 		this.users = users;
 		this.societies = societies;
 		this.memberships = memberships;
@@ -74,6 +80,7 @@ public class ActivityDataSeeder {
 		this.votes = votes;
 		this.voteOptions = voteOptions;
 		this.ballots = ballots;
+		this.participations = participations;
 		this.verifications = verifications;
 	}
 
@@ -89,6 +96,8 @@ public class ActivityDataSeeder {
 	}
 
 	private void seedChessActivities(User alice, User emma, Society chess) {
+		seedEvent("chess-check-in-demo", chess, "Chess Check-in Demo", "Mock campus entrance",
+				CHECK_IN_DEMO_START, CHECK_IN_DEMO_END, EventStatus.PUBLISHED);
 		Event social = seedEvent("chess-social", chess, "Chess Social", "Mock campus room C1",
 				CHESS_START, CHESS_END, EventStatus.COMPLETED);
 		seedRegistration(alice, social, CHESS_REGISTRATION)
@@ -154,7 +163,7 @@ public class ActivityDataSeeder {
 	private Vote seedVote(String slug, Society society, String title, Instant opensAt,
 			Instant closesAt, VoteStatus status) {
 		return votes.findBySlug(slug).orElseGet(() -> votes.save(new Vote(slug, society, title,
-				"Mock vote for local development and demos.", opensAt, closesAt, status)));
+				"Mock vote for local development and demos.", opensAt, closesAt, opensAt, status)));
 	}
 
 	private VoteOption seedOption(Vote vote, String label, int position) {
@@ -164,7 +173,7 @@ public class ActivityDataSeeder {
 
 	private void seedBallot(User user, VoteOption option, Instant castAt) {
 		Vote vote = option.getVote();
-		if (ballots.findByVoteIdAndUserId(vote.getId(), user.getId()).isPresent()) {
+		if (participations.findByVoteIdAndUserId(vote.getId(), user.getId()).isPresent()) {
 			return;
 		}
 		if ((vote.getStatus() != VoteStatus.OPEN && vote.getStatus() != VoteStatus.CLOSED)
@@ -174,7 +183,8 @@ public class ActivityDataSeeder {
 		}
 		CredentialVerificationResult verification = seedActivityVerification(user,
 				VerificationPurpose.VOTING_ELIGIBILITY, castAt);
-		ballots.save(new VoteBallot(option, user, verification, castAt));
+		participations.save(new VoteParticipation(vote, user, verification));
+		ballots.save(new VoteBallot(option));
 	}
 
 	private CredentialVerificationResult seedActivityVerification(User user, VerificationPurpose purpose,

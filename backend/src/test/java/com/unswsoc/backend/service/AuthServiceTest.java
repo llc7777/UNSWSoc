@@ -6,10 +6,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 import com.unswsoc.backend.config.SessionUser;
+import com.unswsoc.backend.entity.CredentialCheckAction;
+import com.unswsoc.backend.entity.CredentialCheckResult;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.exception.RefusalReason;
 import com.unswsoc.backend.exception.SignInRefusedException;
@@ -58,13 +62,14 @@ class AuthServiceTest {
 
 	private final VcPlatformClient vc = mock(VcPlatformClient.class);
 	private final UserService users = mock(UserService.class);
+	private final CredentialCheckLog checkLog = mock(CredentialCheckLog.class);
 	private final SecurityContextRepository contexts = mock(SecurityContextRepository.class);
 	private final SessionAuthenticationStrategy csrf = mock(SessionAuthenticationStrategy.class);
 	private final Clock clock = mock(Clock.class);
 	private final SignInAdmission admission = new SignInAdmission(clock,
 			new SignInAdmissionProperties(32, 12, Duration.ofSeconds(5), Duration.ofMinutes(10)), true);
 	private final RedisSignInCoordinator coordinator = mock(RedisSignInCoordinator.class);
-	private final AuthService service = new AuthService(vc, users, contexts, csrf, admission, coordinator);
+	private final AuthService service = new AuthService(vc, users, checkLog, contexts, csrf, admission, coordinator);
 
 	private final MockHttpServletRequest req = new MockHttpServletRequest();
 	private final MockHttpServletResponse res = new MockHttpServletResponse();
@@ -122,12 +127,45 @@ class AuthServiceTest {
 	}
 
 	@Test
+	void onlyThePollThatConsumedTheRequestLogsItsRefusal() {
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(
+				PresentationResult.refused(PresentationStatus.EXPIRED, "FRESHNESS_CHECK_FAILED", true));
+		// Two polls saw the same final result; the request can only be consumed once.
+		when(coordinator.clear(anyString(), anyString())).thenReturn(true, false);
+		var otherSession = new MockHttpSession();
+		var otherReq = new MockHttpServletRequest();
+		otherReq.setSession(otherSession);
+		when(coordinator.isBound(otherSession.getId(), REQUEST_ID)).thenReturn(true);
+
+		assertThatThrownBy(() -> service.completeSignIn(REQUEST_ID, req, res)).isInstanceOf(SignInRefusedException.class);
+		assertThatThrownBy(() -> service.completeSignIn(REQUEST_ID, otherReq, new MockHttpServletResponse()))
+				.isInstanceOf(SignInRefusedException.class);
+
+		verify(checkLog, times(1)).record(CredentialCheckAction.SIGN_IN, CredentialCheckResult.REFUSED,
+				"FRESHNESS_CHECK_FAILED", null, null, null);
+	}
+
+	@Test
+	void aRequestThatWasNeverBoundOrIsUnknownIsNotLogged() {
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(
+				PresentationResult.refused(PresentationStatus.INVALID, "REQUEST_NOT_FOUND", true));
+		assertRefused(RefusalReason.INVALID);
+
+		var stranger = new MockHttpServletRequest();
+		stranger.setSession(new MockHttpSession());
+		assertThatThrownBy(() -> service.completeSignIn(REQUEST_ID, stranger, new MockHttpServletResponse()))
+				.isInstanceOf(SignInRefusedException.class);
+
+		verifyNoInteractions(checkLog);
+	}
+
+	@Test
 	void anotherInstanceCannotFinalizeOrInvalidateAnInFlightSuccessfulSignIn() throws Exception {
 		var requests = new TestVcRequestStore();
 		var firstClient = new SimulatedVcPlatformClient(Clock.systemUTC(), requests);
 		var secondClient = new SimulatedVcPlatformClient(Clock.systemUTC(), requests);
-		var firstService = new AuthService(firstClient, users, contexts, csrf, admission, coordinator);
-		var secondService = new AuthService(secondClient, users, contexts, csrf, admission, coordinator);
+		var firstService = new AuthService(firstClient, users, checkLog, contexts, csrf, admission, coordinator);
+		var secondService = new AuthService(secondClient, users, checkLog, contexts, csrf, admission, coordinator);
 		String id = firstService.startSignIn(req).requestId();
 		firstClient.present(id, SimulatedOutcome.VALID, "z1234567");
 		UUID userId = UUID.randomUUID();
@@ -196,6 +234,17 @@ class AuthServiceTest {
 	void validResultCreatesAccountAndSession() {
 		UUID userId = validResultFor("z1234567", true);
 		String preAuthId = session.getId();
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(
+				PresentationResult.refused(PresentationStatus.FAILED, "RUNTIME_UNAVAILABLE", false),
+				PresentationResult.valid(new VerifiedClaims("unsw", "z1234567"), false));
+		assertThatThrownBy(() -> service.completeSignIn(REQUEST_ID, req, res))
+				.isInstanceOfSatisfying(SignInUnavailableException.class,
+						e -> assertThat(e.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+		assertThat(session.isInvalid()).isFalse();
+		assertThat(session.getId()).isEqualTo(preAuthId);
+		assertThat(session.getAttribute(AuthService.PENDING_REQUEST)).isEqualTo(REQUEST_ID);
+		verify(coordinator, never()).clear(anyString(), anyString());
+		verifyNoInteractions(users, contexts, csrf);
 
 		var signedIn = service.completeSignIn(REQUEST_ID, req, res).orElseThrow();
 

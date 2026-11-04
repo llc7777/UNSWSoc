@@ -3,6 +3,8 @@ package com.unswsoc.backend.service;
 import com.unswsoc.backend.config.RequestIdFilter;
 import com.unswsoc.backend.config.RoleAuthorities;
 import com.unswsoc.backend.config.SessionUser;
+import com.unswsoc.backend.entity.CredentialCheckAction;
+import com.unswsoc.backend.entity.CredentialCheckResult;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.exception.RefusalReason;
 import com.unswsoc.backend.exception.SignInRefusedException;
@@ -60,18 +62,24 @@ public class AuthService {
 		}
 	}
 
+	/** Refusal codes for a request that never reached a credential check, so they are not logged as one. */
+	private static final Set<String> NOT_A_CHECK = Set.of("REQUEST_NOT_BOUND", "REQUEST_NOT_FOUND");
+
 	private final VcPlatformClient vc;
 	private final UserService users;
+	private final CredentialCheckLog checkLog;
 	private final SecurityContextRepository contextRepository;
 	private final SessionAuthenticationStrategy sessionStrategy;
 	private final SignInAdmission admission;
 	private final RedisSignInCoordinator coordinator;
 	private final SecurityContextHolderStrategy holder = SecurityContextHolder.getContextHolderStrategy();
 
-	public AuthService(VcPlatformClient vc, UserService users, SecurityContextRepository contextRepository,
-			SessionAuthenticationStrategy sessionStrategy, SignInAdmission admission, RedisSignInCoordinator coordinator) {
+	public AuthService(VcPlatformClient vc, UserService users, CredentialCheckLog checkLog,
+			SecurityContextRepository contextRepository, SessionAuthenticationStrategy sessionStrategy,
+			SignInAdmission admission, RedisSignInCoordinator coordinator) {
 		this.vc = vc;
 		this.users = users;
+		this.checkLog = checkLog;
 		this.contextRepository = contextRepository;
 		this.sessionStrategy = sessionStrategy;
 		this.admission = admission;
@@ -99,8 +107,8 @@ public class AuthService {
 	}
 
 	/**
-	 * Empty while the wallet has not answered. Any final result other than VALID throws
-	 * SignInRefusedException before a user or authenticated session is touched.
+	 * Empty while the wallet has not answered. Runtime outages retain the request and throw
+	 * SignInUnavailableException; credential refusals throw SignInRefusedException before account/session effects.
 	 */
 	public Optional<SignedIn> completeSignIn(String requestId, HttpServletRequest req, HttpServletResponse res) {
 		HttpSession session = req.getSession(false);
@@ -113,6 +121,10 @@ public class AuthService {
 		PresentationResult result = vc.fetchResult(requestId);
 		if (result.status() == PresentationStatus.PENDING) {
 			return Optional.empty();
+		}
+		if ("RUNTIME_UNAVAILABLE".equals(result.reasonCode())) {
+			// Retain this browser's request for a retry. No account or authentication callback has started.
+			throw new SignInUnavailableException(HttpStatus.SERVICE_UNAVAILABLE, 2);
 		}
 		if (!result.isValid()) {
 			// A competing poll must not invalidate the winning instance's browser session.
@@ -132,13 +144,15 @@ public class AuthService {
 		if (!account.active()) {
 			// A suspended account gets no session and no new verification record.
 			throw refuse(RefusalReason.ACCOUNT_SUSPENDED, "ACCOUNT_SUSPENDED",
-					coordinator.clear(session.getId(), requestId) ? session : null);
+					coordinator.clear(session.getId(), requestId) ? session : null, account.userId());
 		}
 		Set<RoleName> roles = users.rolesOf(account.userId()).orElseThrow();
 		Instant verifiedAt = users.recordSignInVerification(account.userId());
 		if (!coordinator.clear(session.getId(), requestId)) {
 			throw refuse(RefusalReason.INVALID, "REQUEST_NOT_BOUND", null);
 		}
+		checkLog.record(CredentialCheckAction.SIGN_IN, CredentialCheckResult.PASSED, CredentialCheckLog.VERIFIED,
+				account.userId(), null, null);
 		session.removeAttribute(PENDING_REQUEST);
 		session.removeAttribute(PENDING_PRESENTATION);
 		Authentication auth = establishSession(new SessionUser(account.userId()), roles, req, res);
@@ -147,6 +161,17 @@ public class AuthService {
 
 	/** Ends the pre-auth session so a refusal leaves no session behind. */
 	private SignInRefusedException refuse(RefusalReason reason, String vcCode, HttpSession session) {
+		return refuse(reason, vcCode, session, null);
+	}
+
+	private SignInRefusedException refuse(RefusalReason reason, String vcCode, HttpSession session, UUID userId) {
+		// An unbound or unknown request ID means no credential was checked, and anyone can send one, so it is
+		// a warning line only: the permanent log records checks, not guesses. A presentation also gets one entry
+		// however many polls see its final result: only the poll that consumed the request (the one holding a
+		// session to end, see coordinator.clear) records it, so overlapping polls cannot log it twice.
+		if (session != null && !NOT_A_CHECK.contains(vcCode)) {
+			checkLog.record(CredentialCheckAction.SIGN_IN, CredentialCheckResult.REFUSED, vcCode, userId, null, null);
+		}
 		if (session != null) {
 			session.invalidate();
 		}
