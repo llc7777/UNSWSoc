@@ -16,6 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import com.unswsoc.backend.config.AuthenticatedWallet;
 import com.unswsoc.backend.entity.Membership;
+import com.unswsoc.backend.entity.MembershipIssuanceAttempt;
 import com.unswsoc.backend.entity.MembershipIssuanceJob;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.Society;
@@ -35,10 +36,15 @@ import com.unswsoc.backend.vc.MembershipIssuanceStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
@@ -252,6 +258,36 @@ class MembershipCredentialTests {
 			membership.renew(NOW.plusSeconds(10), NOW.plusSeconds(7200));
 		});
 		assertThat(trusted.find(memberships.findById(memberId).orElseThrow())).isEmpty();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"duplicate", "malformed", "simulated", "wrong_term"})
+	@ExtendWith(OutputCaptureExtension.class)
+	void untrustedOrAmbiguousReceiptsCannotSeedRealRenewal(String variant, CapturedOutput output) {
+		new TransactionTemplate(transactions).executeWithoutResult(ignored -> {
+			for (int number = 1; number <= ("duplicate".equals(variant) ? 2 : 1); number++) {
+				boolean simulated = "simulated".equals(variant);
+				Instant sourceJoinedAt = "wrong_term".equals(variant) ? NOW.minusSeconds(1) : NOW;
+				var request = new MembershipIssuanceRequest(UUID.randomUUID(), memberId, societyId,
+						"membership_v1", "h".repeat(43), sourceJoinedAt, NOW.plusSeconds(3600), NOW.plusSeconds(600));
+				var attempt = new MembershipIssuanceAttempt(jobId, number, request, simulated, NOW,
+						sourceJoinedAt, NOW.plusSeconds(3600));
+				String issuanceId = "malformed".equals(variant) ? "not/a-valid-issuance" : "a".repeat(22);
+				attempt.offered(new MembershipCredentialOffer(issuanceId,
+						URI.create("openid-credential-offer://?offer=test"), request.offerExpiresAt(), simulated));
+				attempt.apply(new MembershipIssuanceResult(MembershipIssuanceStatus.ISSUED,
+						URI.create("urn:uuid:" + UUID.randomUUID()), null, simulated), NOW);
+				attempts.saveAndFlush(attempt);
+			}
+		});
+		assertThat(new MembershipInitialIssuanceService(attempts).find(memberships.findById(memberId).orElseThrow())).isEmpty();
+		var warnings = output.getOut().lines().filter(line -> line.contains("event=membership_initial_issuance_ambiguous")).toList();
+		if ("duplicate".equals(variant)) {
+			assertThat(warnings).singleElement().satisfies(line -> assertThat(line).doesNotContain(
+					owner.toString(), memberId.toString(), jobId.toString(), "a".repeat(22), "h".repeat(43)));
+		} else {
+			assertThat(warnings).isEmpty();
+		}
 	}
 
 }
