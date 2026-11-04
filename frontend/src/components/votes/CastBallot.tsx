@@ -31,6 +31,8 @@ function castErrorMessage(error: unknown, vote: VoteResponse) {
       return "Your membership hasn't started yet. You can vote once it has.";
     case "NOT_A_MEMBER":
       return "Only members of this society can vote.";
+    case "SOCIETY_SUSPENDED":
+      return "This society is suspended, so voting is paused.";
     case "VOTE_NOT_OPEN":
       return "This vote isn't open any more.";
     case "ALREADY_VOTED":

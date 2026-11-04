@@ -9,6 +9,8 @@ import com.unswsoc.backend.dto.MyBallotResponse;
 import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.RoleName;
+import com.unswsoc.backend.entity.Society;
+import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteBallot;
 import com.unswsoc.backend.entity.VoteOption;
@@ -22,6 +24,7 @@ import com.unswsoc.backend.exception.VotingProofRequiredException;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
+import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
@@ -47,12 +50,13 @@ public class BallotService {
 	private final CredentialVerificationResultRepository verifications;
 	private final VotingProofs proofs;
 	private final RoleAssignmentRepository roleAssignments;
+	private final SocietyRepository societies;
 	private final Clock clock;
 
 	public BallotService(VoteRepository votes, VoteOptionRepository options, VoteBallotRepository ballots,
 			VoteParticipationRepository participations, MembershipRepository memberships, UserRepository users,
 			CredentialVerificationResultRepository verifications, VotingProofs proofs,
-			RoleAssignmentRepository roleAssignments, Clock clock) {
+			RoleAssignmentRepository roleAssignments, SocietyRepository societies, Clock clock) {
 		this.votes = votes;
 		this.options = options;
 		this.ballots = ballots;
@@ -62,18 +66,23 @@ public class BallotService {
 		this.verifications = verifications;
 		this.proofs = proofs;
 		this.roleAssignments = roleAssignments;
+		this.societies = societies;
 		this.clock = clock;
 	}
 
 	@Transactional
 	public MyBallotResponse cast(UUID userId, UUID societyId, UUID voteId, UUID optionId) {
+		// Society before vote, the same order as editing a vote, and held until the ballot is saved, so a
+		// suspension can't land between this check and the ballot. A proof verified earlier doesn't get past it.
+		Society society = societies.findSharedById(societyId).orElseThrow(() -> new VoteNotFoundException(voteId));
+		requireApproved(society);
 		// Locks the vote row, so an executive's edit and the first ballot can't both go through
 		Vote vote = votes.findByIdAndSocietyId(voteId, societyId)
 				.orElseThrow(() -> new VoteNotFoundException(voteId));
 		// Keep the credential reference stable until the ballot commits, including during a renewal.
 		Membership membership = memberships.findLockedByUserIdAndSocietyId(userId, societyId)
 				.orElseThrow(() -> new BallotRefusedException(BallotRefusal.NOT_A_MEMBER));
-		// Waiting for either lock can carry us past the close or membership expiry.
+		// Waiting for these locks can carry us past the close or membership expiry.
 		Instant now = clock.instant();
 		requireEligible(vote, userId, membership, now);
 		VoteOption option = options.findById(optionId)
@@ -125,8 +134,15 @@ public class BallotService {
 		Vote vote = votes.findById(voteId)
 				.filter(found -> found.getSociety().getId().equals(societyId))
 				.orElseThrow(() -> new VoteNotFoundException(voteId));
+		requireApproved(vote.getSociety());
 		requireEligible(vote, userId, societyId, clock.instant());
 		return vote;
+	}
+
+	private static void requireApproved(Society society) {
+		if (society.getStatus() != SocietyStatus.APPROVED) {
+			throw new BallotRefusedException(BallotRefusal.SOCIETY_SUSPENDED);
+		}
 	}
 
 	private void requireEligible(Vote vote, UUID userId, UUID societyId, Instant now) {
@@ -159,16 +175,16 @@ public class BallotService {
 	private boolean isCurrentMember(UUID userId, UUID societyId) {
 		Instant now = clock.instant();
 		return memberships.findByUserIdAndSocietyId(userId, societyId)
-				.filter(membership -> VoteService.isCurrent(membership, now))
+				.filter(membership -> membership.isCurrentAt(now))
 				.isPresent();
 	}
 
 	/**
-	 * Why a membership isn't current, if it isn't. Who counts as current comes from VoteService.isCurrent,
+	 * Why a membership isn't current, if it isn't. Who counts as current comes from Membership.isCurrentAt,
 	 * so the vote list, casting and the wallet check can't disagree; only the reason is worked out here.
 	 */
 	public static Optional<BallotRefusal> whyNotCurrent(Membership membership, Instant now) {
-		if (VoteService.isCurrent(membership, now)) {
+		if (membership.isCurrentAt(now)) {
 			return Optional.empty();
 		}
 		return Optional.of(switch (membership.statusAt(now)) {

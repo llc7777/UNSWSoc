@@ -9,10 +9,10 @@ import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.RoleName;
 import org.springframework.data.jpa.repository.EntityGraph;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
-import org.springframework.data.jpa.repository.Lock;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -37,6 +37,12 @@ public interface MembershipRepository extends JpaRepository<Membership, UUID> {
 	Optional<UUID> findCheckInHolderId(@Param("membership") UUID membership);
 
 	List<Membership> findAllByUserId(UUID userId);
+
+	// Locks the row, so two executives revoking the same member at once cannot both succeed
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@EntityGraph(attributePaths = "user")
+	@Query("SELECT membership FROM Membership membership WHERE membership.id = :id AND membership.society.id = :societyId")
+	Optional<Membership> findForUpdate(@Param("id") UUID id, @Param("societyId") UUID societyId);
 
 	List<Membership> findAllBySocietyId(UUID societyId);
 

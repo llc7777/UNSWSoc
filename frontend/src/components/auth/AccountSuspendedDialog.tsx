@@ -15,7 +15,7 @@ import { useAuth } from "@/lib/auth";
  */
 export function AccountSuspendedDialog() {
   const router = useRouter();
-  const { me, refresh } = useAuth();
+  const { me, forget } = useAuth();
   const [open, setOpen] = useState(false);
 
   // Only a signed-in page has a session to lose
@@ -25,12 +25,12 @@ export function AccountSuspendedDialog() {
     if (!signedIn) return;
     function onSuspended() {
       setOpen(true);
-      void refresh();
+      forget();
     }
     window.addEventListener(ACCOUNT_SUSPENDED_EVENT, onSuspended);
     return () =>
       window.removeEventListener(ACCOUNT_SUSPENDED_EVENT, onSuspended);
-  }, [signedIn, refresh]);
+  }, [signedIn, forget]);
 
   function leave() {
     setOpen(false);

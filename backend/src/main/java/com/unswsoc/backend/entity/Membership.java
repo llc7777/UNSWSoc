@@ -31,6 +31,8 @@ import org.hibernate.annotations.Check;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Membership {
 
+	public static final int MAX_REASON_LENGTH = 500;
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.UUID)
 	private UUID id;
@@ -65,6 +67,17 @@ public class Membership {
 	@Column(name = "credential_generation", nullable = false)
 	private long credentialGeneration;
 
+	/** Set when an executive revokes the membership, with who and why. Cleared if it is approved again. */
+	@Column(name = "revoked_at")
+	private Instant revokedAt;
+
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "revoked_by_id")
+	private User revokedBy;
+
+	@Column(name = "revocation_reason", length = MAX_REASON_LENGTH)
+	private String revocationReason;
+
 	public Membership(User user, Society society, MembershipStatus status, Instant joinedAt, Instant expiresAt) {
 		this.user = Objects.requireNonNull(user, "user is required");
 		this.society = Objects.requireNonNull(society, "society is required");
@@ -77,6 +90,9 @@ public class Membership {
 	/** Starts a new active term on the existing row, since each user has one row per society. */
 	public void renew(Instant joinedAt, Instant expiresAt) {
 		this.status = MembershipStatus.ACTIVE;
+		this.revokedAt = null;
+		this.revokedBy = null;
+		this.revocationReason = null;
 		this.joinedAt = Objects.requireNonNull(joinedAt, "joinedAt is required");
 		this.expiresAt = expiresAt;
 		// Rejoining must never revive a credential from an earlier membership term.
@@ -119,12 +135,40 @@ public class Membership {
 		validateDates();
 	}
 
+	/**
+	 * Ends the membership, whether or not its term has run out, and records who did it and why. The reason is
+	 * kept for the executives; it is trimmed and must say something.
+	 */
+	public void revoke(User by, String reason, Instant now) {
+		Objects.requireNonNull(by, "revokedBy is required");
+		Objects.requireNonNull(now, "revokedAt is required");
+		String trimmed = reason == null ? "" : reason.strip();
+		if (trimmed.isEmpty() || trimmed.length() > MAX_REASON_LENGTH) {
+			throw new IllegalArgumentException("A revocation needs a reason of 1 to " + MAX_REASON_LENGTH + " characters");
+		}
+		if (status == MembershipStatus.REVOKED) {
+			throw new IllegalStateException("Membership is already revoked");
+		}
+		this.status = MembershipStatus.REVOKED;
+		this.revokedAt = now;
+		this.revokedBy = by;
+		this.revocationReason = trimmed;
+	}
+
 	/** The status as of {@code now}: an active membership whose expiry has passed counts as expired. */
 	public MembershipStatus statusAt(Instant now) {
 		if (status == MembershipStatus.ACTIVE && expiresAt != null && !expiresAt.isAfter(now)) {
 			return MembershipStatus.EXPIRED;
 		}
 		return status;
+	}
+
+	/**
+	 * Whether this membership counts as a current member at {@code now}. Stored ACTIVE isn't enough until the
+	 * expiry job runs: the term must have started (inclusive) and not yet ended (exclusive).
+	 */
+	public boolean isCurrentAt(Instant now) {
+		return statusAt(now) == MembershipStatus.ACTIVE && !joinedAt.isAfter(now);
 	}
 
 	// One row tracks the membership lifecycle for each user and society.

@@ -3,7 +3,7 @@
 **Acceptance status: partial; real-wallet acceptance is blocked.** The renewal
 adapter, approval flow, recovery and credential-reference rotation are implemented.
 End-to-end #29 remains blocked until the trusted initial issuance path from MR !51
-links its confirmed issuance to the current membership, and issuance, renewal,
+and the pending initial-to-renewal integration in MR !81 are merged, and issuance, renewal,
 predecessor retirement and subsequent verification pass on the supported wallet.
 Automated tests and simulator results do not mark this story Done.
 
@@ -103,9 +103,9 @@ verification. Management tokens, private idempotency keys and provider metadata
 never belong in browser settings, logs, commits or public MR descriptions.
 
 **Initial issuance remains a prerequisite.** MR !51 supplies the separate delivery
-flow and has not been imported into this renewal branch. Its successful issuance
-path still needs a reviewed integration that saves the trusted provider issuance ID
-on the matching membership. `Membership.linkInitialIssuance` currently has no
+flow; MR !81 supplies the pending bridge from its confirmed receipts to renewal.
+Neither has been imported into this renewal branch. That bridge must save the
+trusted provider issuance ID on the matching membership. `Membership.linkInitialIssuance` currently has no
 production caller. Legacy and seeded memberships therefore lack that link. Real renewal returns
 `INITIAL_CREDENTIAL_NOT_LINKED` for these memberships. The trusted initial issuance
 pipeline must persist its actual issuance ID through `Membership.linkInitialIssuance`
@@ -116,30 +116,34 @@ operator migration requires the same evidence. There is deliberately no member A
 that accepts arbitrary provider IDs. This feature does not claim successful real
 wallet acceptance for an unconfigured environment.
 
-When integrating !51, freeze `getEffectiveCredentialReference()` and the current
-membership term/generation in its issuance attempt; do not issue the stable database
-ID after rejoining. After validating a successful provider result, lock and recheck
-that exact membership before saving the provider issuance ID. A late result for a
-retired term must not become the predecessor for the new term. Keep the
-`INITIAL_CREDENTIAL_NOT_LINKED` guard; there is no client-supplied ID bypass.
+The pending !51/!81 integration freezes `getEffectiveCredentialReference()` and the
+membership term in the initial issuance attempt. The bridge accepts exactly one
+confirmed, non-simulated receipt matching that reference and term, then rechecks
+and links it under the membership lock. Retain those checks when integrating:
+an issuance for a retired term must not become the new term's predecessor. Keep the
+`INITIAL_CREDENTIAL_NOT_LINKED` guard; this renewal branch alone has no production
+caller that supplies the link and provides no client-supplied ID bypass.
 
 ## Migration and merge ordering
 
-The renewal schema is `V13__membership_renewal.sql`. Dev already contains
-`V7__separate_vote_participation.sql`; the pending !51 stack reserves V10, V11 and
-V12, while !64 also proposed a V6. Renewal uses V13 to avoid those known allocations
-and to migrate after an existing V7 or V12 tip with strict Flyway ordering.
+The renewal schema is `V13__membership_renewal.sql`. Dev already contains V7 ballot
+separation, V8 membership revocation and V9 society suspension. The pending !51
+stack reserves V10, V11 and V12; !81 inherits this same V13 migration rather than
+introducing a competing version. The pending vote-results and event-management
+MRs use V14 and V15. V13 therefore remains the renewal allocation, after the
+currently applied dev tip and before those later feature migrations.
 
 Recheck dev, related MRs and the deployed migration history immediately before
 merge; V13 is an allocation based on the reviewed refs, not a permanent reservation
 against future work. Do not rename an already-applied shared migration, enable
 out-of-order execution, delete history or reset a persistent database to bypass a
 validation failure. An earlier local installation of this unmerged feature's V6
-needs a separately reviewed reconciliation before upgrade; the V7/V12 upgrade checks
+needs a separately reviewed reconciliation before upgrade; the V7/V9/V12 upgrade checks
 do not claim to repair that history.
 
-The existing migration tests cover preserved data and strict ordering from V7 and
-a synthetic V12 history tip. The V12 fixture is an ordering check, not a substitute
+The existing migration tests cover preserved data and strict ordering from V7,
+current-dev V9 and a synthetic V12 history tip, including existing revocation and
+suspension metadata. The V12 fixture is an ordering check, not a substitute
 for testing the actual !51 schema and trusted issuance integration when it lands.
 
 ## Provider recovery and pinned contract

@@ -1,5 +1,7 @@
 package com.unswsoc.backend.checkin;
 
+import com.unswsoc.backend.entity.CredentialCheckAction;
+import com.unswsoc.backend.entity.CredentialCheckResult;
 import com.unswsoc.backend.proof.CredWorksMembershipProofClient;
 import com.unswsoc.backend.proof.MembershipProofProperties;
 import com.unswsoc.backend.proof.MembershipProofRequest;
@@ -10,6 +12,7 @@ import com.unswsoc.backend.repository.AttendanceRecordRepository;
 import com.unswsoc.backend.repository.EventRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.entity.Membership;
+import com.unswsoc.backend.service.CredentialCheckLog;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Clock;
@@ -34,11 +37,13 @@ public class EventCheckInService {
     private final EventRepository events;
     private final AttendanceRecordRepository attendance;
     private final MembershipRepository memberships;
+    private final CredentialCheckLog checkLog;
     private final Clock clock;
 
     public EventCheckInService(MembershipProofProperties config, RedisEventCheckInStore store,
             CredWorksMembershipProofClient provider, EventCheckInAccess access, EventCheckInAdmission admission,
-            EventRepository events, AttendanceRecordRepository attendance, MembershipRepository memberships, Clock clock) {
+            EventRepository events, AttendanceRecordRepository attendance, MembershipRepository memberships,
+            CredentialCheckLog checkLog, Clock clock) {
         this.config = config;
         this.store = store;
         this.provider = provider;
@@ -47,6 +52,7 @@ public class EventCheckInService {
         this.events = events;
         this.attendance = attendance;
         this.memberships = memberships;
+        this.checkLog = checkLog;
         this.clock = clock;
     }
 
@@ -133,7 +139,9 @@ public class EventCheckInService {
                 return response(request, EventCheckInResult.Status.UNAVAILABLE, "CHECK_EXPIRED");
             }
             if (proof.status() == MembershipProofResult.Status.VERIFIED) {
-                return admission.admit(owner, society, event, request, claim, proof);
+                var admitted = admission.admit(owner, society, event, request, claim, proof);
+                recordAdmission(owner, society, event, admitted);
+                return admitted;
             }
             EventCheckInResult result = switch (proof.status()) {
                 case PENDING -> response(request, EventCheckInResult.Status.PENDING, null);
@@ -145,6 +153,7 @@ public class EventCheckInService {
                 if (!store.finish(owner, event, request, claim.fence(), binding, clock.instant(), result)) {
                     return response(request, EventCheckInResult.Status.UNAVAILABLE, "CHECK_EXPIRED");
                 }
+                recordRefused(owner, society, event, result.reasonCode());
             } else {
                 release(owner, event, request, claim);
             }
@@ -156,6 +165,7 @@ public class EventCheckInService {
             EventCheckInResult refused = response(request, EventCheckInResult.Status.REFUSED, stale.getMessage());
             try {
                 if (store.finish(owner, event, request, claim.fence(), binding, clock.instant(), refused)) {
+                    recordRefused(owner, society, event, refused.reasonCode());
                     return refused;
                 }
             } catch (RuntimeException unavailable) {
@@ -198,6 +208,27 @@ public class EventCheckInService {
             case WRONG_SOCIETY -> decision(MembershipProofResult.Status.REFUSED, "SOCIETY_MISMATCH");
             case INVALID -> decision(MembershipProofResult.Status.REFUSED, "RESULT_INVALID");
         };
+    }
+
+    /**
+     * One log entry per finished check, by the poll that finished the request. Admission has committed by now, and
+     * it can refuse as well as admit (the membership or event changed during the check), so both are logged. The
+     * credential check passed whether the attendee was newly admitted or already checked in. Pending, unavailable
+     * and expired answers are not a verdict on a credential, so they are not logged.
+     */
+    private void recordAdmission(UUID owner, UUID society, UUID event, EventCheckInResult admitted) {
+        if (admitted.status() == EventCheckInResult.Status.ADMITTED
+                || admitted.status() == EventCheckInResult.Status.ALREADY_CHECKED_IN) {
+            checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.PASSED,
+                    CredentialCheckLog.VERIFIED, owner, society, event);
+        } else if (admitted.status() == EventCheckInResult.Status.REFUSED) {
+            recordRefused(owner, society, event, admitted.reasonCode());
+        }
+    }
+
+    private void recordRefused(UUID owner, UUID society, UUID event, String reason) {
+        checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, reason, owner, society,
+                event);
     }
 
     private void release(UUID owner, UUID event, String request, RedisMembershipProofStore.Claim claim) {
