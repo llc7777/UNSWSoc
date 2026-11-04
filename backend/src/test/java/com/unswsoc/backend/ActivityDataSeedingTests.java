@@ -65,6 +65,7 @@ class ActivityDataSeedingTests {
 	private static final String EMMA_EMAIL = "emma.executive@example.test";
 	private static final String ALEX_EMAIL = "alex.admin@example.test";
 	private static final String CHESS_EVENT = "chess-social";
+	private static final String CHECK_IN_DEMO = "chess-check-in-demo";
 	private static final String CODING_EVENT = "coding-workshop";
 	private static final String CHESS_VOTE = "chess-activity";
 	private static final String CODING_VOTE = "coding-workshop-topic";
@@ -107,7 +108,7 @@ class ActivityDataSeedingTests {
 	void seedsAllActivityTablesWithExpectedCounts() {
 		seed();
 
-		assertEquals(2, events.count());
+		assertEquals(3, events.count());
 		assertEquals(3, registrations.count());
 		assertEquals(2, attendance.count());
 		assertEquals(2, votes.count());
@@ -117,6 +118,30 @@ class ActivityDataSeedingTests {
 		assertEquals(2, verificationCount(VerificationPurpose.STUDENT_ELIGIBILITY));
 		assertEquals(2, verificationCount(VerificationPurpose.EVENT_CHECK_IN));
 		assertEquals(3, verificationCount(VerificationPurpose.VOTING_ELIGIBILITY));
+	}
+
+	@Test
+	void checkInDemoStartsWithoutAttendanceAndPreservesRealDoorDecisionsOnRepeatSeed() {
+		seed();
+		Event demo = event(CHECK_IN_DEMO);
+		assertEquals("chess", demo.getSociety().getSlug());
+		assertEquals(EventStatus.PUBLISHED, demo.getStatus());
+		assertFalse(demo.getStartsAt().isAfter(FIXTURE_TIME));
+		assertTrue(demo.getEndsAt().isAfter(FIXTURE_TIME));
+		assertTrue(attendance.findAllByEventId(demo.getId()).isEmpty());
+		CredentialVerificationResult outcome = verifications.save(
+				verification(user(ALICE_EMAIL), VerificationPurpose.EVENT_CHECK_IN, VerificationStatus.VALID));
+		AttendanceRecord checkedIn = attendance.saveAndFlush(new AttendanceRecord(demo, user(ALICE_EMAIL),
+				outcome, FIXTURE_TIME));
+		UUID attendanceId = checkedIn.getId();
+		jdbc.update("UPDATE events SET status = 'CANCELLED' WHERE id = ?", demo.getId());
+		entityManager.clear();
+
+		seed();
+
+		assertEquals(EventStatus.CANCELLED, event(CHECK_IN_DEMO).getStatus());
+		assertEquals(List.of(attendanceId), attendance.findAllByEventId(demo.getId()).stream()
+				.map(AttendanceRecord::getId).toList());
 	}
 
 	@Test
