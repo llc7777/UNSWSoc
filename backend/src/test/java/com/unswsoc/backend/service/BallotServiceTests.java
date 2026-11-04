@@ -11,6 +11,9 @@ import com.unswsoc.backend.dto.MyBallotResponse;
 import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
+import com.unswsoc.backend.entity.Role;
+import com.unswsoc.backend.entity.RoleAssignment;
+import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
@@ -20,20 +23,22 @@ import com.unswsoc.backend.entity.VerificationStatus;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteOption;
 import com.unswsoc.backend.entity.VoteStatus;
-import com.unswsoc.backend.exception.AlreadyVotedException;
+import com.unswsoc.backend.exception.BallotRefusal;
+import com.unswsoc.backend.exception.BallotRefusedException;
 import com.unswsoc.backend.exception.InvalidVoteException;
-import com.unswsoc.backend.exception.NotEligibleToVoteException;
 import com.unswsoc.backend.exception.NotSocietyMemberException;
 import com.unswsoc.backend.exception.VoteNotFoundException;
-import com.unswsoc.backend.exception.VoteNotOpenException;
 import com.unswsoc.backend.exception.VotingProofRequiredException;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.RoleAssignmentRepository;
+import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
 import com.unswsoc.backend.repository.VoteRepository;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -99,6 +104,12 @@ class BallotServiceTests {
 	@Autowired
 	private FakeVotingProofs proofs;
 
+	@Autowired
+	private RoleRepository roles;
+
+	@Autowired
+	private RoleAssignmentRepository roleAssignments;
+
 	private Society chess;
 	private User member;
 	private Vote vote;
@@ -122,6 +133,11 @@ class BallotServiceTests {
 
 	private User user(String name) {
 		return users.save(new User(name, SocietyService.slugOf(name) + "@example.test", UserStatus.ACTIVE));
+	}
+
+	private static void assertRefused(ThrowingCallable cast, BallotRefusal reason) {
+		assertThatThrownBy(cast).isInstanceOfSatisfying(BallotRefusedException.class,
+				refused -> assertThat(refused.reason()).isEqualTo(reason));
 	}
 
 	private Vote vote(String slug, Society society, VoteStatus status, Instant opensAt, Instant closesAt,
@@ -168,20 +184,28 @@ class BallotServiceTests {
 		proved(member, vote);
 		ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId());
 
-		assertThatThrownBy(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()))
-				.isInstanceOf(AlreadyVotedException.class);
+		assertRefused(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()),
+				BallotRefusal.ALREADY_VOTED);
 	}
 
 	@Test
-	void nonMemberAndLapsedMemberAreRefused() {
+	void eachMembershipProblemHasItsOwnReason() {
 		User outsider = user("Ballot Outsider");
 		User lapsed = user("Ballot Lapsed");
+		User revoked = user("Ballot Revoked");
+		User early = user("Ballot Early");
 		memberships.save(new Membership(lapsed, chess, MembershipStatus.ACTIVE, JAN, LAST_WEEK));
+		memberships.save(new Membership(revoked, chess, MembershipStatus.REVOKED, JAN, END_OF_YEAR));
+		memberships.save(new Membership(early, chess, MembershipStatus.ACTIVE, TOMORROW, END_OF_YEAR));
 
-		assertThatThrownBy(() -> ballots.cast(outsider.getId(), chess.getId(), vote.getId(), alex.getId()))
-				.isInstanceOf(NotSocietyMemberException.class);
-		assertThatThrownBy(() -> ballots.cast(lapsed.getId(), chess.getId(), vote.getId(), alex.getId()))
-				.isInstanceOf(NotSocietyMemberException.class);
+		assertRefused(() -> ballots.cast(outsider.getId(), chess.getId(), vote.getId(), alex.getId()),
+				BallotRefusal.NOT_A_MEMBER);
+		assertRefused(() -> ballots.cast(lapsed.getId(), chess.getId(), vote.getId(), alex.getId()),
+				BallotRefusal.MEMBERSHIP_EXPIRED);
+		assertRefused(() -> ballots.cast(revoked.getId(), chess.getId(), vote.getId(), alex.getId()),
+				BallotRefusal.MEMBERSHIP_REVOKED);
+		assertRefused(() -> ballots.cast(early.getId(), chess.getId(), vote.getId(), alex.getId()),
+				BallotRefusal.MEMBERSHIP_NOT_STARTED);
 	}
 
 	@Test
@@ -189,8 +213,8 @@ class BallotServiceTests {
 		User newcomer = user("Ballot Newcomer");
 		memberships.save(new Membership(newcomer, chess, MembershipStatus.ACTIVE, THREE_DAYS_AGO, END_OF_YEAR));
 
-		assertThatThrownBy(() -> ballots.cast(newcomer.getId(), chess.getId(), vote.getId(), alex.getId()))
-				.isInstanceOf(NotEligibleToVoteException.class);
+		assertRefused(() -> ballots.cast(newcomer.getId(), chess.getId(), vote.getId(), alex.getId()),
+				BallotRefusal.JOINED_AFTER_CUTOFF);
 	}
 
 	@Test
@@ -202,8 +226,8 @@ class BallotServiceTests {
 
 		for (Vote notOpen : new Vote[] {upcoming, pastClose, closed}) {
 			VoteOption option = options.save(new VoteOption(notOpen, "Alex", 1));
-			assertThatThrownBy(() -> ballots.cast(member.getId(), chess.getId(), notOpen.getId(), option.getId()))
-					.isInstanceOf(VoteNotOpenException.class);
+			assertRefused(() -> ballots.cast(member.getId(), chess.getId(), notOpen.getId(), option.getId()),
+					BallotRefusal.VOTE_NOT_OPEN);
 		}
 	}
 
@@ -223,7 +247,19 @@ class BallotServiceTests {
 		assertThatThrownBy(() -> ballots.cast(member.getId(), film.getId(), vote.getId(), alex.getId()))
 				.isInstanceOf(VoteNotFoundException.class);
 		assertThatThrownBy(() -> ballots.mine(member.getId(), film.getId(), vote.getId()))
-				.isInstanceOf(VoteNotFoundException.class);
+				.isInstanceOf(NotSocietyMemberException.class);
+	}
+
+	@Test
+	void mineIsOnlyForMembersAndExecutives() {
+		User outsider = user("Ballot Mine Outsider");
+		User executive = user("Ballot Mine Executive");
+		Role role = roles.findById(RoleName.EXECUTIVE).orElseGet(() -> roles.save(new Role(RoleName.EXECUTIVE)));
+		roleAssignments.save(new RoleAssignment(executive, role, chess));
+
+		assertThatThrownBy(() -> ballots.mine(outsider.getId(), chess.getId(), vote.getId()))
+				.isInstanceOf(NotSocietyMemberException.class);
+		assertThat(ballots.mine(executive.getId(), chess.getId(), vote.getId()).voted()).isFalse();
 	}
 
 	@Test
@@ -248,7 +284,7 @@ class BallotServiceTests {
 		memberships.save(new Membership(newcomer, chess, MembershipStatus.ACTIVE, THREE_DAYS_AGO, END_OF_YEAR));
 
 		assertThat(ballots.requireEligible(member.getId(), chess.getId(), vote.getId()).getId()).isEqualTo(vote.getId());
-		assertThatThrownBy(() -> ballots.requireEligible(newcomer.getId(), chess.getId(), vote.getId()))
-				.isInstanceOf(NotEligibleToVoteException.class);
+		assertRefused(() -> ballots.requireEligible(newcomer.getId(), chess.getId(), vote.getId()),
+				BallotRefusal.JOINED_AFTER_CUTOFF);
 	}
 }

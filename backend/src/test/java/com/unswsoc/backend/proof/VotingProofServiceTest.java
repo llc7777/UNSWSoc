@@ -24,7 +24,8 @@ import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.entity.Vote;
-import com.unswsoc.backend.exception.NotEligibleToVoteException;
+import com.unswsoc.backend.exception.BallotRefusal;
+import com.unswsoc.backend.exception.BallotRefusedException;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.UserRepository;
@@ -141,9 +142,9 @@ class VotingProofServiceTest {
 
 	@Test
 	void ineligibleVoterIsRefusedBeforeAnyWalletRequest() {
-		when(ballots.requireEligible(VOTER, SOCIETY, VOTE)).thenThrow(new NotEligibleToVoteException());
+		when(ballots.requireEligible(VOTER, SOCIETY, VOTE)).thenThrow(new BallotRefusedException(BallotRefusal.JOINED_AFTER_CUTOFF));
 
-		assertThatThrownBy(() -> service.start(VOTER, SOCIETY, VOTE)).isInstanceOf(NotEligibleToVoteException.class);
+		assertThatThrownBy(() -> service.start(VOTER, SOCIETY, VOTE)).isInstanceOf(BallotRefusedException.class);
 		verifyNoInteractions(store, provider, proofs);
 	}
 
