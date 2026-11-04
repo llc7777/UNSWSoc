@@ -8,11 +8,13 @@ import java.util.concurrent.ThreadLocalRandom;
 import com.unswsoc.backend.dto.EventRequest;
 import com.unswsoc.backend.dto.EventResponse;
 import com.unswsoc.backend.entity.Event;
+import com.unswsoc.backend.entity.EventEligibility;
 import com.unswsoc.backend.entity.EventRegistrationStatus;
 import com.unswsoc.backend.entity.EventStatus;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
+import com.unswsoc.backend.exception.EventHasNonMembersException;
 import com.unswsoc.backend.exception.EventLockedException;
 import com.unswsoc.backend.exception.EventNotFoundException;
 import com.unswsoc.backend.exception.InvalidEventException;
@@ -20,6 +22,7 @@ import com.unswsoc.backend.exception.NotSocietyExecutiveException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
 import com.unswsoc.backend.repository.EventRegistrationRepository;
 import com.unswsoc.backend.repository.EventRepository;
+import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import org.springframework.stereotype.Service;
@@ -35,14 +38,17 @@ public class EventService {
 	private final EventRegistrationRepository registrations;
 	private final SocietyRepository societies;
 	private final RoleAssignmentRepository roleAssignments;
+	private final MembershipRepository memberships;
 	private final Clock clock;
 
 	public EventService(EventRepository events, EventRegistrationRepository registrations,
-			SocietyRepository societies, RoleAssignmentRepository roleAssignments, Clock clock) {
+			SocietyRepository societies, RoleAssignmentRepository roleAssignments, MembershipRepository memberships,
+			Clock clock) {
 		this.events = events;
 		this.registrations = registrations;
 		this.societies = societies;
 		this.roleAssignments = roleAssignments;
+		this.memberships = memberships;
 		this.clock = clock;
 	}
 
@@ -69,6 +75,14 @@ public class EventService {
 		long registered = registeredCount(event);
 		if (body.capacity() < registered) {
 			throw new InvalidEventException("Capacity can't be below the " + registered + " students already registered");
+		}
+		boolean narrowed = body.eligibility() == EventEligibility.MEMBERS_ONLY
+				&& event.getEligibility() != EventEligibility.MEMBERS_ONLY;
+		if (narrowed) {
+			long nonMembers = registeredNonMembers(event);
+			if (nonMembers > 0) {
+				throw new EventHasNonMembersException(nonMembers);
+			}
 		}
 
 		event.revise(body.title().trim(), body.location().trim(), body.startsAt(), body.endsAt(), body.capacity(),
@@ -117,6 +131,18 @@ public class EventService {
 		if (!body.startsAt().isAfter(clock.instant())) {
 			throw new InvalidEventException("The start time must be in the future");
 		}
+	}
+
+	// Registered students who wouldn't be allowed to register for a members only event today
+	private long registeredNonMembers(Event event) {
+		var now = clock.instant();
+		UUID societyId = event.getSociety().getId();
+		return registrations.findAllByEventId(event.getId()).stream()
+				.filter(registration -> registration.getStatus() == EventRegistrationStatus.REGISTERED)
+				.filter(registration -> memberships.findByUserIdAndSocietyId(registration.getUser().getId(), societyId)
+						.filter(membership -> VoteService.isCurrent(membership, now))
+						.isEmpty())
+				.count();
 	}
 
 	private long registeredCount(Event event) {

@@ -219,3 +219,27 @@ test("coming back to the page after saving doesn't show the saved dialog again",
   expect(screen.queryByText("Changes saved")).toBeNull();
   expect(field("Location").value).toBe("Library L5");
 });
+
+test("making an event members only warns first, and explains if non-members are registered", async () => {
+  backend({
+    events: [event({ eligibility: "ALL_STUDENTS" })],
+    updated: () =>
+      json({ status: 409, code: "EVENT_HAS_NON_MEMBERS", message: "x" }, 409),
+  });
+  render(<EditEvent societyId={SOCIETY} eventId="e-1" />);
+  await screen.findByRole("heading", { name: "Edit event" });
+
+  fill("Eligibility", "MEMBERS_ONLY");
+  expect(
+    screen.getByText(
+      "This can't be saved if any registered student isn't an active member.",
+    ),
+  ).toBeDefined();
+  save();
+
+  expect(
+    await screen.findByText(
+      "Some registered students aren't active members, so this event can't be made members only. Keep it open to all students.",
+    ),
+  ).toBeDefined();
+});

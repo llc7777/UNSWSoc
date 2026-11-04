@@ -18,6 +18,8 @@ import com.unswsoc.backend.entity.EventEligibility;
 import com.unswsoc.backend.entity.EventRegistration;
 import com.unswsoc.backend.entity.EventRegistrationStatus;
 import com.unswsoc.backend.entity.EventStatus;
+import com.unswsoc.backend.entity.Membership;
+import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.Role;
 import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
@@ -25,6 +27,7 @@ import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
+import com.unswsoc.backend.exception.EventHasNonMembersException;
 import com.unswsoc.backend.exception.EventLockedException;
 import com.unswsoc.backend.exception.EventNotFoundException;
 import com.unswsoc.backend.exception.InvalidEventException;
@@ -32,6 +35,7 @@ import com.unswsoc.backend.exception.NotSocietyExecutiveException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
 import com.unswsoc.backend.repository.EventRegistrationRepository;
 import com.unswsoc.backend.repository.EventRepository;
+import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
@@ -67,6 +71,9 @@ class EventServiceTests {
 
 	@Autowired
 	private RoleRepository roles;
+
+	@Autowired
+	private MembershipRepository memberships;
 
 	@Autowired
 	private RoleAssignmentRepository assignments;
@@ -262,5 +269,43 @@ class EventServiceTests {
 				() -> service.update(executive.getId(), robotics.getId(), started.getId(), buildNight()));
 		assertThrows(EventLockedException.class,
 				() -> service.cancel(executive.getId(), robotics.getId(), started.getId()));
+	}
+
+	private Event openToAll(String slug) {
+		Instant starts = NOW.plus(3, ChronoUnit.DAYS);
+		return events.save(new Event(slug, robotics, slug, "", "Ainsworth J17", starts, starts.plus(2, ChronoUnit.HOURS),
+				40, EventEligibility.ALL_STUDENTS, EventStatus.PUBLISHED));
+	}
+
+	private EventRequest membersOnlyVersionOf(Event event) {
+		return new EventRequest(event.getTitle(), event.getLocation(), event.getStartsAt(), event.getEndsAt(),
+				event.getCapacity(), EventEligibility.MEMBERS_ONLY);
+	}
+
+	@Test
+	void anEventCantBeMadeMembersOnlyWhileNonMembersAreRegistered() {
+		Event open = openToAll("open-day");
+		register(open, "not.a.member@example.test");
+
+		assertThrows(EventHasNonMembersException.class,
+				() -> service.update(executive.getId(), robotics.getId(), open.getId(), membersOnlyVersionOf(open)));
+		assertEquals(EventEligibility.ALL_STUDENTS, events.findById(open.getId()).orElseThrow().getEligibility());
+	}
+
+	@Test
+	void anEventCanBeMadeMembersOnlyWhenEveryoneRegisteredIsAMember() {
+		Event open = openToAll("open-day");
+		User member = users.save(new User("Member", "member@example.test", UserStatus.ACTIVE));
+		memberships.save(new Membership(member, robotics, MembershipStatus.ACTIVE, NOW.minus(30, ChronoUnit.DAYS),
+				NOW.plus(300, ChronoUnit.DAYS)));
+		registrations.save(new EventRegistration(member, open, EventRegistrationStatus.REGISTERED, NOW));
+		// Someone who dropped out doesn't hold a place, so they don't count
+		User dropped = users.save(new User("Dropped", "dropped@example.test", UserStatus.ACTIVE));
+		registrations.save(new EventRegistration(dropped, open, EventRegistrationStatus.CANCELLED, NOW));
+
+		EventResponse edited = service.update(executive.getId(), robotics.getId(), open.getId(),
+				membersOnlyVersionOf(open));
+
+		assertEquals(EventEligibility.MEMBERS_ONLY, edited.eligibility());
 	}
 }

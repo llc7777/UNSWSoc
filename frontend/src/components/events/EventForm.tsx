@@ -173,6 +173,13 @@ export function EventForm({
           <SelectField
             label="Eligibility"
             options={ELIGIBILITY_OPTIONS}
+            helper={
+              event?.eligibility === "ALL_STUDENTS" &&
+              values.eligibility === "MEMBERS_ONLY" &&
+              registered > 0
+                ? "This can't be saved if any registered student isn't an active member."
+                : undefined
+            }
             value={values.eligibility}
             onChange={set("eligibility")}
           />

@@ -20,6 +20,13 @@ public class GlobalExceptionHandler {
 				.body(ApiError.of(e.status().value(), "SIGN_IN_UNAVAILABLE", e.getMessage()));
 	}
 
+	// The frontend needs to tell this apart from the other 409s on an event edit (started or cancelled)
+	@ExceptionHandler(EventHasNonMembersException.class)
+	ResponseEntity<ApiError> eventHasNonMembers(EventHasNonMembersException e) {
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of(409, "EVENT_HAS_NON_MEMBERS",
+				"Students who aren't active members are registered, so the event can't be made members only."));
+	}
+
 	@ExceptionHandler(SignInRefusedException.class)
 	ResponseEntity<ApiError> refused(SignInRefusedException e) {
 		var reason = e.reason();
