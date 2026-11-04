@@ -53,8 +53,7 @@ const EMPTY: Values = {
 function check(values: Values) {
   const errors: Errors = {};
   if (values.title.trim() === "") errors.title = "Enter the event title.";
-  if (values.startsAt === "")
-    errors.startsAt = "Choose when the event starts.";
+  if (values.startsAt === "") errors.startsAt = "Choose when the event starts.";
   else if (Date.parse(localInputToInstant(values.startsAt)) <= Date.now())
     errors.startsAt = "The event must start in the future.";
   if (values.endsAt === "") errors.endsAt = "Choose when the event ends.";
@@ -118,10 +117,8 @@ export function CreateEvent({ societyId }: { societyId: string }) {
     };
   }, [societyId]);
 
-  const set =
-    (field: keyof Values) =>
-    (e: { target: { value: string } }) =>
-      setValues((current) => ({ ...current, [field]: e.target.value }));
+  const set = (field: keyof Values) => (e: { target: { value: string } }) =>
+    setValues((current) => ({ ...current, [field]: e.target.value }));
 
   async function submit(e: FormEvent) {
     e.preventDefault();
