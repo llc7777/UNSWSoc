@@ -94,6 +94,22 @@ function Memberships({
 
   return (
     <>
+      {load.memberships
+        .filter((membership) => membership.status === "REVOKED")
+        .map((membership) => (
+          <AlertBanner
+            key={membership.societyId}
+            variant="error"
+            title={`Your ${membership.societyName} membership was revoked${
+              membership.revokedAt === null
+                ? ""
+                : ` on ${formatSydneyDate(membership.revokedAt)}`
+            }.`}
+          >
+            Your credential for this society no longer works. Contact the
+            society&apos;s executives if you think this is a mistake.
+          </AlertBanner>
+        ))}
       <ExpiryReminder memberships={load.memberships} now={now} />
       <Table
         columns={[

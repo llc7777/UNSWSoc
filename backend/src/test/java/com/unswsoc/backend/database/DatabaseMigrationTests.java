@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -80,16 +81,18 @@ class DatabaseMigrationTests {
 				execute(connection, "INSERT INTO memberships(id,user_id,society_id,status,joined_at,expires_at) VALUES ('"
 						+ values[0] + "','" + values[1] + "','" + society + "','ACTIVE',now()-interval '90 days',now()+interval '10 days')");
 			}
+			String membershipFingerprintSql = "SELECT md5(string_agg(to_jsonb(m)::text,'' ORDER BY id)) FROM "
+					+ "(SELECT " + preUpgradeColumns(connection, "memberships") + " FROM memberships) m";
 			String before;
-			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
-					"SELECT md5(string_agg(to_jsonb(m)::text,'' ORDER BY id)) FROM memberships m")) {
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(membershipFingerprintSql)) {
 				result.next();
 				before = result.getString(1);
 			}
 			String usersBefore = userRowsFingerprint(connection);
+			String societyFingerprintSql = "SELECT md5(to_jsonb(s)::text) FROM (SELECT "
+					+ preUpgradeColumns(connection, "societies") + " FROM societies) s WHERE id='" + society + "'";
 			String societyBefore;
-			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
-					"SELECT md5(to_jsonb(s)::text) FROM societies s WHERE id='" + society + "'")) {
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(societyFingerprintSql)) {
 				result.next();
 				societyBefore = result.getString(1);
 			}
@@ -99,15 +102,11 @@ class DatabaseMigrationTests {
 			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE version='13' AND success "
 					+ "AND installed_rank > (SELECT installed_rank FROM flyway_schema_history WHERE version='" + appliedVersion + "')"));
 			assertEquals(usersBefore, userRowsFingerprint(connection));
-			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
-					"SELECT md5((to_jsonb(s)-ARRAY['renewal_enabled','renewal_window_days','renewal_approval_required'])::text) "
-							+ "FROM societies s WHERE id='" + society + "'")) {
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(societyFingerprintSql)) {
 				result.next();
 				assertEquals(societyBefore, result.getString(1));
 			}
-			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
-					"SELECT md5(string_agg((to_jsonb(m)-ARRAY['credential_reference','current_issuance_id',"
-							+ "'credential_activated_at','credential_generation'])::text,'' ORDER BY id)) FROM memberships m")) {
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(membershipFingerprintSql)) {
 				result.next();
 				assertEquals(before, result.getString(1));
 			}
@@ -160,6 +159,48 @@ class DatabaseMigrationTests {
 			assertEquals("23514", assertThrows(SQLException.class, () -> execute(connection,
 					"INSERT INTO society_links(society_id,position,label,url) VALUES ('" + society
 							+ "',5,'Sixth link','https://example.test')")).getSQLState());
+			validateWithHibernate(schema);
+		});
+	}
+
+	@Test
+	void revocationRecordMigrationKeepsExistingRevokedRowsAndRefusesAnInconsistentRecord() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
+					.locations("classpath:db/migration").target("3").load().migrate();
+			UUID member = UUID.randomUUID();
+			UUID executive = UUID.randomUUID();
+			UUID society = UUID.randomUUID();
+			UUID membership = UUID.randomUUID();
+			execute(connection, "INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES ('"
+					+ member + "','Member','member@revoke.test','ACTIVE',now(),now()), ('"
+					+ executive + "','Executive','exec@revoke.test','ACTIVE',now(),now())");
+			execute(connection, "INSERT INTO societies(id,slug,name,description,status,created_at,updated_at) VALUES ('"
+					+ society + "','revoke-society','Revoke society','About','APPROVED',now(),now())");
+			// Revoked before the record existed, so it has none
+			execute(connection, "INSERT INTO memberships(id,user_id,society_id,status,joined_at) VALUES ('"
+					+ membership + "','" + member + "','" + society + "','REVOKED',now())");
+
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+
+			assertEquals(1, count(connection, "SELECT count(*) FROM memberships WHERE id = '" + membership
+					+ "' AND status = 'REVOKED' AND revoked_at IS NULL AND revoked_by_id IS NULL"));
+			String row = "UPDATE memberships SET %s WHERE id = '" + membership + "'";
+			// Who without when, a reason without when, and a blank reason are all refused
+			for (String inconsistent : new String[] {"revoked_by_id = '" + executive + "'",
+					"revocation_reason = 'No date'", "revoked_at = now(), revoked_by_id = '" + executive
+					+ "', revocation_reason = '   '", "revoked_at = now(), revoked_by_id = '" + executive
+					+ "', revocation_reason = E'\\t\\n '"}) {
+				assertEquals("23514", assertThrows(SQLException.class,
+						() -> execute(connection, row.formatted(inconsistent))).getSQLState(), inconsistent);
+			}
+			assertDoesNotThrow(() -> execute(connection, row.formatted("revoked_at = now(), revoked_by_id = '"
+					+ executive + "', revocation_reason = 'Removed'")));
+			// A record on a membership that is no longer revoked is refused too
+			assertEquals("23514", assertThrows(SQLException.class, () -> execute(connection, row.formatted(
+					"status = 'ACTIVE'"))).getSQLState());
+			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection, row.formatted(
+					"revoked_by_id = '" + UUID.randomUUID() + "'"))).getSQLState());
 			validateWithHibernate(schema);
 		});
 	}
@@ -773,6 +814,18 @@ class DatabaseMigrationTests {
 		String value = studentId == null ? "NULL" : "'" + studentId + "'";
 		return "INSERT INTO users(id,display_name,email,student_id,status,created_at,updated_at) VALUES ('"
 				+ id + "','Existing student','" + email + "'," + value + ",'ACTIVE',now(),now())";
+	}
+
+	private static String preUpgradeColumns(Connection connection, String table) throws SQLException {
+		try (PreparedStatement statement = connection.prepareStatement(
+				"SELECT string_agg(quote_ident(column_name),',' ORDER BY ordinal_position) FROM information_schema.columns "
+						+ "WHERE table_schema=current_schema() AND table_name=?")) {
+			statement.setString(1, table);
+			try (ResultSet result = statement.executeQuery()) {
+				result.next();
+				return result.getString(1);
+			}
+		}
 	}
 
 	private static String userRowsFingerprint(Connection connection) throws SQLException {
