@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Society;
@@ -71,7 +72,7 @@ class MembershipProofCredentialFailureTest {
     }
 
     private MembershipProofService service(MembershipProofProperties config) {
-        return new MembershipProofService(config, store, provider, members, roles, societies, users,
+        return new MembershipProofService(config, store, provider, members, new AccessPolicy(roles), societies, users,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
