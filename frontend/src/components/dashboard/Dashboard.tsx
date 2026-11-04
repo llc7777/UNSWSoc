@@ -9,9 +9,11 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
 import { TextTile } from "@/components/shared/TextTile";
 import { apiFetch } from "@/lib/api";
+import { formatSydneyDate } from "@/lib/dates";
 import { useAuth } from "@/lib/auth";
 import { idleMinutes, minutesLabel } from "@/lib/session";
 import type { ApplicationResponse, ApplicationStatus } from "@/lib/types";
+import { MyMemberships } from "./MyMemberships";
 
 type Load =
   | { state: "loading" }
@@ -63,7 +65,10 @@ export function Dashboard() {
       </div>
 
       <div className="grid items-start gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
-        <Applications load={load} />
+        <div className="flex flex-col gap-8">
+          <MyMemberships />
+          <Applications load={load} />
+        </div>
 
         <div className="flex flex-col gap-4">
           <TextTile title="Quick actions">
@@ -123,7 +128,7 @@ function Applications({ load }: { load: Load }) {
       id: application.id,
       cells: [
         application.societyName,
-        formatDate(application.appliedAt),
+        formatSydneyDate(application.appliedAt),
         <StatusBadge key="status" variant={STATUS_BADGE[application.status]} />,
       ],
     }));
@@ -146,12 +151,4 @@ function Applications({ load }: { load: Load }) {
       />
     </section>
   );
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
 }

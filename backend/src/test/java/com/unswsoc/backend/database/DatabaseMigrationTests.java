@@ -43,15 +43,53 @@ class DatabaseMigrationTests {
 		withIsolatedSchema((schema, connection) -> {
 			Flyway flyway = flyway(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
-			assertEquals(14, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
+			assertEquals(5, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(15, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
 			assertCurrentPendingIndex(connection);
 			validateWithHibernate(schema);
 			assertEquals("validate", environment.getProperty("spring.jpa.hibernate.ddl-auto"));
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(5, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+		});
+	}
+
+	@Test
+	void versionTwoUpgradeAddsOrderedLinksWithoutChangingExistingSocietyData() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
+					.locations("classpath:db/migration").target("2").load().migrate();
+			UUID society = UUID.randomUUID();
+			execute(connection, "INSERT INTO societies(id,slug,name,description,category,status,created_at,updated_at) "
+					+ "VALUES ('" + society + "','existing-profile','Existing society','Keep this description',"
+					+ "'CULTURAL','APPROVED',now(),now())");
+			String before;
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT md5(row_to_json(s)::text) FROM societies s WHERE id = '" + society + "'")) {
+				result.next();
+				before = result.getString(1);
+			}
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+			assertEquals(5, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(0, count(connection, "SELECT count(*) FROM society_links"));
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
+					"SELECT md5(row_to_json(s)::text) FROM societies s WHERE id = '" + society + "'")) {
+				result.next();
+				assertEquals(before, result.getString(1));
+			}
+			execute(connection, "INSERT INTO society_links(society_id,position,label,url) VALUES ('"
+					+ society + "',0,'Website','https://example.test')");
+			assertEquals("23505", assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO society_links(society_id,position,label,url) VALUES ('" + society
+							+ "',0,'Duplicate','https://duplicate.example.test')")).getSQLState());
+			assertEquals("23503", assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO society_links(society_id,position,label,url) VALUES ('" + UUID.randomUUID()
+							+ "',0,'Missing society','https://example.test')")).getSQLState());
+			assertEquals("23514", assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO society_links(society_id,position,label,url) VALUES ('" + society
+							+ "',5,'Sixth link','https://example.test')")).getSQLState());
+			validateWithHibernate(schema);
 		});
 	}
 
@@ -92,10 +130,44 @@ class DatabaseMigrationTests {
 			assertDoesNotThrow(() -> execute(connection, "UPDATE societies SET status = 'REJECTED' WHERE id = '" + society + "'"));
 			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE type = 'BASELINE' AND version = '1'"));
 			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE type = 'SQL' AND version = '2' AND success"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE type = 'SQL' AND version = '3' AND success"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE type = 'SQL' AND version = '4' AND success"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE type = 'SQL' AND version = '7' AND success"));
+			assertEquals(0, count(connection, "SELECT count(*) FROM society_links"));
 			assertCurrentPendingIndex(connection);
 			validateWithHibernate(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(3, count(connection, "SELECT count(*) FROM flyway_schema_history"));
+			assertEquals(5, count(connection, "SELECT count(*) FROM flyway_schema_history"));
+		});
+	}
+
+	@Test
+	void voteCutoffMigrationBackfillsExistingVotesFromTheirOpeningTime() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().configuration(flyway(schema).getConfiguration()).target("2").load().migrate();
+			UUID society = UUID.randomUUID();
+			UUID vote = UUID.randomUUID();
+			execute(connection, "INSERT INTO societies(id,slug,name,description,status,created_at,updated_at) VALUES ('"
+					+ society + "','upgrade-chess','Upgrade chess','Existing description','APPROVED',now(),now())");
+			execute(connection, "INSERT INTO votes(id,slug,society_id,title,description,opens_at,closes_at,status) VALUES ('"
+					+ vote + "','upgrade-chess-agm','" + society + "','AGM','','2026-10-01T09:00:00Z','2026-10-08T09:00:00Z',"
+					+ "'OPEN')");
+
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+
+			assertEquals(1, count(connection, "SELECT count(*) FROM votes WHERE id = '" + vote
+					+ "' AND eligibility_cutoff = opens_at"));
+			SQLException missing = assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO votes(id,slug,society_id,title,description,opens_at,closes_at,status) VALUES ('"
+							+ UUID.randomUUID() + "','upgrade-chess-new','" + society + "','New','',now(),"
+							+ "now() + interval '1 day','OPEN')"));
+			assertEquals("23502", missing.getSQLState());
+			SQLException late = assertThrows(SQLException.class, () -> execute(connection,
+					"INSERT INTO votes(id,slug,society_id,title,description,opens_at,closes_at,eligibility_cutoff,status) "
+							+ "VALUES ('" + UUID.randomUUID() + "','upgrade-chess-late','" + society + "','Late','',now(),"
+							+ "now() + interval '1 day',now() + interval '1 hour','OPEN')"));
+			assertEquals("23514", late.getSQLState());
+			validateWithHibernate(schema);
 		});
 	}
 

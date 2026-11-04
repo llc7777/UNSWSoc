@@ -65,6 +65,24 @@ logging:
     level: "%5p [%X{requestId:-}]"
 
 unswsoc:
+  membership-proof:
+    mode: ${MEMBERSHIP_PROOF_MODE:disabled}
+    management-url: ${MEMBERSHIP_PROOF_MANAGEMENT_URL:}
+    management-token: ${MEMBERSHIP_PROOF_MANAGEMENT_TOKEN:}
+    configuration-id: ${MEMBERSHIP_PROOF_CONFIGURATION_ID:}
+    profile: ${MEMBERSHIP_PROOF_PROFILE:}
+    definition-id: ${MEMBERSHIP_PROOF_DEFINITION_ID:}
+    definition-version: ${MEMBERSHIP_PROOF_DEFINITION_VERSION:}
+    credential-type: ${MEMBERSHIP_PROOF_CREDENTIAL_TYPE:}
+    issuer-did: ${MEMBERSHIP_PROOF_ISSUER_DID:}
+    verifier-did: ${MEMBERSHIP_PROOF_VERIFIER_DID:}
+    issuer-key-thumbprint: ${MEMBERSHIP_PROOF_ISSUER_KEY_THUMBPRINT:}
+    verifier-key-thumbprint: ${MEMBERSHIP_PROOF_VERIFIER_KEY_THUMBPRINT:}
+  membership-expiry:
+    enabled: ${MEMBERSHIP_EXPIRY_ENABLED:true}
+    # How long after startup the first run happens, then the gap between runs
+    initial-delay: ${MEMBERSHIP_EXPIRY_INITIAL_DELAY:PT1M}
+    interval: ${MEMBERSHIP_EXPIRY_INTERVAL:PT1H}
   vc:
     redis-namespace: ${VC_REDIS_NAMESPACE:unswsoc:vc}
     # EDU_VC client: "simulated" (test mode, default) or "credworks" (real CredWorks runtime)

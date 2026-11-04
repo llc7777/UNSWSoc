@@ -46,6 +46,8 @@ export type MeResponse = {
   roles: RoleName[];
   // Added by the sessions story (H18CBANANA-6). A backend without it leaves them out.
   displayName?: string;
+  // H18CBANANA-53: true while the account still has the sign-in placeholder name
+  displayNameRequired?: boolean;
   sessionTimeoutSeconds?: number;
 };
 
@@ -123,6 +125,19 @@ export type ExecutiveResponse = {
 /** GET /societies/{id} */
 export type SocietyDetailResponse = SocietySummaryResponse & {
   executives: ExecutiveResponse[];
+  links: SocietyLink[];
+};
+
+export type SocietyLink = {
+  label: string;
+  url: string;
+};
+
+/** PUT /executive/societies/{id}/profile body */
+export type UpdateSocietyProfileRequest = {
+  description: string;
+  category: SocietyCategory | null;
+  links: SocietyLink[];
 };
 
 // Membership applications (H18CBANANA-10)
@@ -134,6 +149,15 @@ export type ApplicationResponse = {
   societyName: string;
   status: ApplicationStatus;
   appliedAt: string;
+};
+
+/** One item in GET /me/memberships: the signed-in student's membership, with its status as of now (H18CBANANA-52) */
+export type MyMembershipResponse = {
+  societyId: string;
+  societyName: string;
+  status: MembershipStatus;
+  joinedAt: string;
+  expiresAt: string | null;
 };
 
 // Executive review (H18CBANANA-11)
@@ -152,6 +176,55 @@ export type MemberResponse = {
   joinedAt: string;
   expiresAt: string | null;
   status: MembershipStatus;
+};
+
+/** One item in GET /societies/{societyId}/executives; `you` marks the signed-in user's own role */
+export type SocietyExecutiveResponse = {
+  assignmentId: string;
+  displayName: string;
+  title: string;
+  you: boolean;
+};
+
+/** Body of POST /societies/{societyId}/executives (president only) */
+export type AssignExecutiveRequest = {
+  membershipId: string;
+  title: string;
+};
+
+/** Body of POST /societies/{societyId}/votes */
+export type CreateVoteRequest = {
+  title: string;
+  description: string;
+  opensAt: string;
+  closesAt: string;
+  eligibilityCutoff: string;
+  options: string[];
+};
+
+/** Body of PUT /societies/{societyId}/votes/{voteId}, only allowed before anyone has voted */
+export type UpdateVoteRequest = CreateVoteRequest;
+
+export type VoteStatus = "DRAFT" | "OPEN" | "CLOSED" | "CANCELLED";
+
+export type VoteOptionResponse = {
+  optionId: string;
+  label: string;
+  position: number;
+};
+
+/** One item in GET /societies/{societyId}/votes, and the body of a created vote */
+export type VoteResponse = {
+  voteId: string;
+  societyId: string;
+  title: string;
+  description: string;
+  opensAt: string;
+  closesAt: string;
+  eligibilityCutoff: string;
+  status: VoteStatus;
+  options: VoteOptionResponse[];
+  ballotCount: number;
 };
 
 /** One item in GET /executive/societies: a society the signed-in user runs, with its pending count */

@@ -18,6 +18,7 @@ const CHESS = {
   description: "Weekly games and tournaments.",
   category: "SPECIAL_INTEREST",
   executives: [{ title: "President", displayName: "Emma" }],
+  links: [],
 };
 
 function application(status: "PENDING" | "APPROVED" | "REJECTED") {
@@ -27,6 +28,16 @@ function application(status: "PENDING" | "APPROVED" | "REJECTED") {
     societyName: "Chess Society",
     status,
     appliedAt: "2026-10-02T03:00:00Z",
+  };
+}
+
+function membership(status: "ACTIVE" | "EXPIRED" | "REVOKED") {
+  return {
+    societyId: "chess-id",
+    societyName: "Chess Society",
+    status,
+    joinedAt: "2026-01-10T03:00:00Z",
+    expiresAt: "2026-12-31T12:59:59Z",
   };
 }
 
@@ -84,6 +95,7 @@ test("says so when a society has no executives", async () => {
         description: "Hackathons.",
         category: null,
         executives: [],
+        links: [],
       }),
     "GET /api/me/applications": () => json([]),
   });
@@ -161,21 +173,71 @@ test("a pending application cannot be sent again", async () => {
   ).toBe(true);
 });
 
-test("a member cannot apply", async () => {
+test("an active member cannot apply and sees when their membership ends", async () => {
   backend({
     "GET /api/societies/chess-id": () => json(CHESS),
     "GET /api/me/applications": () => json([application("APPROVED")]),
+    "GET /api/me/memberships": () => json([membership("ACTIVE")]),
   });
   render(<SocietyDetail societyId="chess-id" />);
 
   expect(
-    await screen.findByText("You are a member of this society."),
+    await screen.findByText(
+      "You are a member of this society until 31 Dec 2026.",
+    ),
   ).toBeDefined();
+  expect(screen.getByText("Member")).toBeDefined();
   expect(
     screen
       .getByRole("button", { name: "Apply to join" })
       .hasAttribute("disabled"),
   ).toBe(true);
+});
+
+test("an expired member can apply to renew", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([application("APPROVED")]),
+    "GET /api/me/memberships": () => json([membership("EXPIRED")]),
+  });
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(
+    await screen.findByText(
+      "Your membership expired on 31 Dec 2026. Apply again to renew it.",
+    ),
+  ).toBeDefined();
+  expect(screen.getByText("Expired")).toBeDefined();
+  const renew = screen.getByRole("button", { name: "Apply to renew" });
+  await vi.waitFor(() => expect(renew.hasAttribute("disabled")).toBe(false));
+});
+
+test("a revoked member is told so and can apply again", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([application("APPROVED")]),
+    "GET /api/me/memberships": () => json([membership("REVOKED")]),
+  });
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(
+    await screen.findByText(
+      "Your membership was revoked by the society's executives. You can apply again.",
+    ),
+  ).toBeDefined();
+  expect(screen.getByText("Revoked")).toBeDefined();
+});
+
+test("a pending renewal shows as pending, not expired", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([application("PENDING")]),
+    "GET /api/me/memberships": () => json([membership("EXPIRED")]),
+  });
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(await screen.findByText("Application pending")).toBeDefined();
+  expect(screen.queryByText("Expired")).toBeNull();
 });
 
 test("a rejected application can be followed by a new one", async () => {
@@ -220,4 +282,47 @@ test("a refused application explains why and shows the current state", async () 
   ).toBeDefined();
   expect(await screen.findByText("Application pending")).toBeDefined();
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("members see the society's votes on its page", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([application("APPROVED")]),
+    "GET /api/societies/chess-id/votes": () =>
+      json([
+        {
+          voteId: "v-1",
+          societyId: "chess-id",
+          title: "Who should be president?",
+          description: "",
+          opensAt: "2020-01-01T00:00:00Z",
+          closesAt: "2020-01-08T00:00:00Z",
+          eligibilityCutoff: "2020-01-01T00:00:00Z",
+          status: "OPEN",
+          options: [
+            { optionId: "o-1", label: "Emma", position: 1 },
+            { optionId: "o-2", label: "Alice", position: 2 },
+          ],
+          ballotCount: 2,
+        },
+      ]),
+  });
+
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(await screen.findByText("Who should be president?")).toBeDefined();
+  expect(screen.getByText("Closed")).toBeDefined();
+});
+
+test("non-members don't see a votes section", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([]),
+    "GET /api/societies/chess-id/votes": () => json({}, 403),
+  });
+
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(await screen.findByText("Chess Society")).toBeDefined();
+  expect(screen.queryByRole("heading", { name: "Votes" })).toBeNull();
 });

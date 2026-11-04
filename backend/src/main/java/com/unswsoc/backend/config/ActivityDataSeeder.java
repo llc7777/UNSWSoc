@@ -154,7 +154,7 @@ public class ActivityDataSeeder {
 	private Vote seedVote(String slug, Society society, String title, Instant opensAt,
 			Instant closesAt, VoteStatus status) {
 		return votes.findBySlug(slug).orElseGet(() -> votes.save(new Vote(slug, society, title,
-				"Mock vote for local development and demos.", opensAt, closesAt, status)));
+				"Mock vote for local development and demos.", opensAt, closesAt, opensAt, status)));
 	}
 
 	private VoteOption seedOption(Vote vote, String label, int position) {

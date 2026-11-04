@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.unswsoc.backend.dto.ApplicationResponse;
+import com.unswsoc.backend.dto.MyMembershipResponse;
 import com.unswsoc.backend.service.MembershipApplicationService;
 import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.http.HttpStatus;
@@ -35,5 +36,11 @@ public class MembershipApplicationController {
 	@Operation(summary = "List the signed-in student's applications, newest first")
 	public List<ApplicationResponse> mine(@AuthenticationPrincipal(expression = "userId()") UUID userId) {
 		return applications.mine(userId);
+	}
+
+	@GetMapping("/me/memberships")
+	@Operation(summary = "List the signed-in student's memberships with their current status")
+	public List<MyMembershipResponse> memberships(@AuthenticationPrincipal(expression = "userId()") UUID userId) {
+		return applications.memberships(userId);
 	}
 }
