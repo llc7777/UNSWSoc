@@ -1,5 +1,12 @@
 # Membership renewal (H18CBANANA-29)
 
+**Acceptance status: partial; real-wallet acceptance is blocked.** The renewal
+adapter, approval flow, recovery and credential-reference rotation are implemented.
+End-to-end #29 remains blocked until the trusted initial issuance path from MR !51
+links its confirmed issuance to the current membership, and issuance, renewal,
+predecessor retirement and subsequent verification pass on the supported wallet.
+Automated tests and simulator results do not mark this story Done.
+
 A current member opens **Renew membership** from their memberships page. The
 default renewal window is the final 30 days before expiry, including the first
 instant of that window and excluding expiry itself. Societies can disable renewal,
@@ -32,6 +39,14 @@ The membership database ID stays stable. The new credential contains a fresh
 reference. They never fall back to the stable database ID after replacement. Cached
 voting proofs also bind to that reference, so a proof collected before renewal cannot
 back a ballot after activation. Ballot casting locks the membership until commit.
+Event check-in resolves both the holder and the locked membership through that same
+effective reference. A renewed credential can check in; either the original database
+ID or an earlier rotated reference is refused once it has been retired. Existing
+attendance still returns the original check-in time without another record.
+
+Voting retains dev's separate participation and anonymous choice records. Renewal
+does not restore a voter or verification link on the choice, nor a cast timestamp
+on the ballot receipt.
 
 A renewal authorized and prepared before the previous expiry preserves `joinedAt`,
 retaining continuous membership and existing voting eligibility even when the portal
@@ -87,9 +102,11 @@ and the separate [proof configuration](membership-proof.md) for registration and
 verification. Management tokens, private idempotency keys and provider metadata
 never belong in browser settings, logs, commits or public MR descriptions.
 
-**Initial issuance remains a prerequisite.** This branch's existing initial issuer
-has no real issuance implementation. Legacy and seeded memberships therefore lack
-a trusted provider issuance ID. Real renewal returns
+**Initial issuance remains a prerequisite.** MR !51 supplies the separate delivery
+flow and has not been imported into this renewal branch. Its successful issuance
+path still needs a reviewed integration that saves the trusted provider issuance ID
+on the matching membership. `Membership.linkInitialIssuance` currently has no
+production caller. Legacy and seeded memberships therefore lack that link. Real renewal returns
 `INITIAL_CREDENTIAL_NOT_LINKED` for these memberships. The trusted initial issuance
 pipeline must persist its actual issuance ID through `Membership.linkInitialIssuance`
 after verifying that the issued holder, society and membership claims match. Initial
@@ -98,6 +115,32 @@ the stable database ID can differ after rejoining or renewal. An
 operator migration requires the same evidence. There is deliberately no member API
 that accepts arbitrary provider IDs. This feature does not claim successful real
 wallet acceptance for an unconfigured environment.
+
+When integrating !51, freeze `getEffectiveCredentialReference()` and the current
+membership term/generation in its issuance attempt; do not issue the stable database
+ID after rejoining. After validating a successful provider result, lock and recheck
+that exact membership before saving the provider issuance ID. A late result for a
+retired term must not become the predecessor for the new term. Keep the
+`INITIAL_CREDENTIAL_NOT_LINKED` guard; there is no client-supplied ID bypass.
+
+## Migration and merge ordering
+
+The renewal schema is `V13__membership_renewal.sql`. Dev already contains
+`V7__separate_vote_participation.sql`; the pending !51 stack reserves V10, V11 and
+V12, while !64 also proposed a V6. Renewal uses V13 to avoid those known allocations
+and to migrate after an existing V7 or V12 tip with strict Flyway ordering.
+
+Recheck dev, related MRs and the deployed migration history immediately before
+merge; V13 is an allocation based on the reviewed refs, not a permanent reservation
+against future work. Do not rename an already-applied shared migration, enable
+out-of-order execution, delete history or reset a persistent database to bypass a
+validation failure. An earlier local installation of this unmerged feature's V6
+needs a separately reviewed reconciliation before upgrade; the V7/V12 upgrade checks
+do not claim to repair that history.
+
+The existing migration tests cover preserved data and strict ordering from V7 and
+a synthetic V12 history tip. The V12 fixture is an ordering check, not a substitute
+for testing the actual !51 schema and trusted issuance integration when it lands.
 
 ## Provider recovery and pinned contract
 

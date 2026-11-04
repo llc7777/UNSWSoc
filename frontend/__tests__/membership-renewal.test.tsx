@@ -13,7 +13,7 @@ import { RenewalPolicyEditor } from "../src/components/membership/RenewalPolicyE
 import type {
   MembershipRenewal as Renewal,
   RenewalEligibility,
-} from "../src/lib/types";
+} from "../src/lib/renewal-types";
 
 const fetchMock = vi.fn<typeof fetch>();
 const base = "/api/societies/chess";

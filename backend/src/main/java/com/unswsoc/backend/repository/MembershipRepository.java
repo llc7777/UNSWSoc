@@ -29,6 +29,13 @@ public interface MembershipRepository extends JpaRepository<Membership, UUID> {
 	@Query("SELECT member FROM Membership member WHERE COALESCE(member.credentialReference, member.id) = :reference")
 	Optional<Membership> findByEffectiveCredentialReference(@Param("reference") UUID reference);
 
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT member FROM Membership member WHERE COALESCE(member.credentialReference, member.id) = :reference")
+	Optional<Membership> findLockedByEffectiveCredentialReference(@Param("reference") UUID reference);
+
+	@Query("SELECT membership.user.id FROM Membership membership WHERE COALESCE(membership.credentialReference, membership.id) = :membership")
+	Optional<UUID> findCheckInHolderId(@Param("membership") UUID membership);
+
 	List<Membership> findAllByUserId(UUID userId);
 
 	List<Membership> findAllBySocietyId(UUID societyId);

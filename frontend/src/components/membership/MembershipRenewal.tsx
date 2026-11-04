@@ -17,7 +17,7 @@ import {
 import type {
   MembershipRenewal as Renewal,
   RenewalEligibility,
-} from "@/lib/types";
+} from "@/lib/renewal-types";
 
 export function MembershipRenewal({ societyId }: { societyId: string }) {
   const [load, setLoad] = useState<{

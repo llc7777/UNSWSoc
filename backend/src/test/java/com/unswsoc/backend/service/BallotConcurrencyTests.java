@@ -6,9 +6,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.unswsoc.backend.dto.MyBallotResponse;
 import com.unswsoc.backend.entity.CredentialVerificationResult;
@@ -24,12 +27,15 @@ import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteOption;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.BallotRefusedException;
+import com.unswsoc.backend.exception.BallotRefusal;
+import com.unswsoc.backend.exception.VotingProofRequiredException;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +49,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** One member double-clicking Vote: two real overlapping transactions, only one ballot. */
 @DataJpaTest
@@ -87,10 +95,16 @@ class BallotConcurrencyTests {
 	private VoteBallotRepository castBallots;
 
 	@Autowired
+	private VoteParticipationRepository castParticipations;
+
+	@Autowired
 	private CredentialVerificationResultRepository verifications;
 
 	@Autowired
 	private FakeVotingProofs proofs;
+
+	@Autowired
+	private PlatformTransactionManager transactions;
 
 	private Society society;
 	private User member;
@@ -119,6 +133,7 @@ class BallotConcurrencyTests {
 	@AfterEach
 	void cleanUp() {
 		castBallots.deleteAll(castBallots.findAllByVoteId(vote.getId()));
+		castParticipations.deleteAll(castParticipations.findAllByVoteId(vote.getId()));
 		verifications.delete(proof);
 		options.deleteAll(options.findAllByVoteIdOrderByPositionAsc(vote.getId()));
 		votes.delete(vote);
@@ -138,6 +153,55 @@ class BallotConcurrencyTests {
 		assertThat(outcomes).filteredOn(MyBallotResponse.class::isInstance).hasSize(1);
 		assertThat(outcomes).filteredOn(BallotRefusedException.class::isInstance).hasSize(1);
 		assertThat(castBallots.countByVoteId(vote.getId())).isEqualTo(1);
+		assertThat(castParticipations.countByVoteId(vote.getId())).isEqualTo(1);
+		var ballot = castBallots.findAllByVoteId(vote.getId()).getFirst();
+		var participation = castParticipations.findByVoteIdAndUserId(vote.getId(), member.getId()).orElseThrow();
+		assertThat(ballot.getId()).isNotNull().isNotEqualTo(participation.getId());
+		assertThat(ballot.getOption().getId()).isEqualTo(option.getId());
+		assertThat(participation.getUser().getId()).isEqualTo(member.getId());
+		assertThat(participation.getVerificationResult().getId()).isEqualTo(proof.getId());
+		assertThat(outcomes).filteredOn(MyBallotResponse.class::isInstance).singleElement().satisfies(outcome -> {
+			MyBallotResponse response = (MyBallotResponse) outcome;
+			assertThat(response.castAt()).isNull();
+		});
+		assertThat(outcomes).filteredOn(BallotRefusedException.class::isInstance).singleElement().satisfies(outcome -> {
+			assertThat(((BallotRefusedException) outcome).reason()).isEqualTo(BallotRefusal.ALREADY_VOTED);
+		});
+	}
+
+	@Test
+	void ballotWaitingForRenewalCannotUseThePreviousCredentialsProof() throws Exception {
+		CountDownLatch started = new CountDownLatch(1);
+		CountDownLatch finished = new CountDownLatch(1);
+		AtomicReference<CompletableFuture<RuntimeException>> result = new AtomicReference<>();
+		new TransactionTemplate(transactions).executeWithoutResult(status -> {
+			Membership locked = memberships.findLockedByUserIdAndSocietyId(member.getId(), society.getId()).orElseThrow();
+			result.set(CompletableFuture.supplyAsync(() -> {
+				started.countDown();
+				try {
+					ballots.cast(member.getId(), society.getId(), vote.getId(), option.getId());
+					return null;
+				} catch (RuntimeException refused) {
+					return refused;
+				} finally {
+					finished.countDown();
+				}
+			}));
+			try {
+				assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+				assertThat(finished.await(100, TimeUnit.MILLISECONDS)).isFalse();
+			} catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+				throw new IllegalStateException(interrupted);
+			}
+			locked.activateRenewal(locked.getExpiresAt().plus(365, ChronoUnit.DAYS), UUID.randomUUID(),
+					"race-renewed-" + UUID.randomUUID(), Instant.now());
+		});
+
+		assertThat(result.get().get(10, TimeUnit.SECONDS)).isInstanceOf(VotingProofRequiredException.class);
+		assertThat(castBallots.countByVoteId(vote.getId())).isZero();
+		assertThat(castParticipations.countByVoteId(vote.getId())).isZero();
+		assertThat(memberships.findById(membership.getId()).orElseThrow().getCredentialGeneration()).isEqualTo(1);
 	}
 
 	private CompletableFuture<Object> castTogether(CyclicBarrier together) {

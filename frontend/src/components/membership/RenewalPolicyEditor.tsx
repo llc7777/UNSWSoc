@@ -5,7 +5,7 @@ import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { TextField } from "@/components/shared/InputField";
 import { renewalPolicy, renewalProblem } from "@/lib/renewals";
-import type { RenewalPolicy } from "@/lib/types";
+import type { RenewalPolicy } from "@/lib/renewal-types";
 
 export function RenewalPolicyEditor({ societyId }: { societyId: string }) {
   const [policy, setPolicy] = useState<RenewalPolicy>();

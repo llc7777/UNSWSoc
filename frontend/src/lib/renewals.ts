@@ -3,7 +3,7 @@ import type {
   MembershipRenewal,
   RenewalEligibility,
   RenewalPolicy,
-} from "./types";
+} from "./renewal-types";
 
 const base = (societyId: string) =>
   `/societies/${encodeURIComponent(societyId)}`;

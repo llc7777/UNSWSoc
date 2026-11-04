@@ -241,46 +241,20 @@ export type ExecutiveSocietyResponse = {
   pendingApplications: number;
 };
 
-export type RenewalPolicy = {
-  enabled: boolean;
-  windowDays: number;
-  approvalRequired: boolean;
+/** One item in GET /societies/{societyId}/events (executives only). */
+export type SocietyEventResponse = {
+  eventId: string;
+  title: string;
+  location: string;
+  startsAt: string;
+  endsAt: string;
+  status: "DRAFT" | "PUBLISHED" | "COMPLETED" | "CANCELLED";
+  running: boolean;
 };
 
-export type MembershipRenewal = {
-  renewalId: string;
-  societyId: string;
-  societyName: string;
-  memberName: string;
-  status:
-    | "PENDING_APPROVAL"
-    | "APPROVED"
-    | "OFFERED"
-    | "ISSUED"
-    | "REJECTED"
-    | "FAILED"
-    | "EXPIRED"
-    | "UNAVAILABLE";
-  requestedAt: string;
-  previousExpiry: string | null;
-  newExpiry: string | null;
-  reasonCode: string | null;
-  rejectionReason?: string | null;
-  walletUri: string | null;
-  offerExpiresAt: string | null;
-  simulated: boolean;
-};
-
-export type RenewalEligibility = {
-  membershipId: string | null;
-  societyId: string;
-  societyName: string;
-  eligible: boolean;
-  reasonCode: string | null;
-  windowOpensAt: string | null;
-  currentExpiry: string | null;
-  proposedExpiry: string | null;
-  approvalRequired: boolean;
-  simulated: boolean;
-  renewal: MembershipRenewal | null;
+/** One item in GET /societies/{societyId}/events/{eventId}/attendance. */
+export type EventAttendanceResponse = {
+  attendanceId: string;
+  displayName: string;
+  checkedInAt: string;
 };

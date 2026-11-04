@@ -12,6 +12,7 @@ import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteBallot;
 import com.unswsoc.backend.entity.VoteOption;
+import com.unswsoc.backend.entity.VoteParticipation;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.BallotRefusal;
 import com.unswsoc.backend.exception.BallotRefusedException;
@@ -24,6 +25,7 @@ import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -34,11 +36,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class BallotService {
 
-	private static final String ONE_BALLOT_PER_MEMBER = "uk_vote_ballot_vote_user";
+	private static final String ONE_BALLOT_PER_MEMBER = "uk_vote_participation_vote_user";
 
 	private final VoteRepository votes;
 	private final VoteOptionRepository options;
 	private final VoteBallotRepository ballots;
+	private final VoteParticipationRepository participations;
 	private final MembershipRepository memberships;
 	private final UserRepository users;
 	private final CredentialVerificationResultRepository verifications;
@@ -47,12 +50,13 @@ public class BallotService {
 	private final Clock clock;
 
 	public BallotService(VoteRepository votes, VoteOptionRepository options, VoteBallotRepository ballots,
-			MembershipRepository memberships, UserRepository users,
+			VoteParticipationRepository participations, MembershipRepository memberships, UserRepository users,
 			CredentialVerificationResultRepository verifications, VotingProofs proofs,
 			RoleAssignmentRepository roleAssignments, Clock clock) {
 		this.votes = votes;
 		this.options = options;
 		this.ballots = ballots;
+		this.participations = participations;
 		this.memberships = memberships;
 		this.users = users;
 		this.verifications = verifications;
@@ -81,9 +85,9 @@ public class BallotService {
 				.orElseThrow(() -> new VotingProofRequiredException(voteId));
 
 		try {
-			VoteBallot ballot = ballots.saveAndFlush(
-					new VoteBallot(option, users.getReferenceById(userId), proof, now));
-			return new MyBallotResponse(voteId, true, ballot.getCastAt());
+			participations.saveAndFlush(new VoteParticipation(vote, users.getReferenceById(userId), proof));
+			ballots.saveAndFlush(new VoteBallot(option));
+			return new MyBallotResponse(voteId, true, null);
 		} catch (RuntimeException failure) {
 			// Only the (vote, user) key means a second ballot slipped past the check above
 			if (failure instanceof DataIntegrityViolationException integrity && isDuplicateBallot(integrity)) {
@@ -110,8 +114,8 @@ public class BallotService {
 		votes.findById(voteId)
 				.filter(found -> found.getSociety().getId().equals(societyId))
 				.orElseThrow(() -> new VoteNotFoundException(voteId));
-		return ballots.findByVoteIdAndUserId(voteId, userId)
-				.map(ballot -> new MyBallotResponse(voteId, true, ballot.getCastAt()))
+		return participations.findByVoteIdAndUserId(voteId, userId)
+				.map(participation -> new MyBallotResponse(voteId, true, null))
 				.orElseGet(() -> new MyBallotResponse(voteId, false, null));
 	}
 
@@ -143,7 +147,7 @@ public class BallotService {
 		if (membership.getJoinedAt().isAfter(vote.getEligibilityCutoff())) {
 			throw new BallotRefusedException(BallotRefusal.JOINED_AFTER_CUTOFF);
 		}
-		if (ballots.findByVoteIdAndUserId(vote.getId(), userId).isPresent()) {
+		if (participations.findByVoteIdAndUserId(vote.getId(), userId).isPresent()) {
 			throw new BallotRefusedException(BallotRefusal.ALREADY_VOTED);
 		}
 	}

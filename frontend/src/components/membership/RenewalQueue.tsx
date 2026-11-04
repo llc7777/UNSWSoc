@@ -12,7 +12,7 @@ import {
   renewalAction,
   renewalProblem,
 } from "@/lib/renewals";
-import type { MembershipRenewal } from "@/lib/types";
+import type { MembershipRenewal } from "@/lib/renewal-types";
 
 export function RenewalQueue({ societyId }: { societyId: string }) {
   const [requests, setRequests] = useState<MembershipRenewal[]>();

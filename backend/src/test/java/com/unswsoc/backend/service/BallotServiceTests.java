@@ -36,6 +36,7 @@ import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
@@ -96,6 +97,9 @@ class BallotServiceTests {
 
 	@Autowired
 	private VoteBallotRepository castBallots;
+
+	@Autowired
+	private VoteParticipationRepository castParticipations;
 
 	@Autowired
 	private CredentialVerificationResultRepository verifications;
@@ -162,12 +166,14 @@ class BallotServiceTests {
 		MyBallotResponse response = ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId());
 
 		assertThat(response.voted()).isTrue();
-		assertThat(response.castAt()).isEqualTo(NOW);
-		assertThat(castBallots.findByVoteIdAndUserId(vote.getId(), member.getId()))
-				.hasValueSatisfying(ballot -> {
-					assertThat(ballot.getOption().getId()).isEqualTo(alex.getId());
-					assertThat(ballot.getVerificationResult().getId()).isEqualTo(proof.getId());
-				});
+		assertThat(response.castAt()).isNull();
+		assertStoredPairs(vote, 1);
+		var participation = castParticipations.findByVoteIdAndUserId(vote.getId(), member.getId()).orElseThrow();
+		var ballot = castBallots.findAllByVoteId(vote.getId()).getFirst();
+		assertThat(ballot.getOption().getId()).isEqualTo(alex.getId());
+		assertThat(ballot.getId()).isNotNull().isNotEqualTo(participation.getId());
+		assertThat(participation.getUser().getId()).isEqualTo(member.getId());
+		assertThat(participation.getVerificationResult().getId()).isEqualTo(proof.getId());
 	}
 
 	@Test
@@ -177,7 +183,10 @@ class BallotServiceTests {
 		proved(member, vote);
 		ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId());
 
-		assertThat(ballots.mine(member.getId(), chess.getId(), vote.getId()).voted()).isTrue();
+		var response = ballots.mine(member.getId(), chess.getId(), vote.getId());
+		assertThat(response.voted()).isTrue();
+		assertThat(response.castAt()).isNull();
+		assertStoredPairs(vote, 1);
 	}
 
 	@Test
@@ -187,6 +196,7 @@ class BallotServiceTests {
 
 		assertRefused(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()),
 				BallotRefusal.ALREADY_VOTED);
+		assertStoredPairs(vote, 1);
 	}
 
 	@Test
@@ -207,6 +217,7 @@ class BallotServiceTests {
 				BallotRefusal.MEMBERSHIP_REVOKED);
 		assertRefused(() -> ballots.cast(early.getId(), chess.getId(), vote.getId(), alex.getId()),
 				BallotRefusal.MEMBERSHIP_NOT_STARTED);
+		assertStoredPairs(vote, 0);
 	}
 
 	@Test
@@ -216,6 +227,7 @@ class BallotServiceTests {
 
 		assertRefused(() -> ballots.cast(newcomer.getId(), chess.getId(), vote.getId(), alex.getId()),
 				BallotRefusal.JOINED_AFTER_CUTOFF);
+		assertStoredPairs(vote, 0);
 	}
 
 	@Test
@@ -229,6 +241,7 @@ class BallotServiceTests {
 			VoteOption option = options.save(new VoteOption(notOpen, "Alex", 1));
 			assertRefused(() -> ballots.cast(member.getId(), chess.getId(), notOpen.getId(), option.getId()),
 					BallotRefusal.VOTE_NOT_OPEN);
+			assertStoredPairs(notOpen, 0);
 		}
 	}
 
@@ -239,6 +252,7 @@ class BallotServiceTests {
 
 		assertThatThrownBy(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), otherOption.getId()))
 				.isInstanceOf(InvalidVoteException.class);
+		assertStoredPairs(vote, 0);
 	}
 
 	@Test
@@ -265,7 +279,8 @@ class BallotServiceTests {
 	void ballotWithoutAWalletProofIsRefused() {
 		assertThatThrownBy(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()))
 				.isInstanceOf(VotingProofRequiredException.class);
-		assertThat(castBallots.findByVoteIdAndUserId(vote.getId(), member.getId())).isEmpty();
+		assertThat(castParticipations.findByVoteIdAndUserId(vote.getId(), member.getId())).isEmpty();
+		assertStoredPairs(vote, 0);
 	}
 
 	@Test
@@ -275,22 +290,38 @@ class BallotServiceTests {
 
 		assertThatThrownBy(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()))
 				.isInstanceOf(VotingProofRequiredException.class);
+		assertStoredPairs(vote, 0);
+	}
+
+	private void assertStoredPairs(Vote forVote, long expected) {
+		assertThat(castParticipations.countByVoteId(forVote.getId())).isEqualTo(expected);
+		assertThat(castBallots.countByVoteId(forVote.getId())).isEqualTo(expected);
 	}
 
 	@Test
 	void renewalInvalidatesAnAlreadyVerifiedProofAndPreservesContinuousVotingEligibility() {
 		Membership membership = memberships.findByUserIdAndSocietyId(member.getId(), chess.getId()).orElseThrow();
-		proved(member, vote);
+		CredentialVerificationResult previousProof = proved(member, vote);
 		membership.activateRenewal(END_OF_YEAR.plusSeconds(86_400), java.util.UUID.randomUUID(),
 				"renewed-issuance", NOW);
 		memberships.saveAndFlush(membership);
 
 		assertThatThrownBy(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()))
 				.isInstanceOf(VotingProofRequiredException.class);
-		assertThat(castBallots.countByVoteId(vote.getId())).isZero();
+		assertStoredPairs(vote, 0);
+		assertThat(castParticipations.findByVoteIdAndUserId(vote.getId(), member.getId())).isEmpty();
 		assertThat(membership.getJoinedAt()).isEqualTo(JAN);
-		proved(member, vote);
-		assertThat(ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()).voted()).isTrue();
+		CredentialVerificationResult replacementProof = proved(member, vote);
+		MyBallotResponse response = ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId());
+		assertThat(response.voted()).isTrue();
+		assertThat(response.castAt()).isNull();
+		assertStoredPairs(vote, 1);
+		var participation = castParticipations.findByVoteIdAndUserId(vote.getId(), member.getId()).orElseThrow();
+		assertThat(participation.getVerificationResult().getId()).isEqualTo(replacementProof.getId())
+				.isNotEqualTo(previousProof.getId());
+		var ballot = castBallots.findAllByVoteId(vote.getId()).getFirst();
+		assertThat(ballot.getId()).isNotEqualTo(participation.getId());
+		assertThat(ballot.getOption().getId()).isEqualTo(alex.getId());
 	}
 
 	@Test

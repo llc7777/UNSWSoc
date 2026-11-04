@@ -35,6 +35,7 @@ import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,15 +58,17 @@ class BallotServiceUnitTests {
 	private final VoteRepository votes = mock(VoteRepository.class);
 	private final VoteOptionRepository options = mock(VoteOptionRepository.class);
 	private final VoteBallotRepository ballots = mock(VoteBallotRepository.class);
+	private final VoteParticipationRepository participations = mock(VoteParticipationRepository.class);
 	private final MembershipRepository memberships = mock(MembershipRepository.class);
 	private final UserRepository users = mock(UserRepository.class);
 	private final RoleAssignmentRepository roleAssignments = mock(RoleAssignmentRepository.class);
 	private final CredentialVerificationResultRepository verifications =
 			mock(CredentialVerificationResultRepository.class);
 	private final VotingProofs proofs = mock(VotingProofs.class);
-	private final BallotService service = new BallotService(votes, options, ballots, memberships, users,
+	private final BallotService service = new BallotService(votes, options, ballots, participations, memberships, users,
 			verifications, proofs, roleAssignments, clockReading(time));
 	private final Vote vote = mock(Vote.class);
+	private final Membership membership = mock(Membership.class);
 	private final UUID proofId = UUID.randomUUID();
 
 	@BeforeEach
@@ -78,13 +81,12 @@ class BallotServiceUnitTests {
 		VoteOption option = mock(VoteOption.class);
 		when(option.getVote()).thenReturn(vote);
 		when(options.findById(OPTION)).thenReturn(Optional.of(option));
-		Membership membership = mock(Membership.class);
 		when(membership.statusAt(any())).thenReturn(MembershipStatus.ACTIVE);
 		when(membership.getJoinedAt()).thenReturn(CUTOFF.minusSeconds(86_400));
 		when(membership.getEffectiveCredentialReference()).thenReturn(CREDENTIAL);
 		when(memberships.findByUserIdAndSocietyId(USER, SOCIETY)).thenReturn(Optional.of(membership));
 		when(memberships.findLockedByUserIdAndSocietyId(USER, SOCIETY)).thenReturn(Optional.of(membership));
-		when(ballots.findByVoteIdAndUserId(VOTE, USER)).thenReturn(Optional.empty());
+		when(participations.findByVoteIdAndUserId(VOTE, USER)).thenReturn(Optional.empty());
 		User voter = mock(User.class);
 		when(users.getReferenceById(USER)).thenReturn(voter);
 		CredentialVerificationResult proof = mock(CredentialVerificationResult.class);
@@ -94,6 +96,7 @@ class BallotServiceUnitTests {
 		when(proof.getVerificationStatus()).thenReturn(VerificationStatus.VALID);
 		when(proofs.consume(USER, VOTE, CREDENTIAL)).thenReturn(Optional.of(proofId));
 		when(verifications.findById(proofId)).thenReturn(Optional.of(proof));
+		when(participations.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
 		when(ballots.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
 	}
 
@@ -112,26 +115,35 @@ class BallotServiceUnitTests {
 		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
 				.isInstanceOfSatisfying(BallotRefusedException.class,
 						refused -> assertThat(refused.reason()).isEqualTo(BallotRefusal.VOTE_NOT_OPEN));
+		verify(participations, never()).saveAndFlush(any());
 		verify(ballots, never()).saveAndFlush(any());
 	}
 
 	@Test
-	void ballotIsStampedWithTheTimeAfterTheLock() {
+	void ballotChecksPostLockTimeWithoutReturningATimestamp() {
 		Instant released = JUST_BEFORE_CLOSE.plusMillis(500);
-		lockHeldUntil(released);
+		lockHeldUntil(JUST_BEFORE_CLOSE);
+		when(memberships.findLockedByUserIdAndSocietyId(USER, SOCIETY)).thenAnswer(call -> {
+			time.set(released);
+			return Optional.of(membership);
+		});
 
-		assertThat(service.cast(USER, SOCIETY, VOTE, OPTION).castAt()).isEqualTo(released);
+		assertThat(service.cast(USER, SOCIETY, VOTE, OPTION).castAt()).isNull();
+		verify(membership).statusAt(released);
+		verify(participations).saveAndFlush(any());
+		verify(ballots).saveAndFlush(any());
 	}
 
 	@Test
 	void duplicateBallotKeyMeansAlreadyVoted() {
 		lockHeldUntil(JUST_BEFORE_CLOSE);
-		when(ballots.saveAndFlush(any())).thenThrow(integrityFailure("uk_vote_ballot_vote_user"));
+		when(participations.saveAndFlush(any())).thenThrow(integrityFailure("uk_vote_participation_vote_user"));
 
 		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
 				.isInstanceOfSatisfying(BallotRefusedException.class,
 						refused -> assertThat(refused.reason()).isEqualTo(BallotRefusal.ALREADY_VOTED));
 		verify(proofs, never()).record(any(), any(), any(), any());
+		verify(ballots, never()).saveAndFlush(any());
 	}
 
 	@Test
