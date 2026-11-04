@@ -14,4 +14,6 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
 	List<Event> findAllBySocietyId(UUID societyId);
 
 	List<Event> findAllBySocietyIdOrderByStartsAtAsc(UUID societyId);
+
+	boolean existsBySlug(String slug);
 }
