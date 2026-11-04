@@ -43,15 +43,15 @@ class DatabaseMigrationTests {
 		withIsolatedSchema((schema, connection) -> {
 			Flyway flyway = flyway(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(4, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
-			assertEquals(15, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
+			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(16, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
 			assertCurrentPendingIndex(connection);
 			validateWithHibernate(schema);
 			assertEquals("validate", environment.getProperty("spring.jpa.hibernate.ddl-auto"));
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(4, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 		});
 	}
 
@@ -71,7 +71,7 @@ class DatabaseMigrationTests {
 				before = result.getString(1);
 			}
 			LegacySchemaAdoption.migrate(flyway(schema), false);
-			assertEquals(4, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM society_links"));
 			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
 					"SELECT md5(row_to_json(s)::text) FROM societies s WHERE id = '" + society + "'")) {
@@ -136,7 +136,7 @@ class DatabaseMigrationTests {
 			assertCurrentPendingIndex(connection);
 			validateWithHibernate(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
-			assertEquals(4, count(connection, "SELECT count(*) FROM flyway_schema_history"));
+			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history"));
 		});
 	}
 
@@ -422,6 +422,12 @@ class DatabaseMigrationTests {
 			assertThrows(IllegalStateException.class, () -> LegacySchemaAdoption.migrate(flyway(schema), false));
 			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
 		});
+	}
+
+	/** Every versioned migration on the classpath, so adding one never means editing the expected totals. */
+	private static int migrationCount() throws java.io.IOException {
+		return new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
+				.getResources("classpath:db/migration/V*.sql").length;
 	}
 
 	private void createLegacySchema(Connection connection) throws SQLException {
