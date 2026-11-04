@@ -39,6 +39,10 @@ export function CreateEvent({ societyId }: { societyId: string }) {
   // A new key gives an empty form after each event is created
   const [formKey, setFormKey] = useState(0);
 
+  // Next keeps recently visited pages alive (cacheComponents). Leaving the page closes the
+  // "Event created" dialog, so coming back to create another doesn't show it straight away.
+  useEffect(() => () => setCreated(undefined), []);
+
   useEffect(() => {
     let cancelled = false;
     apiFetch("/executive/societies")

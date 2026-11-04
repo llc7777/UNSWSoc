@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StatusPanel } from "@/components/applications/StatusPanel";
 import { Button } from "@/components/shared/Button";
 import { Dialog } from "@/components/shared/Dialog";
@@ -45,6 +45,10 @@ export function EditEvent({
   const [saved, setSaved] = useState<EventResponse>();
   const now = useNow();
   const eventsHref = manageEventsHref(societyId);
+
+  // Next keeps recently visited pages alive (cacheComponents), state and all. Leaving the page closes the
+  // "Changes saved" dialog, so coming back to edit again doesn't show it straight away.
+  useEffect(() => () => setSaved(undefined), []);
 
   if (load.state === "loading") {
     return (
@@ -109,6 +113,8 @@ export function EditEvent({
         back={back}
       />
       <EventForm
+        // A newer saved version (here or from another executive) starts the form again from it
+        key={(saved ?? event)?.changedAt ?? "unchanged"}
         event={saved ?? event}
         label="Edit event"
         submitLabel="Save changes"

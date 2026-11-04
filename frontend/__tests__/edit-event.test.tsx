@@ -6,6 +6,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import { Activity } from "react";
 import { EditEvent } from "../src/components/events/EditEvent";
 
 const SOCIETY = "robotics-id";
@@ -185,4 +186,36 @@ test("someone who doesn't run the society sees access denied", async () => {
   render(<EditEvent societyId={SOCIETY} eventId="e-1" />);
 
   expect(await screen.findByText("Access denied (403)")).toBeDefined();
+});
+
+test("coming back to the page after saving doesn't show the saved dialog again", async () => {
+  // Like the real backend, the list returns the saved version from then on
+  const stored = [event()];
+  backend({
+    events: stored,
+    updated: (body) => {
+      stored[0] = event({ ...body, changedAt: new Date().toISOString() });
+      return json(stored[0]);
+    },
+  });
+  // Next keeps a visited page alive and hidden, like this, and shows it again on return
+  const page = (mode: "visible" | "hidden") => (
+    <Activity mode={mode}>
+      <EditEvent societyId={SOCIETY} eventId="e-1" />
+    </Activity>
+  );
+  const { rerender } = render(page("visible"));
+  await screen.findByRole("heading", { name: "Edit event" });
+  fill("Location", "Library L5");
+  save();
+  await screen.findByText("Changes saved");
+
+  rerender(page("hidden"));
+  rerender(page("visible"));
+
+  expect(
+    await screen.findByRole("heading", { name: "Edit event" }),
+  ).toBeDefined();
+  expect(screen.queryByText("Changes saved")).toBeNull();
+  expect(field("Location").value).toBe("Library L5");
 });

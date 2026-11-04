@@ -6,6 +6,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import { Activity } from "react";
 import { CreateEvent } from "../src/components/events/CreateEvent";
 import { instantToLocalInput } from "../src/lib/dates";
 
@@ -199,4 +200,39 @@ test("if the backend refuses, the executive is told and the form keeps what they
   expect((screen.getByLabelText("Event title") as HTMLInputElement).value).toBe(
     "  Robotics Build Night ",
   );
+});
+
+test("coming back to the page after creating doesn't show the created dialog again", async () => {
+  backend({
+    created: (body) =>
+      json(
+        {
+          ...body,
+          eventId: "e-1",
+          societyId: SOCIETY,
+          status: "PUBLISHED",
+          registeredCount: 0,
+          changedAt: null,
+        },
+        201,
+      ),
+  });
+  const page = (mode: "visible" | "hidden") => (
+    <Activity mode={mode}>
+      <CreateEvent societyId={SOCIETY} />
+    </Activity>
+  );
+  const { rerender } = render(page("visible"));
+  await screen.findByRole("heading", { name: "Create event" });
+  fillValidEvent();
+  submit();
+  await screen.findByText("Event created");
+
+  rerender(page("hidden"));
+  rerender(page("visible"));
+
+  expect(
+    await screen.findByRole("heading", { name: "Create event" }),
+  ).toBeDefined();
+  expect(screen.queryByText("Event created")).toBeNull();
 });

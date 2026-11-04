@@ -184,14 +184,14 @@ export function SocietyEvents({ societyId }: { societyId: string }) {
                       isChangeable(event, now) ? (
                         <div key="actions" className="flex gap-2">
                           <Button
-                            variant="outline"
+                            variant="secondary"
                             aria-label={`Edit ${event.title}`}
                             href={`${base}/${encodeURIComponent(event.eventId)}/edit`}
                           >
                             Edit
                           </Button>
                           <Button
-                            variant="outline"
+                            variant="destructive"
                             aria-label={`Cancel ${event.title}`}
                             onClick={() => setConfirming(event)}
                           >
