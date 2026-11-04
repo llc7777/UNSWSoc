@@ -232,6 +232,35 @@ class VoteResultsTests {
 	}
 
 	@Test
+	void eligibleCountStaysTheSameAfterMembershipsChange() {
+		Vote vote = vote("results-fixed-count", chess, VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
+		ballotBy(option(vote, "Alex", 1), member);
+		// Eligible when the vote closed, but didn't vote
+		Membership abstainer = memberships.save(new Membership(user("Results Abstainer"), chess,
+				MembershipStatus.ACTIVE, JAN, END_OF_YEAR));
+		assertThat(results.results(member.getId(), chess.getId(), vote.getId()).eligibleVoters()).isEqualTo(3);
+
+		// Renewing after the close moves joinedAt past the cut-off, which used to drop them from this vote
+		abstainer.renew(NOW, END_OF_YEAR);
+		memberships.saveAndFlush(abstainer);
+
+		VoteResultsResponse response = results.results(member.getId(), chess.getId(), vote.getId());
+		assertThat(response.eligibleVoters()).isEqualTo(3);
+		assertThat(response.turnout()).isCloseTo(1.0 / 3, within(0.0001));
+	}
+
+	@Test
+	void closedVotesGetTheirEligibleCountSaved() {
+		Vote closed = vote("results-snapshot-closed", chess, VoteStatus.OPEN, LAST_WEEK, YESTERDAY);
+		Vote open = vote("results-snapshot-open", chess, VoteStatus.OPEN, YESTERDAY, TOMORROW);
+
+		results.recordClosedVotes();
+
+		assertThat(votes.findById(closed.getId()).orElseThrow().getEligibleVoters()).isEqualTo(2);
+		assertThat(votes.findById(open.getId()).orElseThrow().getEligibleVoters()).isNull();
+	}
+
+	@Test
 	void draftVoteAndAnotherSocietysVoteAreNotFound() {
 		Vote draft = vote("results-draft", chess, VoteStatus.DRAFT, YESTERDAY, TOMORROW);
 		Vote other = vote("results-other", society("Results Film Club"), VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);

@@ -60,6 +60,10 @@ public class Vote {
 	@Column(nullable = false, length = 20)
 	private VoteStatus status;
 
+	// Saved once the vote has closed, so later membership changes can't move its turnout (H18CBANANA-28)
+	@Column(name = "eligible_voters")
+	private Integer eligibleVoters;
+
 	public Vote(String slug, Society society, String title, String description,
 			Instant opensAt, Instant closesAt, Instant eligibilityCutoff, VoteStatus status) {
 		this.slug = Objects.requireNonNull(slug, "slug is required");
@@ -74,6 +78,13 @@ public class Vote {
 			throw new IllegalArgumentException("slug and title must not be blank");
 		}
 		validateDates();
+	}
+
+	/** Keeps the first count only: who could vote is fixed once the vote has closed. */
+	public void recordEligibleVoters(int count) {
+		if (eligibleVoters == null) {
+			eligibleVoters = count;
+		}
 	}
 
 	public void revise(String title, String description, Instant opensAt, Instant closesAt, Instant eligibilityCutoff) {

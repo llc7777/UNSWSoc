@@ -23,6 +23,7 @@ import com.unswsoc.backend.repository.VoteOptionRepository;
 import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import com.unswsoc.backend.repository.VoteTallyRepository;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,7 +54,7 @@ public class VoteResultsService {
 		this.clock = clock;
 	}
 
-	@Transactional(readOnly = true)
+	@Transactional
 	public VoteResultsResponse results(UUID userId, UUID societyId, UUID voteId) {
 		Instant now = clock.instant();
 		// A draft or cancelled vote has no results, and another society's vote is not found here
@@ -80,7 +81,11 @@ public class VoteResultsService {
 						counts.getOrDefault(option.getId(), 0L)))
 				.toList();
 		long total = results.stream().mapToLong(OptionResult::votes).sum();
-		long eligible = eligibleVoters(vote, now);
+		// Saved on the first read after closing if the job hasn't got to it yet
+		if (vote.getEligibleVoters() == null) {
+			vote.recordEligibleVoters(countEligible(vote, now));
+		}
+		long eligible = vote.getEligibleVoters();
 		double turnout = eligible == 0 ? 0 : (double) total / eligible;
 		return new VoteResultsResponse(vote.getId(), vote.getTitle(), vote.getClosesAt(), closed, total, eligible,
 				turnout, results);
@@ -96,7 +101,7 @@ public class VoteResultsService {
 	 * Who could vote, by the same rule as casting: a current member when the vote closed who joined by the
 	 * cut-off. Everyone who voted counts too, so a membership ending after its ballot can't push turnout over 100%.
 	 */
-	private long eligibleVoters(Vote vote, Instant now) {
+	private int countEligible(Vote vote, Instant now) {
 		Instant closedAt = now.isBefore(vote.getClosesAt()) ? now : vote.getClosesAt();
 		Set<UUID> eligible = memberships.findAllBySocietyId(vote.getSociety().getId()).stream()
 				.filter(membership -> VoteService.isCurrent(membership, closedAt)
@@ -106,5 +111,15 @@ public class VoteResultsService {
 		participations.findAllByVoteId(vote.getId())
 				.forEach(participation -> eligible.add(participation.getUser().getId()));
 		return eligible.size();
+	}
+
+	/** Saves the eligible count for votes that closed since the last run, before memberships can change. */
+	@Scheduled(initialDelayString = "PT1M", fixedDelayString = "PT1M")
+	@Transactional
+	public int recordClosedVotes() {
+		Instant now = clock.instant();
+		List<Vote> closed = votes.findClosedWithoutEligibleCount(VoteStatus.OPEN, VoteStatus.CLOSED, now);
+		closed.forEach(vote -> vote.recordEligibleVoters(countEligible(vote, now)));
+		return closed.size();
 	}
 }
