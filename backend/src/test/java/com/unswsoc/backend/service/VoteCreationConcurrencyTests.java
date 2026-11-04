@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 
 import com.unswsoc.backend.dto.CreateVoteRequest;
 import com.unswsoc.backend.dto.VoteResponse;
+import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.entity.Role;
 import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
@@ -43,7 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import(VoteService.class)
+@Import({VoteService.class, AccessPolicy.class})
 class VoteCreationConcurrencyTests {
 
 	@TestConfiguration

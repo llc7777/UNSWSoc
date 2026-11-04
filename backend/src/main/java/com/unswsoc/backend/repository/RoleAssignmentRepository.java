@@ -25,4 +25,11 @@ public interface RoleAssignmentRepository extends JpaRepository<RoleAssignment, 
 	Optional<RoleAssignment> findByIdAndSocietyIdAndRoleName(UUID id, UUID societyId, RoleName roleName);
 
 	long countBySocietyIdAndRoleNameAndTitleIgnoreCase(UUID societyId, RoleName roleName, String title);
+
+	/** Whether this is its society's only President, who must stay until another one is assigned. */
+	default boolean isOnlyPresident(RoleAssignment assignment) {
+		return assignment.isPresident() && assignment.getSociety() != null
+				&& countBySocietyIdAndRoleNameAndTitleIgnoreCase(assignment.getSociety().getId(), RoleName.EXECUTIVE,
+						RoleAssignment.PRESIDENT_TITLE) == 1;
+	}
 }
