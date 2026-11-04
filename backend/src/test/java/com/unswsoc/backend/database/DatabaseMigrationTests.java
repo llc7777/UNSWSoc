@@ -289,8 +289,10 @@ class DatabaseMigrationTests {
 	@Test
 	void eventManagementMigrationGivesExistingEventsACapacityAndEligibility() throws Exception {
 		withIsolatedSchema((schema, connection) -> {
-			// Everything before H18CBANANA-21's V15, with an event already saved
-			Flyway.configure().configuration(flyway(schema).getConfiguration()).target("14").load().migrate();
+			// Everything before H18CBANANA-21's V15, with an event already saved. Flyway needs a target that
+			// exists, so it is the latest migration below 15 at the time, whichever others have merged by then.
+			Flyway.configure().configuration(flyway(schema).getConfiguration())
+					.target(Integer.toString(latestMigrationBefore(15))).load().migrate();
 			UUID society = UUID.randomUUID();
 			UUID event = UUID.randomUUID();
 			execute(connection, "INSERT INTO societies(id,slug,name,description,status,created_at,updated_at) VALUES ('"
@@ -574,6 +576,22 @@ class DatabaseMigrationTests {
 	}
 
 	/** Every versioned migration on the classpath, so adding one never means editing the expected totals. */
+	/** The highest versioned migration on the classpath that comes before the given version. */
+	private static int latestMigrationBefore(int version) throws java.io.IOException {
+		int latest = 0;
+		for (var resource : new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
+				.getResources("classpath:db/migration/V*.sql")) {
+			var match = java.util.regex.Pattern.compile("^V(\\d+)__").matcher(resource.getFilename());
+			if (match.find()) {
+				int found = Integer.parseInt(match.group(1));
+				if (found < version && found > latest) {
+					latest = found;
+				}
+			}
+		}
+		return latest;
+	}
+
 	private static int migrationCount() throws java.io.IOException {
 		return new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
 				.getResources("classpath:db/migration/V*.sql").length;
