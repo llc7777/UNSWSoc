@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
+import { Toast } from "@/components/shared/Toast";
 import { apiFetch } from "@/lib/api";
 import {
   formatEventDay,
@@ -41,19 +42,45 @@ function RegistrationBadge({ event }: { event: MyEventResponse }) {
  */
 export function MyEvents() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  // H18CBANANA-22: the title of the event just registered for, from the event page's ?registered=
+  const [confirmed, setConfirmed] = useState<string>();
+  const dismissConfirmed = useCallback(() => setConfirmed(undefined), []);
 
   useEffect(() => {
     let cancelled = false;
     apiFetch("/me/events")
       .then((response) => response.json() as Promise<MyEventResponse[]>)
       .then((events) => {
-        if (!cancelled) setLoad({ state: "ready", events });
+        if (cancelled) return;
+        setLoad({ state: "ready", events });
+        confirmRegistration(events);
       })
       .catch(() => {
         if (!cancelled) setLoad({ state: "error" });
       });
+
+    // Only an id from the address, matched against the student's own registrations, so a link
+    // can't make the toast claim a registration that doesn't exist
+    function confirmRegistration(events: MyEventResponse[]) {
+      const params = new URLSearchParams(window.location.search);
+      const registered = params.get("registered");
+      if (registered === null) return;
+      const event = events.find((e) => e.eventId === registered);
+      if (event !== undefined) setConfirmed(event.title);
+      // A reload, or coming back later, shouldn't confirm it again
+      params.delete("registered");
+      const rest = params.toString();
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + (rest === "" ? "" : `?${rest}`),
+      );
+    }
+
     return () => {
       cancelled = true;
+      // Next keeps the dashboard alive when the student leaves; the toast shouldn't be there on return
+      setConfirmed(undefined);
     };
   }, []);
 
@@ -89,6 +116,11 @@ export function MyEvents() {
 
   return (
     <section className="flex flex-col gap-4">
+      {confirmed !== undefined && (
+        <Toast variant="success" onDismiss={dismissConfirmed}>
+          Registered for {confirmed}
+        </Toast>
+      )}
       <div className="flex flex-col gap-1">
         <h2 className="text-title-3">My events</h2>
         <p className="text-subheadline text-secondary-text">

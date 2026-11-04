@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { DetailRow } from "@/components/shared/DetailRow";
@@ -58,12 +59,12 @@ export function EventDetail({
   societyId: string;
   eventId: string;
 }) {
+  const router = useRouter();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const { load: memberships, reload: reloadMemberships } = useMyMemberships();
   const [registering, setRegistering] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const [justRegistered, setJustRegistered] = useState(false);
   const now = useNow();
 
   useEffect(() => {
@@ -113,7 +114,8 @@ export function EventDetail({
       );
       const event = (await response.json()) as EventResponse;
       setLoad({ ...load, event, registered: true });
-      setJustRegistered(true);
+      // H18CBANANA-22: the confirmation is on the dashboard, where the registration now shows
+      router.push(`/dashboard?registered=${encodeURIComponent(eventId)}`);
     } catch (error) {
       setProblem(registerProblem(error, load.society.name));
       // Places, membership or the event itself may have changed: show what is true now
@@ -189,7 +191,7 @@ export function EventDetail({
 
         <div className="flex flex-col gap-4">
           <RegisterPanel
-            {...{ event, society, registered, placesLeft, now, justRegistered }}
+            {...{ event, society, registered, placesLeft, now }}
             membership={
               memberships.state === "error"
                 ? "unknown"
@@ -221,7 +223,6 @@ function RegisterPanel({
   registered,
   placesLeft,
   now,
-  justRegistered,
   membership,
   registering,
   onRegister,
@@ -232,7 +233,6 @@ function RegisterPanel({
   registered: boolean | undefined;
   placesLeft: number;
   now: number;
-  justRegistered: boolean;
   membership: "loading" | "unknown" | "active" | "none";
   registering: boolean;
   onRegister: () => void;
@@ -249,17 +249,8 @@ function RegisterPanel({
     return (
       <TextTile title="Register">
         <div className="flex flex-col items-start gap-3">
-          <p>
-            {justRegistered
-              ? "You're registered. This event is now on your dashboard."
-              : "You're registered for this event."}
-          </p>
+          <p>You&apos;re registered for this event.</p>
           <StatusBadge variant="approved">Registered</StatusBadge>
-          {justRegistered && (
-            <Button variant="outline" href="/dashboard">
-              View my dashboard
-            </Button>
-          )}
         </div>
       </TextTile>
     );
