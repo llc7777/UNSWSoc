@@ -102,6 +102,7 @@ export type SocietyResponse = {
   description: string;
   status: SocietyStatus;
   rejectionReason: string | null;
+  suspensionReason: string | null;
   createdAt: string;
 };
 
@@ -244,6 +245,8 @@ export type ExecutiveSocietyResponse = {
   societyId: string;
   name: string;
   pendingApplications: number;
+  status: SocietyStatus;
+  suspensionReason: string | null;
 };
 
 /** One item in GET /societies/{societyId}/events (executives only). */

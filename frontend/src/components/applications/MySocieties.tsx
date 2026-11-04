@@ -98,7 +98,9 @@ export function MySocieties() {
           <TextTile title={society.name}>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <p className="text-body text-secondary-text">
-                {waiting(society.pendingApplications)}
+                {society.status === "SUSPENDED"
+                  ? "Suspended by an admin"
+                  : waiting(society.pendingApplications)}
               </p>
               <div className="flex flex-wrap gap-3">
                 <Button

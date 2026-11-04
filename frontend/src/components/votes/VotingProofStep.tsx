@@ -50,6 +50,8 @@ function refusal(result: MembershipProofResult) {
       return "That membership started after this vote's cut-off.";
     case "ACCOUNT_SUSPENDED":
       return "This account has been suspended, so it can't vote.";
+    case "SOCIETY_SUSPENDED":
+      return "This society is suspended, so voting is paused.";
     default:
       return "Your membership credential couldn't be verified.";
   }

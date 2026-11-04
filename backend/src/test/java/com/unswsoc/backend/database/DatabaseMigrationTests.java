@@ -134,19 +134,22 @@ class DatabaseMigrationTests {
 					+ "'CULTURAL','APPROVED',now(),now())");
 			String before;
 			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
-					"SELECT md5((to_jsonb(s) - ARRAY['renewal_enabled','renewal_window_days','renewal_approval_required'])::text) "
-							+ "FROM societies s WHERE id = '" + society + "'")) {
+					"SELECT to_jsonb(s)::text FROM societies s WHERE id = '" + society + "'")) {
 				result.next();
 				before = result.getString(1);
 			}
 			LegacySchemaAdoption.migrate(flyway(schema), false);
 			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM society_links"));
-			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(
-					"SELECT md5((to_jsonb(s) - ARRAY['renewal_enabled','renewal_window_days','renewal_approval_required'])::text) "
-							+ "FROM societies s WHERE id = '" + society + "'")) {
-				result.next();
-				assertEquals(before, result.getString(1));
+			// Later migrations may add columns to societies; every value that was already there must be unchanged
+			try (PreparedStatement statement = connection.prepareStatement(
+					"SELECT to_jsonb(s) @> ?::jsonb FROM societies s WHERE id = ?")) {
+				statement.setString(1, before);
+				statement.setObject(2, society);
+				try (ResultSet result = statement.executeQuery()) {
+					result.next();
+					assertTrue(result.getBoolean(1));
+				}
 			}
 			execute(connection, "INSERT INTO society_links(society_id,position,label,url) VALUES ('"
 					+ society + "',0,'Website','https://example.test')");
@@ -244,6 +247,7 @@ class DatabaseMigrationTests {
 			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE type = 'SQL' AND version = '2' AND success"));
 			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE type = 'SQL' AND version = '3' AND success"));
 			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE type = 'SQL' AND version = '4' AND success"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE type = 'SQL' AND version = '9' AND success"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM society_links"));
 			assertCurrentPendingIndex(connection);
 			validateWithHibernate(schema);

@@ -91,3 +91,30 @@ test("a signed-out visitor is asked to sign in", async () => {
 
   expect(await screen.findByText("Sign in required")).toBeDefined();
 });
+
+test("a suspended society says so instead of its waiting applications", async () => {
+  fetchMock.mockResolvedValueOnce(
+    json([
+      {
+        societyId: "chess-id",
+        name: "Chess Society",
+        pendingApplications: 2,
+        status: "SUSPENDED",
+        suspensionReason: "Breach",
+      },
+      {
+        societyId: "coding-id",
+        name: "Coding Society",
+        pendingApplications: 1,
+        status: "APPROVED",
+        suspensionReason: null,
+      },
+    ]),
+  );
+
+  render(<MySocieties />);
+
+  expect(await screen.findByText("Suspended by an admin")).toBeDefined();
+  expect(screen.queryByText("2 applications waiting")).toBeNull();
+  expect(screen.getByText("1 application waiting")).toBeDefined();
+});

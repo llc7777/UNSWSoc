@@ -22,6 +22,7 @@ import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.Society;
+import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.entity.Vote;
@@ -84,12 +85,13 @@ class VotingProofServiceTest {
 		when(store.claim(eq(VOTER), eq(VOTE), eq(REQUEST), any(), any())).thenReturn(answered(outcome));
 	}
 
-	private void membership(UUID holder, UUID society, MembershipStatus status, Instant joinedAt) {
+	private Society membership(UUID holder, UUID society, MembershipStatus status, Instant joinedAt) {
 		User user = mock(User.class);
 		when(user.getId()).thenReturn(holder);
 		when(user.getStatus()).thenReturn(UserStatus.ACTIVE);
 		Society club = mock(Society.class);
 		when(club.getId()).thenReturn(society);
+		when(club.getStatus()).thenReturn(SocietyStatus.APPROVED);
 		Membership member = mock(Membership.class);
 		when(member.getUser()).thenReturn(user);
 		when(member.getSociety()).thenReturn(club);
@@ -97,6 +99,7 @@ class VotingProofServiceTest {
 		when(member.getJoinedAt()).thenReturn(joinedAt);
 		when(member.getExpiresAt()).thenReturn(NOW.plusSeconds(30 * 86_400));
 		when(memberships.findByEffectiveCredentialReference(MEMBERSHIP)).thenReturn(Optional.of(member));
+		return club;
 	}
 
 	@Test
@@ -128,6 +131,16 @@ class VotingProofServiceTest {
 		walletAnswers("VALID");
 
 		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("SOCIETY_MISMATCH");
+		verify(proofs, never()).record(any(), any(), any(), any());
+	}
+
+	@Test
+	void membershipOfASuspendedSocietyIsRefused() {
+		Society club = membership(VOTER, SOCIETY, MembershipStatus.ACTIVE, NOW.minusSeconds(30 * 86_400));
+		when(club.getStatus()).thenReturn(SocietyStatus.SUSPENDED);
+		walletAnswers("VALID");
+
+		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("SOCIETY_SUSPENDED");
 		verify(proofs, never()).record(any(), any(), any(), any());
 	}
 
