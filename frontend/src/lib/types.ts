@@ -248,6 +248,9 @@ export type VoteResultsResponse = {
   closesAt: string;
   closed: boolean;
   totalBallots: number;
+  eligibleVoters: number;
+  /** Ballots out of eligible voters, from 0 to 1 */
+  turnout: number;
   options: {
     optionId: string;
     label: string;

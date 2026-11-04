@@ -470,6 +470,8 @@ test("a closed vote on the society page shows its results", async () => {
         closesAt: "2020-01-08T00:00:00Z",
         closed: true,
         totalBallots: 3,
+        eligibleVoters: 12,
+        turnout: 0.25,
         options: [
           { optionId: "o-1", label: "Emma", position: 1, votes: 2 },
           { optionId: "o-2", label: "Alice", position: 2, votes: 1 },
@@ -479,7 +481,9 @@ test("a closed vote on the society page shows its results", async () => {
 
   render(<SocietyDetail societyId="chess-id" />);
 
-  expect(await screen.findByText("3 votes cast")).toBeDefined();
+  expect(
+    await screen.findByText("3 of 12 eligible members voted (25% turnout)"),
+  ).toBeDefined();
   expect(screen.getByText("2 (67%)")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Cast vote" })).toBeNull();
 });

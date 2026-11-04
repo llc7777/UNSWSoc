@@ -71,12 +71,13 @@ export function VoteResults({
     );
   }
 
-  const { totalBallots, options } = results.results;
+  const { totalBallots, eligibleVoters, turnout, options } = results.results;
+  const members = eligibleVoters === 1 ? "member" : "members";
 
   return (
     <section aria-label="Results" className="flex flex-col gap-2">
       <p className="text-footnote text-secondary-text">
-        {totalBallots === 1 ? "1 vote cast" : `${totalBallots} votes cast`}
+        {`${totalBallots} of ${eligibleVoters} eligible ${members} voted (${Math.round(turnout * 100)}% turnout)`}
       </p>
       <ul className="flex flex-col gap-2">
         {options.map((option) => {

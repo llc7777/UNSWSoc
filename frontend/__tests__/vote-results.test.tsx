@@ -32,28 +32,34 @@ afterEach(() => {
 
 const RESULTS = "GET /api/societies/chess-id/votes/v-1/results";
 
-const results = (emma: number, alice: number) => () =>
-  json({
-    voteId: "v-1",
-    title: "Who should be president?",
-    closesAt: "2026-11-01T00:00:00Z",
-    closed: true,
-    totalBallots: emma + alice,
-    options: [
-      { optionId: "o-1", label: "Emma", position: 1, votes: emma },
-      { optionId: "o-2", label: "Alice", position: 2, votes: alice },
-    ],
-  });
+const results =
+  (emma: number, alice: number, eligible = 10) =>
+  () =>
+    json({
+      voteId: "v-1",
+      title: "Who should be president?",
+      closesAt: "2026-11-01T00:00:00Z",
+      closed: true,
+      totalBallots: emma + alice,
+      eligibleVoters: eligible,
+      turnout: eligible === 0 ? 0 : (emma + alice) / eligible,
+      options: [
+        { optionId: "o-1", label: "Emma", position: 1, votes: emma },
+        { optionId: "o-2", label: "Alice", position: 2, votes: alice },
+      ],
+    });
 
 function renderResults() {
   render(<VoteResults societyId="chess-id" voteId="v-1" />);
 }
 
-test("shows each option's votes and share", async () => {
+test("shows turnout and each option's votes and share", async () => {
   backend({ [RESULTS]: results(2, 1) });
   renderResults();
 
-  expect(await screen.findByText("3 votes cast")).toBeDefined();
+  expect(
+    await screen.findByText("3 of 10 eligible members voted (30% turnout)"),
+  ).toBeDefined();
   expect(screen.getByText("2 (67%)")).toBeDefined();
   expect(screen.getByText("1 (33%)")).toBeDefined();
 });
@@ -62,7 +68,9 @@ test("a vote nobody voted in shows zero, not an error", async () => {
   backend({ [RESULTS]: results(0, 0) });
   renderResults();
 
-  expect(await screen.findByText("0 votes cast")).toBeDefined();
+  expect(
+    await screen.findByText("0 of 10 eligible members voted (0% turnout)"),
+  ).toBeDefined();
   expect(screen.getAllByText("0 (0%)")).toHaveLength(2);
 });
 
@@ -85,5 +93,7 @@ test("a failed load can be retried", async () => {
 
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
 
-  expect(await screen.findByText("3 votes cast")).toBeDefined();
+  expect(
+    await screen.findByText("3 of 10 eligible members voted (30% turnout)"),
+  ).toBeDefined();
 });

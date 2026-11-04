@@ -2,8 +2,10 @@ package com.unswsoc.backend.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -18,14 +20,15 @@ import com.unswsoc.backend.exception.VoteResultsNotReadyException;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
+import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
 import com.unswsoc.backend.repository.VoteTallyRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Vote results (H18CBANANA-28). Executives of the society see live counts; active members see
- * them once the vote has closed. Only totals are returned, never who chose what.
+ * Vote results (H18CBANANA-28). The society's executives and current members see them once the vote
+ * has closed, with turnout. Only totals are returned, never who chose what.
  */
 @Service
 public class VoteResultsService {
@@ -35,15 +38,18 @@ public class VoteResultsService {
 	private final VoteTallyRepository tallies;
 	private final MembershipRepository memberships;
 	private final RoleAssignmentRepository roles;
+	private final VoteParticipationRepository participations;
 	private final Clock clock;
 
 	public VoteResultsService(VoteRepository votes, VoteOptionRepository options, VoteTallyRepository tallies,
-			MembershipRepository memberships, RoleAssignmentRepository roles, Clock clock) {
+			MembershipRepository memberships, RoleAssignmentRepository roles,
+			VoteParticipationRepository participations, Clock clock) {
 		this.votes = votes;
 		this.options = options;
 		this.tallies = tallies;
 		this.memberships = memberships;
 		this.roles = roles;
+		this.participations = participations;
 		this.clock = clock;
 	}
 
@@ -57,16 +63,13 @@ public class VoteResultsService {
 				.orElseThrow(() -> new VoteNotFoundException(voteId));
 		boolean closed = vote.getStatus() == VoteStatus.CLOSED || !now.isBefore(vote.getClosesAt());
 
-		if (!roles.existsByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId)) {
-			boolean member = memberships.findByUserIdAndSocietyId(userId, societyId)
-					.filter(membership -> VoteService.isCurrent(membership, now))
-					.isPresent();
-			if (!member) {
-				throw new NotSocietyMemberException();
-			}
-			if (!closed) {
-				throw new VoteResultsNotReadyException(voteId);
-			}
+		boolean executive = roles.existsByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId);
+		if (!executive && !isCurrentMember(userId, societyId, now)) {
+			throw new NotSocietyMemberException();
+		}
+		// No partial results while the vote is open, for executives too
+		if (!closed) {
+			throw new VoteResultsNotReadyException(voteId);
 		}
 
 		Map<UUID, Long> counts = tallies.countByOption(voteId).stream()
@@ -77,6 +80,31 @@ public class VoteResultsService {
 						counts.getOrDefault(option.getId(), 0L)))
 				.toList();
 		long total = results.stream().mapToLong(OptionResult::votes).sum();
-		return new VoteResultsResponse(vote.getId(), vote.getTitle(), vote.getClosesAt(), closed, total, results);
+		long eligible = eligibleVoters(vote, now);
+		double turnout = eligible == 0 ? 0 : (double) total / eligible;
+		return new VoteResultsResponse(vote.getId(), vote.getTitle(), vote.getClosesAt(), closed, total, eligible,
+				turnout, results);
+	}
+
+	private boolean isCurrentMember(UUID userId, UUID societyId, Instant now) {
+		return memberships.findByUserIdAndSocietyId(userId, societyId)
+				.filter(membership -> VoteService.isCurrent(membership, now))
+				.isPresent();
+	}
+
+	/**
+	 * Who could vote, by the same rule as casting: a current member when the vote closed who joined by the
+	 * cut-off. Everyone who voted counts too, so a membership ending after its ballot can't push turnout over 100%.
+	 */
+	private long eligibleVoters(Vote vote, Instant now) {
+		Instant closedAt = now.isBefore(vote.getClosesAt()) ? now : vote.getClosesAt();
+		Set<UUID> eligible = memberships.findAllBySocietyId(vote.getSociety().getId()).stream()
+				.filter(membership -> VoteService.isCurrent(membership, closedAt)
+						&& !membership.getJoinedAt().isAfter(vote.getEligibilityCutoff()))
+				.map(membership -> membership.getUser().getId())
+				.collect(Collectors.toCollection(HashSet::new));
+		participations.findAllByVoteId(vote.getId())
+				.forEach(participation -> eligible.add(participation.getUser().getId()));
+		return eligible.size();
 	}
 }

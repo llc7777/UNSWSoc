@@ -11,6 +11,8 @@ public record VoteResultsResponse(
 		Instant closesAt,
 		boolean closed,
 		long totalBallots,
+		long eligibleVoters,
+		double turnout,
 		List<OptionResult> options) {
 
 	public record OptionResult(UUID optionId, String label, int position, long votes) {}

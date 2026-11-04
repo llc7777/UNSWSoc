@@ -3,6 +3,7 @@ package com.unswsoc.backend.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.assertj.core.api.Assertions.within;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -135,7 +136,11 @@ class VoteResultsTests {
 	}
 
 	private void ballot(VoteOption option, String voterName) {
-		participations.save(new VoteParticipation(option.getVote(), user(voterName), null));
+		ballotBy(option, user(voterName));
+	}
+
+	private void ballotBy(VoteOption option, User voter) {
+		participations.save(new VoteParticipation(option.getVote(), voter, null));
 		ballots.save(new VoteBallot(option));
 	}
 
@@ -166,14 +171,33 @@ class VoteResultsTests {
 	}
 
 	@Test
-	void executiveSeesLiveCountsWhileTheVoteIsOpen() {
+	void executiveAlsoWaitsUntilTheVoteCloses() {
 		Vote vote = vote("results-live", chess, VoteStatus.OPEN, YESTERDAY, TOMORROW);
 		ballot(option(vote, "Alex", 1), "Results Voter One");
 
-		VoteResultsResponse response = results.results(executive.getId(), chess.getId(), vote.getId());
+		assertThatThrownBy(() -> results.results(executive.getId(), chess.getId(), vote.getId()))
+				.isInstanceOf(VoteResultsNotReadyException.class);
+	}
 
-		assertThat(response.closed()).isFalse();
-		assertThat(response.totalBallots()).isEqualTo(1);
+	@Test
+	void turnoutIsBallotsOutOfEligibleMembers() {
+		Vote vote = vote("results-turnout", chess, VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
+		VoteOption alex = option(vote, "Alex", 1);
+		// Joined after the cut-off: a current member, but never eligible for this vote
+		memberships.save(new Membership(user("Results Late Joiner"), chess, MembershipStatus.ACTIVE, YESTERDAY,
+				END_OF_YEAR));
+		// Voted, then the membership ended before the close: still counted, so turnout can't pass 100%
+		User leaver = user("Results Leaver");
+		memberships.save(new Membership(leaver, chess, MembershipStatus.ACTIVE, JAN, LAST_WEEK.plusSeconds(86_400)));
+		ballotBy(alex, member);
+		ballotBy(alex, leaver);
+
+		VoteResultsResponse response = results.results(member.getId(), chess.getId(), vote.getId());
+
+		// The executive and the member were eligible at the close, plus the leaver who voted
+		assertThat(response.eligibleVoters()).isEqualTo(3);
+		assertThat(response.totalBallots()).isEqualTo(2);
+		assertThat(response.turnout()).isCloseTo(2.0 / 3, within(0.0001));
 	}
 
 	@Test
