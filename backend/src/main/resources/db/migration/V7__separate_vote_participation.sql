@@ -34,3 +34,6 @@ DROP TABLE vote_ballots;
 ALTER TABLE vote_ballots_anonymous RENAME TO vote_ballots;
 ALTER TABLE vote_ballots RENAME CONSTRAINT vote_ballots_anonymous_pkey TO vote_ballots_pkey;
 ALTER TABLE vote_ballots RENAME CONSTRAINT vote_ballots_anonymous_vote_id_fkey TO vote_ballots_vote_id_fkey;
+
+-- Preserve efficient vote tallies after removing the old vote/user unique index.
+CREATE INDEX idx_vote_ballot_vote_option ON vote_ballots (vote_id, option_id);

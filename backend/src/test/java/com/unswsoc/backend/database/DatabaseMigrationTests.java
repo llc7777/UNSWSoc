@@ -262,6 +262,9 @@ class DatabaseMigrationTests {
 					+ "AND contype = 'p' AND conname = 'vote_ballots_pkey'"));
 			assertEquals(1, count(connection, "SELECT count(*) FROM pg_constraint WHERE conrelid = 'vote_ballots'::regclass "
 					+ "AND contype = 'f' AND conname = 'fk_vote_ballot_option'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM pg_indexes WHERE schemaname = '" + schema
+					+ "' AND tablename = 'vote_ballots' AND indexname = 'idx_vote_ballot_vote_option' "
+					+ "AND indexdef LIKE 'CREATE INDEX % USING btree (vote_id, option_id)'"));
 			String participation = "INSERT INTO vote_participations(id,vote_id,user_id,verification_result_id) VALUES ('%s','%s','%s',%s)";
 			assertEquals("23505", assertThrows(SQLException.class, () -> execute(connection, participation.formatted(
 					UUID.randomUUID(), firstVote, firstUser, "NULL"))).getSQLState());

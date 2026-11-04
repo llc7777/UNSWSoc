@@ -9,6 +9,7 @@ import jakarta.persistence.ForeignKey;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinColumns;
 import jakarta.persistence.ManyToOne;
@@ -20,7 +21,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
-@Table(name = "vote_ballots")
+@Table(name = "vote_ballots",
+		indexes = @Index(name = "idx_vote_ballot_vote_option", columnList = "vote_id, option_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class VoteBallot {

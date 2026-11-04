@@ -310,7 +310,8 @@ It does not retain a cast timestamp. Its unique `(vote_id, user_id)` key prevent
 voter, proof, participation ID or timestamp. Casting writes both records in the
 same database transaction; the existing vote lock also serializes ballot casting
 with executive edits. Results count anonymous ballots, while the owner-only voted
-status uses participation.
+status uses participation. A `(vote_id, option_id)` index supports vote counts and
+per-option tallies without restoring identity fields.
 
 V7 backfills participation without retaining cast timestamps and rebuilds the ballot
 table with independent random IDs in shuffled insertion order. It preserves
@@ -319,10 +320,22 @@ remain unchanged. Existing backups, WAL or previously exported data may retain t
 old links. Future writes still share a database transaction, so PostgreSQL system
 metadata such as `xmin` and physical row order can correlate participation and
 choices. The optional verification reference also leads to a verification time.
-This change provides application-record separation and removes explicit cast-time
-and historical row-order links. It does not guarantee secrecy from unrestricted
-database access or erase historical copies. The team must agree that acceptance
-boundary before treating criterion 4 as satisfied. See the PostgreSQL
+The chosen scope for criterion 4 is separation of persisted application records
+and API responses: the modeled ballot fields and supported stored-record service/API
+queries do not store or expose a per-member choice mapping. The casting process
+necessarily receives the caller and their choice, so a malicious application
+process is not covered either. Raw-table readers and database
+operators are outside this scope, even if their access is SELECT-only rather than
+superuser access. This is not a guarantee of anonymity against database access or
+historical copies. Keep participation and choice writes atomic so a failed cast
+cannot leave a counted choice without participation, or participation without a choice.
+
+This limit was confirmed on disposable PostgreSQL 18.6 with the actual migrations
+and two synthetic post-migration cast transactions. A SELECT-only, non-superuser
+reader joined the rows by vote and matching `xmin`, recovering both voter/choice
+pairs despite independent IDs and no cast timestamps. This SQL-level check used
+the same paired-insert transaction boundary as casting; it did not run an HTTP
+wallet flow. See the PostgreSQL
 [system-column documentation](https://www.postgresql.org/docs/current/ddl-system-columns.html).
 V7 is provisional until checked against dev immediately before merge. Stop
 application writers during this schema upgrade and deploy matching application
@@ -331,7 +344,7 @@ code together; old code still writes the removed ballot columns.
 Casting and wallet-proof support use participation for duplicate checks and
 verification, and save each choice in the same transaction. The nullable `castAt`
 receipt field returns `null`; neither table stores a cast timestamp. Keep #27 open
-until the integrated flow passes acceptance and the team agrees the secrecy boundary.
+until the integrated flow passes acceptance within the chosen application-level scope.
 
 springdoc-openapi discovers existing Spring MVC controllers automatically. Development
 Swagger and JSON documentation use the URLs above; production profiles disable them.
@@ -668,6 +681,7 @@ process; multiple replicas require shared admission state or equivalent gateway 
 | `vote_options` | `uk_vote_option_id_vote` | UNIQUE (`id`, `vote_id`) |
 | `vote_options` | CHECK | `position >= 1` |
 | `vote_participations` | `uk_vote_participation_vote_user` | UNIQUE (`vote_id`, `user_id`) |
+| `vote_ballots` | `idx_vote_ballot_vote_option` | INDEX (`vote_id`, `option_id`) |
 | `vote_ballots` | `fk_vote_ballot_option` | FOREIGN KEY (`option_id`, `vote_id`) REFERENCES `vote_options(id, vote_id)` |
 | `membership_issuance_jobs` | `uk_issuance_job_application` | UNIQUE (`application_id`) |
 | `membership_issuance_jobs` | `idx_issuance_job_waiting` | INDEX (`status`, `queued_at`) |
