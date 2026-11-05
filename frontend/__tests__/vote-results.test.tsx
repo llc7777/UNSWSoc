@@ -43,6 +43,7 @@ const results =
       totalBallots: emma + alice,
       eligibleVoters: eligible,
       turnout: eligible === 0 ? 0 : (emma + alice) / eligible,
+      eligibleCountedAt: "2026-11-01T00:01:00Z",
       options: [
         { optionId: "o-1", label: "Emma", position: 1, votes: emma },
         { optionId: "o-2", label: "Alice", position: 2, votes: alice },
@@ -96,4 +97,39 @@ test("a failed load can be retried", async () => {
   expect(
     await screen.findByText("3 of 10 eligible members voted (30% turnout)"),
   ).toBeDefined();
+});
+
+test("a vote closed before eligible counts were saved shows no turnout", async () => {
+  backend({
+    [RESULTS]: () =>
+      json({
+        voteId: "v-1",
+        title: "Who should be president?",
+        closesAt: "2026-11-01T00:00:00Z",
+        closed: true,
+        totalBallots: 3,
+        eligibleVoters: null,
+        turnout: null,
+        eligibleCountedAt: null,
+        options: [
+          { optionId: "o-1", label: "Emma", position: 1, votes: 2 },
+          { optionId: "o-2", label: "Alice", position: 2, votes: 1 },
+        ],
+      }),
+  });
+  renderResults();
+
+  expect(
+    await screen.findByText(
+      "3 votes cast. Turnout wasn't recorded for this vote.",
+    ),
+  ).toBeDefined();
+  expect(screen.getByText("2 (67%)")).toBeDefined();
+});
+
+test("says when the eligible members were counted", async () => {
+  backend({ [RESULTS]: results(2, 1) });
+  renderResults();
+
+  expect(await screen.findByText(/^Eligible members counted /)).toBeDefined();
 });

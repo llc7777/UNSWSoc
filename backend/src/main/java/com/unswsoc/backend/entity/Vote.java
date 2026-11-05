@@ -60,9 +60,17 @@ public class Vote {
 	@Column(nullable = false, length = 20)
 	private VoteStatus status;
 
-	// Saved once the vote has closed, so later membership changes can't move its turnout (H18CBANANA-28)
+	// Saved once the vote has closed, with when it was counted, so later membership changes can't move its
+	// turnout (H18CBANANA-28). Only ever set through VoteRepository.recordEligibleCount, which writes it once.
 	@Column(name = "eligible_voters")
 	private Integer eligibleVoters;
+
+	@Column(name = "eligible_counted_at")
+	private Instant eligibleCountedAt;
+
+	// Closed before counts were saved: turnout stays unknown rather than rebuilt from today's memberships
+	@Column(name = "eligible_count_unknown", nullable = false)
+	private boolean eligibleCountUnknown;
 
 	public Vote(String slug, Society society, String title, String description,
 			Instant opensAt, Instant closesAt, Instant eligibilityCutoff, VoteStatus status) {
@@ -80,14 +88,13 @@ public class Vote {
 		validateDates();
 	}
 
-	/** Keeps the first count only: who could vote is fixed once the vote has closed. */
-	public void recordEligibleVoters(int count) {
-		if (eligibleVoters == null) {
-			eligibleVoters = count;
-		}
-	}
-
 	public void revise(String title, String description, Instant opensAt, Instant closesAt, Instant eligibilityCutoff) {
+		// A new close time or cut-off changes who could vote, so any saved count no longer applies
+		if (!this.closesAt.equals(closesAt) || !this.eligibilityCutoff.equals(eligibilityCutoff)) {
+			this.eligibleVoters = null;
+			this.eligibleCountedAt = null;
+			this.eligibleCountUnknown = false;
+		}
 		this.title = Objects.requireNonNull(title, "title is required");
 		this.description = Objects.requireNonNull(description, "description is required");
 		this.opensAt = Objects.requireNonNull(opensAt, "opensAt is required");

@@ -37,6 +37,7 @@ import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
 import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -89,6 +90,9 @@ class VoteResultsTests {
 
 	@Autowired
 	private VoteRepository votes;
+
+	@Autowired
+	private EntityManager entityManager;
 
 	@Autowired
 	private VoteOptionRepository options;
@@ -195,9 +199,10 @@ class VoteResultsTests {
 		VoteResultsResponse response = results.results(member.getId(), chess.getId(), vote.getId());
 
 		// The executive and the member were eligible at the close, plus the leaver who voted
-		assertThat(response.eligibleVoters()).isEqualTo(3);
+		assertThat(response.eligibleVoters()).isEqualTo(3L);
 		assertThat(response.totalBallots()).isEqualTo(2);
 		assertThat(response.turnout()).isCloseTo(2.0 / 3, within(0.0001));
+		assertThat(response.eligibleCountedAt()).isEqualTo(NOW);
 	}
 
 	@Test
@@ -238,14 +243,14 @@ class VoteResultsTests {
 		// Eligible when the vote closed, but didn't vote
 		Membership abstainer = memberships.save(new Membership(user("Results Abstainer"), chess,
 				MembershipStatus.ACTIVE, JAN, END_OF_YEAR));
-		assertThat(results.results(member.getId(), chess.getId(), vote.getId()).eligibleVoters()).isEqualTo(3);
+		assertThat(results.results(member.getId(), chess.getId(), vote.getId()).eligibleVoters()).isEqualTo(3L);
 
 		// Renewing after the close moves joinedAt past the cut-off, which used to drop them from this vote
 		abstainer.renew(NOW, END_OF_YEAR);
 		memberships.saveAndFlush(abstainer);
 
 		VoteResultsResponse response = results.results(member.getId(), chess.getId(), vote.getId());
-		assertThat(response.eligibleVoters()).isEqualTo(3);
+		assertThat(response.eligibleVoters()).isEqualTo(3L);
 		assertThat(response.turnout()).isCloseTo(1.0 / 3, within(0.0001));
 	}
 
@@ -258,6 +263,57 @@ class VoteResultsTests {
 
 		assertThat(votes.findById(closed.getId()).orElseThrow().getEligibleVoters()).isEqualTo(2);
 		assertThat(votes.findById(open.getId()).orElseThrow().getEligibleVoters()).isNull();
+	}
+
+	@Test
+	void reopeningAVoteClearsItsSavedCount() {
+		Vote vote = vote("results-reopened", chess, VoteStatus.OPEN, LAST_WEEK, YESTERDAY);
+		option(vote, "Alex", 1);
+		results.results(member.getId(), chess.getId(), vote.getId());
+		Vote counted = votes.findById(vote.getId()).orElseThrow();
+		assertThat(counted.getEligibleVoters()).isEqualTo(2);
+
+		// An edit that moves the close time means a different group could vote, so the count starts again
+		counted.revise(counted.getTitle(), counted.getDescription(), counted.getOpensAt(), TOMORROW,
+				counted.getEligibilityCutoff());
+		votes.saveAndFlush(counted);
+
+		Vote reopened = votes.findById(vote.getId()).orElseThrow();
+		assertThat(reopened.getEligibleVoters()).isNull();
+		assertThat(reopened.getEligibleCountedAt()).isNull();
+	}
+
+	@Test
+	void voteClosedBeforeCountsWereSavedShowsNoTurnout() {
+		Vote vote = vote("results-unknown", chess, VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
+		ballotBy(option(vote, "Alex", 1), member);
+		// What V14 does for votes that had already closed
+		entityManager.flush();
+		entityManager.createNativeQuery("UPDATE votes SET eligible_count_unknown = TRUE WHERE id = :id")
+				.setParameter("id", vote.getId())
+				.executeUpdate();
+		entityManager.clear();
+
+		VoteResultsResponse response = results.results(member.getId(), chess.getId(), vote.getId());
+
+		assertThat(response.totalBallots()).isEqualTo(1);
+		assertThat(response.eligibleVoters()).isNull();
+		assertThat(response.turnout()).isNull();
+		assertThat(response.eligibleCountedAt()).isNull();
+		results.recordClosedVotes();
+		assertThat(votes.findById(vote.getId()).orElseThrow().getEligibleVoters()).isNull();
+	}
+
+	@Test
+	void savedCountIsWriteOnce() {
+		Vote vote = vote("results-write-once", chess, VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
+
+		assertThat(votes.recordEligibleCount(vote.getId(), 5, NOW)).isEqualTo(1);
+		assertThat(votes.recordEligibleCount(vote.getId(), 9, NOW)).isZero();
+
+		Vote saved = votes.findById(vote.getId()).orElseThrow();
+		assertThat(saved.getEligibleVoters()).isEqualTo(5);
+		assertThat(saved.getEligibleCountedAt()).isEqualTo(NOW);
 	}
 
 	@Test

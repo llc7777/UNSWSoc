@@ -10,6 +10,7 @@ import com.unswsoc.backend.entity.VoteStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -30,9 +31,17 @@ public interface VoteRepository extends JpaRepository<Vote, UUID> {
 	/** Closed votes (by status or close time) whose eligible-voter count hasn't been saved yet (H18CBANANA-28). */
 	@Query("""
 			SELECT vote FROM Vote vote
-			WHERE vote.eligibleVoters IS NULL
+			WHERE vote.eligibleVoters IS NULL AND vote.eligibleCountUnknown = false
 			AND (vote.status = :closed OR (vote.status = :open AND vote.closesAt <= :now))
 			""")
 	List<Vote> findClosedWithoutEligibleCount(@Param("open") VoteStatus open, @Param("closed") VoteStatus closed,
 			@Param("now") Instant now);
+
+	/** Saves the count only if none is saved yet, so concurrent readers and the job can't overwrite each other. */
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("""
+			UPDATE Vote vote SET vote.eligibleVoters = :count, vote.eligibleCountedAt = :at
+			WHERE vote.id = :id AND vote.eligibleVoters IS NULL AND vote.eligibleCountUnknown = false
+			""")
+	int recordEligibleCount(@Param("id") UUID id, @Param("count") int count, @Param("at") Instant at);
 }

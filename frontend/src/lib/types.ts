@@ -256,9 +256,12 @@ export type VoteResultsResponse = {
   closesAt: string;
   closed: boolean;
   totalBallots: number;
-  eligibleVoters: number;
+  /** Null for a vote that closed before eligible counts were saved */
+  eligibleVoters: number | null;
   /** Ballots out of eligible voters, from 0 to 1 */
-  turnout: number;
+  turnout: number | null;
+  /** When the eligible count was taken */
+  eligibleCountedAt: string | null;
   options: {
     optionId: string;
     label: string;

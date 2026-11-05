@@ -81,19 +81,32 @@ public class VoteResultsService {
 						counts.getOrDefault(option.getId(), 0L)))
 				.toList();
 		long total = results.stream().mapToLong(OptionResult::votes).sum();
-		// Saved on the first read after closing if the job hasn't got to it yet
-		if (vote.getEligibleVoters() == null) {
-			vote.recordEligibleVoters(countEligible(vote, now));
+		Vote counted = withEligibleCount(vote, now);
+		if (counted.isEligibleCountUnknown()) {
+			return new VoteResultsResponse(counted.getId(), counted.getTitle(), counted.getClosesAt(), closed, total,
+					null, null, null, results);
 		}
-		long eligible = vote.getEligibleVoters();
+		long eligible = counted.getEligibleVoters();
 		double turnout = eligible == 0 ? 0 : (double) total / eligible;
-		return new VoteResultsResponse(vote.getId(), vote.getTitle(), vote.getClosesAt(), closed, total, eligible,
-				turnout, results);
+		return new VoteResultsResponse(counted.getId(), counted.getTitle(), counted.getClosesAt(), closed, total,
+				eligible, turnout, counted.getEligibleCountedAt(), results);
+	}
+
+	/**
+	 * The vote with its eligible count, saving one on the first read after closing if the job hasn't yet. The save
+	 * is write-once in the database, so whichever reader or job run gets there first is the count everyone sees.
+	 */
+	private Vote withEligibleCount(Vote vote, Instant now) {
+		if (vote.isEligibleCountUnknown() || vote.getEligibleVoters() != null) {
+			return vote;
+		}
+		votes.recordEligibleCount(vote.getId(), countEligible(vote, now), now);
+		return votes.findById(vote.getId()).orElseThrow();
 	}
 
 	private boolean isCurrentMember(UUID userId, UUID societyId, Instant now) {
 		return memberships.findByUserIdAndSocietyId(userId, societyId)
-				.filter(membership -> VoteService.isCurrent(membership, now))
+				.filter(membership -> membership.isCurrentAt(now))
 				.isPresent();
 	}
 
@@ -104,7 +117,7 @@ public class VoteResultsService {
 	private int countEligible(Vote vote, Instant now) {
 		Instant closedAt = now.isBefore(vote.getClosesAt()) ? now : vote.getClosesAt();
 		Set<UUID> eligible = memberships.findAllBySocietyId(vote.getSociety().getId()).stream()
-				.filter(membership -> VoteService.isCurrent(membership, closedAt)
+				.filter(membership -> membership.isCurrentAt(closedAt)
 						&& !membership.getJoinedAt().isAfter(vote.getEligibilityCutoff()))
 				.map(membership -> membership.getUser().getId())
 				.collect(Collectors.toCollection(HashSet::new));
@@ -119,7 +132,7 @@ public class VoteResultsService {
 	public int recordClosedVotes() {
 		Instant now = clock.instant();
 		List<Vote> closed = votes.findClosedWithoutEligibleCount(VoteStatus.OPEN, VoteStatus.CLOSED, now);
-		closed.forEach(vote -> vote.recordEligibleVoters(countEligible(vote, now)));
+		closed.forEach(vote -> votes.recordEligibleCount(vote.getId(), countEligible(vote, now), now));
 		return closed.size();
 	}
 }
