@@ -137,6 +137,14 @@ PENDING-only unique index. Existing rows and identifiers are retained.
 `V3__sprint2_schema.sql` adds ordered society links without changing existing
 society descriptions, categories or role assignments.
 
+`V10__opaque_student_identifiers.sql` widens only `users.student_id` to
+`varchar(128)` for the published Education sign-in contract. Existing IDs, nulls,
+case and unique-index semantics are preserved. V10 has already been exercised in
+the isolated acceptance database and its filename and SQL stay unchanged. Coordinate
+pending lower migration versions before this reaches a shared database: apply them
+first, or renumber those still-unapplied migrations above the latest applied version.
+Recheck the inventory before merging. Existing dev migration SQL is unchanged.
+
 Create future schema changes as a new `V<number>__description.sql` under
 `backend/src/main/resources/db/migration/`. Never edit an applied version: Flyway
 checksums protect history. Test both a fresh database and an upgrade from the
@@ -367,7 +375,7 @@ erDiagram
         timestamptz created_at
         varchar(100) display_name
         varchar(254) email UK
-        varchar(20) student_id UK "nullable"
+        varchar(128) student_id UK "nullable"
         varchar(20) status
         timestamptz updated_at
     }
@@ -529,6 +537,13 @@ The portal checks the exact Education credential type, definition and version,
 request profile, disclosure paths, key pins and evidence delivery deadline before
 returning verified claims. Evidence stays in memory and is never persisted or
 logged. The account namespace belongs to this one pinned issuer and institution.
+Student identifiers are opaque, case-sensitive strings of 1 to 128 UTF-16 code
+units. Account lookup preserves them exactly, including internal spaces and case.
+Surrounding JavaScript whitespace, C0/DEL controls and malformed Unicode are refused
+before account access. They are not required to be zIDs. The simulated wallet
+uses the same identifier rules and preserves case. The single pinned authority
+makes the local identifier namespace unambiguous.
+
 Do not switch to another issuer or institution against an existing account database
 without an account migration. Supporting multiple issuers requires issuer-scoped
 account keys first.
@@ -561,7 +576,7 @@ process; multiple replicas require shared admission state or equivalent gateway 
 | `users` | `created_at` | `timestamp(6) with time zone` | No |  |
 | `users` | `display_name` | `varchar(100)` | No |  |
 | `users` | `email` | `varchar(254)` | No | UNIQUE |
-| `users` | `student_id` | `varchar(20)` | Yes | UNIQUE |
+| `users` | `student_id` | `varchar(128)` | Yes | UNIQUE |
 | `users` | `status` | `varchar(20)` | No |  |
 | `users` | `updated_at` | `timestamp(6) with time zone` | No |  |
 | `societies` | `id` | `uuid` | No | PK |

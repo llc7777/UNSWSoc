@@ -1,5 +1,6 @@
 package com.unswsoc.backend.vc;
 
+import com.unswsoc.backend.identity.StudentIdentifier;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
@@ -153,6 +154,9 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 			return PresentationResult.refused(PresentationStatus.EXPIRED, "EVIDENCE_STALE", false);
 		}
 		String studentId = profile.disclosesStudentId() ? (String) claims.get("student_id") : null;
+		if (profile.disclosesStudentId() && !StudentIdentifier.isValid(studentId)) {
+			return PresentationResult.refused(PresentationStatus.INVALID, "STUDENT_ID_INVALID", false);
+		}
 		// Only the pinned issuer can reach account lookup. A second issuer must never share this namespace.
 		return PresentationResult.valid(new VerifiedClaims(trust.institutionId(), studentId), false);
 	}

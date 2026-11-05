@@ -1,5 +1,6 @@
 package com.unswsoc.backend.service;
 
+import com.unswsoc.backend.identity.StudentIdentifier;
 import com.unswsoc.backend.config.RequestIdFilter;
 import com.unswsoc.backend.config.RoleAuthorities;
 import com.unswsoc.backend.config.SessionUser;
@@ -134,9 +135,9 @@ public class AuthService {
 		}
 
 		String studentId = result.claims().studentId();
-		if (studentId == null || studentId.isBlank()) {
-			// VALID but the student ID was not disclosed: nothing to build an account on.
-			throw refuse(RefusalReason.UNVERIFIABLE, "STUDENT_ID_MISSING",
+		if (!StudentIdentifier.isValid(studentId)) {
+			// Refuse invalid claims before account, role, verification or authentication effects.
+			throw refuse(RefusalReason.UNVERIFIABLE, "STUDENT_ID_INVALID",
 					coordinator.clear(session.getId(), requestId) ? session : null);
 		}
 
