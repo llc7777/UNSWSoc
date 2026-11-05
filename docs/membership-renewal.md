@@ -3,9 +3,9 @@
 **Acceptance status: partial; real-wallet acceptance is blocked.** The renewal
 adapter, approval flow, recovery and credential-reference rotation are implemented.
 End-to-end #29 remains blocked until issuance, renewal, predecessor retirement and
-subsequent verification pass on the supported wallet. The initial issuance
-integration depends on MR !51 and binds only a confirmed real receipt for the exact
-current credential reference and membership term.
+subsequent verification pass on the supported wallet. This integration uses the
+merged initial delivery flow from MR !51 and binds only a confirmed real receipt
+for the exact current credential reference and membership term.
 Automated tests and simulator results do not mark this story Done.
 
 A current member opens **Renew membership** from their memberships page. The
@@ -103,7 +103,7 @@ and the separate [proof configuration](membership-proof.md) for registration and
 verification. Management tokens, private idempotency keys and provider metadata
 never belong in browser settings, logs, commits or public MR descriptions.
 
-**Initial issuance remains a prerequisite.** MR !51 supplies the separate delivery
+**Initial issuance is merged.** MR !51 supplies the separate delivery
 flow. Its persisted, provider-confirmed real issuance attempts freeze the effective
 credential reference and source membership dates. Renewal eligibility resolves a
 single matching receipt without changing membership state. A renewal request then
@@ -128,9 +128,10 @@ because no replacement reference exists yet.
 
 ## Migration and merge ordering
 
-The renewal schema is `V13__membership_renewal.sql`. Dev already contains V7 ballot
-separation, V8 membership revocation and V9 society suspension. The pending !51
-stack reserves V10, V11 and V12; !81 inherits this same V13 migration rather than
+The renewal schema is `V13__membership_renewal.sql`. Dev contains V7 ballot
+separation, V8 membership revocation and V9 society suspension, followed by the
+independently merged V10 identifier, V11 founder and V12 issuance-attempt migrations
+from !68, !50 and !51. MR !81 inherits this same V13 migration rather than
 introducing a competing version. The pending vote-results and event-management
 MRs use V14 and V15. V13 therefore remains the renewal allocation, after the
 currently applied dev tip and before those later feature migrations.
@@ -144,7 +145,7 @@ needs a separately reviewed reconciliation before upgrade; the V7/V9/V12 upgrade
 do not claim to repair that history.
 
 The existing migration tests cover preserved data and strict ordering from V7,
-current-dev V9 and the actual !51 V12 schema, including existing revocation and
+V9 and the actual merged V12 issuance schema, including existing revocation and
 suspension metadata. The integration also exercises a confirmed real initial
 issuance receipt becoming the renewal predecessor, followed by rejection of that
 receipt after a rejoin. These checks do not establish physical-wallet compatibility.
