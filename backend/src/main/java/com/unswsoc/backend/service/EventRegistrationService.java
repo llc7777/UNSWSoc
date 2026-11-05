@@ -54,12 +54,13 @@ public class EventRegistrationService {
 
 	@Transactional
 	public EventResponse register(UUID userId, UUID societyId, UUID eventId) {
-		Instant now = clock.instant();
-		// A suspended society's events take no registrations (H18CBANANA-33)
+		// A suspended society's events take no registrations
 		EventService.activeSociety(societies, societyId);
 		// Locked, so two students can't both take the last place, and an edit or cancel waits for this
 		Event event = events.findByIdAndSocietyId(eventId, societyId)
 				.orElseThrow(() -> new EventNotFoundException(eventId));
+		// Read after the locks: waiting behind an edit or another registration can take us past the start
+		Instant now = clock.instant();
 		if (event.getStatus() != EventStatus.PUBLISHED || !event.getStartsAt().isAfter(now)) {
 			throw new EventLockedException(eventId);
 		}
