@@ -1,4 +1,5 @@
 import { apiFetch } from "./api";
+import { isDateString as date, isObject as object } from "./validate";
 
 export const MEMBERSHIP_CLAIMS = [
   "membership_id",
@@ -29,14 +30,6 @@ export type SimulationOutcome =
   | "INVALID"
   | "WRONG_SOCIETY"
   | "SERVICE_UNAVAILABLE";
-
-function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function date(value: unknown): value is string {
-  return typeof value === "string" && Number.isFinite(Date.parse(value));
-}
 
 function safeWalletUri(value: unknown, simulated: boolean): value is string {
   if (typeof value !== "string") return false;
