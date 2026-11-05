@@ -1,5 +1,6 @@
 package com.unswsoc.backend.entity;
 
+import com.unswsoc.backend.identity.StudentIdentifier;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -47,8 +48,8 @@ public class User {
 	@Column(nullable = false, length = 254)
 	private String email;
 
-	/** The zID disclosed by EDU_VC at sign-in. Null for users who have not signed in that way. */
-	@Column(name = "student_id", unique = true, length = 20)
+	/** The exact student identifier disclosed by EDU_VC at sign-in. Null for users who have not signed in that way. */
+	@Column(name = "student_id", unique = true, length = StudentIdentifier.MAX_LENGTH)
 	private String studentId;
 
 	@Enumerated(EnumType.STRING)
@@ -73,24 +74,20 @@ public class User {
 	/**
 	 * Account created on first sign-in. The sign-in profile discloses only the student ID, which is
 	 * private, so neither the display name nor the email may be derived from it: any screen that lists
-	 * names would otherwise expose zIDs. Both columns are NOT NULL (and ddl-auto=update cannot relax
+	 * names would otherwise expose student identifiers. Both columns are NOT NULL (and ddl-auto=update cannot relax
 	 * that), so they hold non-identifying placeholders until the user sets real values. The email is
 	 * unique per user, and ".invalid" can never be delivered to.
 	 */
 	public static User forStudentId(String studentId) {
-		if (studentId == null || studentId.isBlank()) {
-			throw new IllegalArgumentException("studentId must not be blank");
-		}
+		StudentIdentifier.requireValid(studentId);
 		User user = new User(PLACEHOLDER_DISPLAY_NAME, UUID.randomUUID() + "@unsw.invalid", UserStatus.ACTIVE);
 		user.studentId = studentId;
 		return user;
 	}
 
-	/** Links an account that was created another way (the demo seed data) to the zID it signs in with. */
+	/** Links an account created another way (the demo seed data) to its exact student identifier. */
 	public void linkStudentId(String studentId) {
-		if (studentId == null || studentId.isBlank()) {
-			throw new IllegalArgumentException("studentId must not be blank");
-		}
+		StudentIdentifier.requireValid(studentId);
 		if (this.studentId != null) {
 			throw new IllegalStateException("This account already has a student ID");
 		}

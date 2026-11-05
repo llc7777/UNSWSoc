@@ -153,7 +153,9 @@ class BallotServiceTests {
 	private CredentialVerificationResult proved(User voter, Vote forVote) {
 		CredentialVerificationResult proof = verifications.save(new CredentialVerificationResult(voter, null,
 				VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.VALID, NOW));
-		proofs.allow(voter.getId(), forVote.getId(), proof.getId());
+		Membership membership = memberships.findByUserIdAndSocietyId(voter.getId(), forVote.getSociety().getId())
+				.orElseThrow();
+		proofs.allow(voter.getId(), forVote.getId(), proof.getId(), membership.getEffectiveCredentialReference());
 		return proof;
 	}
 
@@ -294,6 +296,32 @@ class BallotServiceTests {
 	private void assertStoredPairs(Vote forVote, long expected) {
 		assertThat(castParticipations.countByVoteId(forVote.getId())).isEqualTo(expected);
 		assertThat(castBallots.countByVoteId(forVote.getId())).isEqualTo(expected);
+	}
+
+	@Test
+	void renewalInvalidatesAnAlreadyVerifiedProofAndPreservesContinuousVotingEligibility() {
+		Membership membership = memberships.findByUserIdAndSocietyId(member.getId(), chess.getId()).orElseThrow();
+		CredentialVerificationResult previousProof = proved(member, vote);
+		membership.activateRenewal(END_OF_YEAR.plusSeconds(86_400), java.util.UUID.randomUUID(),
+				"renewed-issuance", NOW);
+		memberships.saveAndFlush(membership);
+
+		assertThatThrownBy(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()))
+				.isInstanceOf(VotingProofRequiredException.class);
+		assertStoredPairs(vote, 0);
+		assertThat(castParticipations.findByVoteIdAndUserId(vote.getId(), member.getId())).isEmpty();
+		assertThat(membership.getJoinedAt()).isEqualTo(JAN);
+		CredentialVerificationResult replacementProof = proved(member, vote);
+		MyBallotResponse response = ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId());
+		assertThat(response.voted()).isTrue();
+		assertThat(response.castAt()).isNull();
+		assertStoredPairs(vote, 1);
+		var participation = castParticipations.findByVoteIdAndUserId(vote.getId(), member.getId()).orElseThrow();
+		assertThat(participation.getVerificationResult().getId()).isEqualTo(replacementProof.getId())
+				.isNotEqualTo(previousProof.getId());
+		var ballot = castBallots.findAllByVoteId(vote.getId()).getFirst();
+		assertThat(ballot.getId()).isNotEqualTo(participation.getId());
+		assertThat(ballot.getOption().getId()).isEqualTo(alex.getId());
 	}
 
 	@Test

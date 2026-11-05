@@ -104,7 +104,7 @@ class VotingProofServiceTest {
 		// A mock doesn't run Membership.isCurrentAt, so say what the real rule gives for this status and start
 		when(member.isCurrentAt(any())).thenReturn(status == MembershipStatus.ACTIVE && !joinedAt.isAfter(NOW));
 		when(member.getExpiresAt()).thenReturn(NOW.plusSeconds(30 * 86_400));
-		when(memberships.findById(MEMBERSHIP)).thenReturn(Optional.of(member));
+		when(memberships.findByEffectiveCredentialReference(MEMBERSHIP)).thenReturn(Optional.of(member));
 		return club;
 	}
 
@@ -116,7 +116,7 @@ class VotingProofServiceTest {
 		MembershipProofResult result = service.result(VOTER, SOCIETY, VOTE, REQUEST);
 
 		assertThat(result.status()).isEqualTo(MembershipProofResult.Status.VERIFIED);
-		verify(proofs).record(VOTER, VOTE, savedProof);
+		verify(proofs).record(VOTER, VOTE, savedProof, MEMBERSHIP);
 		verify(checkLog).record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.PASSED,
 				CredentialCheckLog.VERIFIED, VOTER, SOCIETY, null);
 	}
@@ -130,7 +130,7 @@ class VotingProofServiceTest {
 
 		assertThat(result.status()).isEqualTo(MembershipProofResult.Status.REFUSED);
 		assertThat(result.reasonCode()).isEqualTo("NOT_VOTERS_MEMBERSHIP");
-		verify(proofs, never()).record(any(), any(), any());
+		verify(proofs, never()).record(any(), any(), any(), any());
 	}
 
 	@Test
@@ -139,7 +139,7 @@ class VotingProofServiceTest {
 		walletAnswers("VALID");
 
 		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("SOCIETY_MISMATCH");
-		verify(proofs, never()).record(any(), any(), any());
+		verify(proofs, never()).record(any(), any(), any(), any());
 	}
 
 	@Test
@@ -149,7 +149,7 @@ class VotingProofServiceTest {
 		walletAnswers("VALID");
 
 		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("SOCIETY_SUSPENDED");
-		verify(proofs, never()).record(any(), any(), any());
+		verify(proofs, never()).record(any(), any(), any(), any());
 	}
 
 	@Test
@@ -168,7 +168,7 @@ class VotingProofServiceTest {
 		membership(VOTER, SOCIETY, MembershipStatus.ACTIVE, NOW.minusSeconds(3600));
 		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("JOINED_AFTER_CUTOFF");
 
-		verify(proofs, never()).record(any(), any(), any());
+		verify(proofs, never()).record(any(), any(), any(), any());
 	}
 
 	@Test
@@ -179,7 +179,7 @@ class VotingProofServiceTest {
 		service.result(VOTER, SOCIETY, VOTE, REQUEST);
 
 		InOrder order = inOrder(proofs, store);
-		order.verify(proofs).record(VOTER, VOTE, savedProof);
+		order.verify(proofs).record(VOTER, VOTE, savedProof, MEMBERSHIP);
 		order.verify(store).release(eq(VOTER), eq(VOTE), eq(REQUEST), any(), any(), eq(true));
 	}
 
@@ -195,7 +195,7 @@ class VotingProofServiceTest {
 		assertThat(result.reasonCode()).isEqualTo("PROOF_NOT_RECORDED");
 		verify(store).release(eq(VOTER), eq(VOTE), eq(REQUEST), any(), any(), eq(false));
 		verify(store, never()).release(eq(VOTER), eq(VOTE), eq(REQUEST), any(), any(), eq(true));
-		verify(proofs, never()).record(any(), any(), any());
+		verify(proofs, never()).record(any(), any(), any(), any());
 	}
 
 	@Test

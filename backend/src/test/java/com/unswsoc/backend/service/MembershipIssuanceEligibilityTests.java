@@ -183,7 +183,7 @@ class MembershipIssuanceEligibilityTests {
 	void applicationMustStillBeApproved() {
 		application.reject(executive, NOW);
 		entityManager.flush();
-		assertThat(eligibility.check(job.getId())).isEqualTo(MembershipIssuanceEligibility.APPLICATION_NOT_APPROVED);
+		assertThat(eligibility.check(job.getId())).isEqualTo(MembershipIssuanceEligibility.SOURCE_NOT_APPROVED);
 	}
 
 	@Test

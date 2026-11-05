@@ -249,6 +249,27 @@ export type ExecutiveSocietyResponse = {
   suspensionReason: string | null;
 };
 
+/** GET .../votes/{voteId}/results (H18CBANANA-28). Totals only, never who chose what. */
+export type VoteResultsResponse = {
+  voteId: string;
+  title: string;
+  closesAt: string;
+  closed: boolean;
+  totalBallots: number;
+  /** Null for a vote that closed before eligible counts were saved */
+  eligibleVoters: number | null;
+  /** Ballots out of eligible voters, from 0 to 1 */
+  turnout: number | null;
+  /** When the eligible count was taken */
+  eligibleCountedAt: string | null;
+  options: {
+    optionId: string;
+    label: string;
+    position: number;
+    votes: number;
+  }[];
+};
+
 // Society events (H18CBANANA-21). Registering for one is H18CBANANA-22.
 
 /** Who may register: the society's active members, or any current student */

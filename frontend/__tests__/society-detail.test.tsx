@@ -209,11 +209,11 @@ test("an expired member can apply to renew", async () => {
 
   expect(
     await screen.findByText(
-      "Your membership expired on 31 Dec 2026. Apply again to renew it.",
+      "Your membership expired on 31 Dec 2026. Apply again to rejoin this society.",
     ),
   ).toBeDefined();
   expect(screen.getByText("Expired")).toBeDefined();
-  const renew = screen.getByRole("button", { name: "Apply to renew" });
+  const renew = screen.getByRole("button", { name: "Apply to rejoin" });
   await vi.waitFor(() => expect(renew.hasAttribute("disabled")).toBe(false));
 });
 
@@ -350,7 +350,7 @@ test("an open page shows the membership as expired once it ends", async () => {
   ).toBeDefined();
   expect(
     await screen.findByText(
-      "Your membership expired on 31 Dec 2026. Apply again to renew it.",
+      "Your membership expired on 31 Dec 2026. Apply again to rejoin this society.",
       {},
       { timeout: 3000 },
     ),
@@ -439,6 +439,54 @@ test("an open vote on the society page takes a ballot", async () => {
 
   expect(await screen.findByLabelText("Emma")).toBeDefined();
   expect(screen.getByRole("button", { name: "Cast vote" })).toBeDefined();
+});
+
+test("a closed vote on the society page shows its results", async () => {
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([application("APPROVED")]),
+    "GET /api/societies/chess-id/votes": () =>
+      json([
+        {
+          voteId: "v-1",
+          societyId: "chess-id",
+          title: "Who should be president?",
+          description: "",
+          opensAt: "2020-01-01T00:00:00Z",
+          closesAt: "2020-01-08T00:00:00Z",
+          eligibilityCutoff: "2020-01-01T00:00:00Z",
+          status: "CLOSED",
+          options: [
+            { optionId: "o-1", label: "Emma", position: 1 },
+            { optionId: "o-2", label: "Alice", position: 2 },
+          ],
+          ballotCount: 3,
+        },
+      ]),
+    "GET /api/societies/chess-id/votes/v-1/results": () =>
+      json({
+        voteId: "v-1",
+        title: "Who should be president?",
+        closesAt: "2020-01-08T00:00:00Z",
+        closed: true,
+        totalBallots: 3,
+        eligibleVoters: 12,
+        turnout: 0.25,
+        eligibleCountedAt: "2020-01-08T00:01:00Z",
+        options: [
+          { optionId: "o-1", label: "Emma", position: 1, votes: 2 },
+          { optionId: "o-2", label: "Alice", position: 2, votes: 1 },
+        ],
+      }),
+  });
+
+  render(<SocietyDetail societyId="chess-id" />);
+
+  expect(
+    await screen.findByText("3 of 12 eligible members voted (25% turnout)"),
+  ).toBeDefined();
+  expect(screen.getByText("2 (67%)")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Cast vote" })).toBeNull();
 });
 
 test("non-members don't see a votes section", async () => {

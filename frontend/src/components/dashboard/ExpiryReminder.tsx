@@ -1,4 +1,5 @@
 import { AlertBanner } from "@/components/shared/AlertBanner";
+import { Button } from "@/components/shared/Button";
 import { formatSydneyDate } from "@/lib/dates";
 import type { MyMembershipResponse } from "@/lib/types";
 import { REMINDER_WINDOW_MS } from "@/lib/useMyMemberships";
@@ -47,7 +48,18 @@ export function ExpiryReminder({
         ))}
       </span>
       <span className="mt-1 block">
-        Apply again from the society&apos;s page once it expires to renew.
+        Check your society&apos;s renewal window before your membership expires.
+      </span>
+      <span className="mt-3 flex flex-wrap gap-2">
+        {soon.map(({ membership }) => (
+          <Button
+            key={membership.societyId}
+            variant="outline"
+            href={`/memberships/${encodeURIComponent(membership.societyId)}/renew`}
+          >
+            Renew {membership.societyName}
+          </Button>
+        ))}
       </span>
     </AlertBanner>
   );

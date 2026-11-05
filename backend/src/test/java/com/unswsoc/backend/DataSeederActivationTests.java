@@ -20,6 +20,7 @@ class DataSeederActivationTests {
 
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
 			.withUserConfiguration(DataSeeder.class)
+			.withBean(java.time.Clock.class, java.time.Clock::systemUTC)
 			.withBean(ActivityDataSeeder.class, () -> mock(ActivityDataSeeder.class))
 			.withBean(UserRepository.class, () -> mock(UserRepository.class))
 			.withBean(SocietyRepository.class, () -> mock(SocietyRepository.class))

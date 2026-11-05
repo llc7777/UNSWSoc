@@ -21,6 +21,12 @@ status. The application also checks the current local membership, holder account
 society and event before recording attendance. A browser-supplied attendee ID is
 never accepted as real credential evidence.
 
+After membership renewal, `membership_id` is the current credential reference,
+which can differ from the membership database ID. Both the holder lookup and the
+locked membership lookup resolve that effective reference. Retired references are
+refused; presenting a replacement credential after an earlier successful check-in
+still returns the original attendance record and time.
+
 - `ADMITTED`: one attendance record and one minimal EVENT_CHECK_IN / VALID
   verification outcome are committed together.
 - `ALREADY_CHECKED_IN`: the original check-in time is returned; no duplicate

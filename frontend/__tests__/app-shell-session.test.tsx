@@ -24,7 +24,7 @@ let meOverride: (() => Response | Promise<Response>) | null;
 
 beforeEach(() => {
   signedIn = true;
-  meOverride = null; 
+  meOverride = null;
   me = {
     userId: "u-1",
     roles: ["STUDENT"],
