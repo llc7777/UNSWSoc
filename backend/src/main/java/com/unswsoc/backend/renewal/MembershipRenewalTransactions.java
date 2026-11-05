@@ -11,6 +11,7 @@ import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import com.unswsoc.backend.service.MembershipInitialIssuanceService;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -33,17 +34,19 @@ public class MembershipRenewalTransactions {
     private final UserRepository users;
     private final RoleAssignmentRepository roles;
     private final MembershipRenewalProvider provider;
+    private final MembershipInitialIssuanceService initialIssuance;
     private final Clock clock;
 
     public MembershipRenewalTransactions(MembershipRenewalRepository renewals, MembershipRepository memberships,
             SocietyRepository societies, UserRepository users, RoleAssignmentRepository roles,
-            MembershipRenewalProvider provider, Clock clock) {
+            MembershipRenewalProvider provider, MembershipInitialIssuanceService initialIssuance, Clock clock) {
         this.renewals = renewals;
         this.memberships = memberships;
         this.societies = societies;
         this.users = users;
         this.roles = roles;
         this.provider = provider;
+        this.initialIssuance = initialIssuance;
         this.clock = clock;
     }
 
@@ -82,6 +85,12 @@ public class MembershipRenewalTransactions {
         if (reason != null) {
             throw new ResponseStatusException("PROVIDER_UNAVAILABLE".equals(reason) ? HttpStatus.SERVICE_UNAVAILABLE
                     : HttpStatus.CONFLICT, reason);
+        }
+        if (!provider.simulated() && member.getCurrentIssuanceId() == null) {
+            // The membership lock keeps this trusted receipt bound to the exact current term.
+            var confirmed = initialIssuance.find(member).orElseThrow(() ->
+                    new ResponseStatusException(HttpStatus.CONFLICT, "INITIAL_CREDENTIAL_NOT_LINKED"));
+            member.linkInitialIssuance(confirmed.issuanceId(), confirmed.activatedAt());
         }
         var renewal = new MembershipRenewal(member, micros(clock.instant()), society.isRenewalApprovalRequired(), provider.simulated());
         renewals.saveAndFlush(renewal);
@@ -357,7 +366,7 @@ public class MembershipRenewalTransactions {
         if (!provider.available()) {
             return "PROVIDER_UNAVAILABLE";
         }
-        if (!provider.simulated() && member.getCurrentIssuanceId() == null) {
+        if (!provider.simulated() && member.getCurrentIssuanceId() == null && initialIssuance.find(member).isEmpty()) {
             return "INITIAL_CREDENTIAL_NOT_LINKED";
         }
         if (!Instant.ofEpochSecond(now.getEpochSecond()).plusSeconds(31_536_000).isAfter(member.getExpiresAt())) {

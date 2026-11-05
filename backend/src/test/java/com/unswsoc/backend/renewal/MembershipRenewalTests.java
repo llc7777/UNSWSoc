@@ -3,7 +3,11 @@ package com.unswsoc.backend.renewal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.Membership;
+import com.unswsoc.backend.entity.MembershipApplication;
+import com.unswsoc.backend.entity.MembershipIssuanceAttempt;
+import com.unswsoc.backend.entity.MembershipIssuanceJob;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.Role;
 import com.unswsoc.backend.entity.RoleAssignment;
@@ -13,6 +17,14 @@ import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.MembershipApplicationRepository;
+import com.unswsoc.backend.repository.MembershipIssuanceAttemptRepository;
+import com.unswsoc.backend.repository.MembershipIssuanceJobRepository;
+import com.unswsoc.backend.service.MembershipInitialIssuanceService;
+import com.unswsoc.backend.vc.MembershipCredentialOffer;
+import com.unswsoc.backend.vc.MembershipIssuanceRequest;
+import com.unswsoc.backend.vc.MembershipIssuanceResult;
+import com.unswsoc.backend.vc.MembershipIssuanceStatus;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
@@ -52,7 +64,7 @@ import org.springframework.web.server.ResponseStatusException;
 /** Committed PostgreSQL state and independent transactions exercise rotation, retries and concurrent doors. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({MembershipRenewalTransactions.class, MembershipRenewalService.class})
+@Import({MembershipRenewalTransactions.class, MembershipRenewalService.class, MembershipInitialIssuanceService.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class MembershipRenewalTests {
     private static final Instant NOW = Instant.parse("2026-11-04T04:00:00Z");
@@ -75,6 +87,9 @@ class MembershipRenewalTests {
     @Autowired private MembershipRenewalService service;
     @Autowired private MembershipRenewalRepository renewals;
     @Autowired private MembershipRepository memberships;
+    @Autowired private MembershipApplicationRepository applications;
+    @Autowired private MembershipIssuanceJobRepository issuanceJobs;
+    @Autowired private MembershipIssuanceAttemptRepository issuanceAttempts;
     @Autowired private SocietyRepository societies;
     @Autowired private UserRepository users;
     @Autowired private RoleRepository roles;
@@ -88,11 +103,17 @@ class MembershipRenewalTests {
     private Society society;
     private Membership membership;
     private Membership executiveMembership;
+    private UUID initialApplicationId;
+    private UUID initialJobId;
+    private UUID initialAttemptId;
 
     @BeforeEach
     void committedCurrentMember() {
         clock.now.set(NOW);
         provider.reset();
+        initialApplicationId = null;
+        initialJobId = null;
+        initialAttemptId = null;
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             member = users.save(new User("Renewing Member", UUID.randomUUID() + "@renewal.test", UserStatus.ACTIVE));
             executive = users.save(new User("Renewal Executive", UUID.randomUUID() + "@renewal.test", UserStatus.ACTIVE));
@@ -109,6 +130,14 @@ class MembershipRenewalTests {
     @AfterEach
     void removeOnlyOwnedFixtures() {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            if (initialAttemptId != null) {
+                issuanceAttempts.deleteById(initialAttemptId);
+                issuanceAttempts.flush();
+                issuanceJobs.deleteById(initialJobId);
+                issuanceJobs.flush();
+                applications.deleteById(initialApplicationId);
+                applications.flush();
+            }
             renewals.deleteAll(renewals.findAllByMembershipIdOrderByRequestedAtDesc(membership.getId()));
             memberships.deleteAll(List.of(membership, executiveMembership));
             assignments.deleteAll(assignments.findAllByUserId(executive.getId()));
@@ -304,6 +333,49 @@ class MembershipRenewalTests {
         assertThatThrownBy(() -> service.offer(executive.getId(), society.getId(), request.renewalId()))
                 .isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> service.pending(member.getId(), society.getId())).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void realRenewalBindsTheConfirmedCurrentTermReceiptAndNeverReusesItAfterRejoining() {
+        provider.simulated = false;
+        String initialIssuanceId = "i".repeat(22);
+        Instant confirmedAt = NOW.minusSeconds(86_400);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            Membership source = memberships.findLockedById(membership.getId()).orElseThrow();
+            var application = applications.saveAndFlush(new MembershipApplication(member, society,
+                    ApplicationStatus.APPROVED, source.getJoinedAt(), source.getJoinedAt(), executive));
+            var job = issuanceJobs.saveAndFlush(new MembershipIssuanceJob(application, source, source.getJoinedAt()));
+            var request = new MembershipIssuanceRequest(UUID.randomUUID(), source.getEffectiveCredentialReference(),
+                    society.getId(), "membership-definition", "t".repeat(43), source.getJoinedAt(),
+                    source.getExpiresAt(), NOW.plusSeconds(600));
+            var attempt = new MembershipIssuanceAttempt(job.getId(), 1, request, false, confirmedAt,
+                    source.getJoinedAt(), source.getExpiresAt());
+            attempt.offered(new MembershipCredentialOffer(initialIssuanceId,
+                    URI.create("https://wallet.example.test/offer"), request.offerExpiresAt(), false));
+            attempt.apply(new MembershipIssuanceResult(MembershipIssuanceStatus.ISSUED,
+                    URI.create("urn:test:confirmed-membership"), null, false), confirmedAt);
+            issuanceAttempts.saveAndFlush(attempt);
+            initialApplicationId = application.getId();
+            initialJobId = job.getId();
+            initialAttemptId = attempt.getId();
+        });
+
+        assertThat(service.eligibility(member.getId(), society.getId()).eligible()).isTrue();
+        assertThat(current().getCurrentIssuanceId()).isNull();
+        RenewalResponse offer = approvedOffer();
+        assertThat(current().getCurrentIssuanceId()).isEqualTo(initialIssuanceId);
+        assertThat(current().getCredentialActivatedAt()).isEqualTo(confirmedAt);
+        assertThat(provider.operations.values()).singleElement()
+                .extracting(MembershipRenewalProvider.Dispatch::predecessorIssuanceId).isEqualTo(initialIssuanceId);
+        provider.complete(offer.renewalId().toString(), true);
+        assertThat(service.result(member.getId(), society.getId(), offer.renewalId()).status()).isEqualTo("ISSUED");
+        assertThat(current().getCurrentIssuanceId()).isEqualTo(SUCCESSOR);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> memberships.findLockedById(membership.getId())
+                .orElseThrow().renew(NOW.minusSeconds(1), NOW.plusSeconds(20 * 86_400)));
+        assertThat(service.eligibility(member.getId(), society.getId()).reasonCode()).isEqualTo("INITIAL_CREDENTIAL_NOT_LINKED");
+        assertThat(current().getCurrentIssuanceId()).isNull();
+        assertThatThrownBy(() -> service.request(member.getId(), society.getId())).isInstanceOf(ResponseStatusException.class);
     }
 
     @Test

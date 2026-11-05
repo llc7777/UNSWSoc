@@ -135,6 +135,7 @@ public class Membership {
 		validateDates();
 	}
 
+
 	/**
 	 * Ends the membership, whether or not its term has run out, and records who did it and why. The reason is
 	 * kept for the executives; it is trimmed and must say something.

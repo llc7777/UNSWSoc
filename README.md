@@ -139,12 +139,10 @@ society descriptions, categories or role assignments.
 
 `V10__opaque_student_identifiers.sql` widens only `users.student_id` to
 `varchar(128)` for the published Education sign-in contract. Existing IDs, nulls,
-case and unique-index semantics are preserved. V10 belongs to prerequisite !68,
-has already been exercised in the isolated acceptance database, and its filename
-and SQL stay unchanged. Coordinate pending lower migration versions before this
-reaches a shared database: apply them first, or renumber those still-unapplied
-migrations above the latest applied version. Recheck the inventory before merging.
-Existing dev migration SQL is unchanged.
+case and unique-index semantics are preserved. V10 is independently merged into
+dev through !68 and has been exercised in the isolated acceptance database. Keep
+its filename and SQL unchanged. Coordinate future migration versions above the
+applied history and recheck the inventory before merging.
 
 Create future schema changes as a new `V<number>__description.sql` under
 `backend/src/main/resources/db/migration/`. Never edit an applied version: Flyway
@@ -318,8 +316,9 @@ Pre-expiry renewal, executive approvals and the separate simulated/native provid
 modes are described in [Membership renewal](docs/membership-renewal.md). Renewal is
 disabled until explicitly configured. Real mode also requires a trusted original
 issuance ID linked by the initial issuer; seeding never invents this association.
-Story #29 remains partial/blocked pending the trusted issuance bridge in
-MR !81 and real wallet acceptance. Its schema uses V13 after dev's merged V12;
+Story #29 remains partial pending the independent !78 merge, this integration and real-wallet acceptance.
+This integration binds a confirmed real issuance only for the exact current membership
+reference and term under its membership lock. Its schema uses V13 after dev's merged V12;
 recheck migration allocations and applied history before merge.
 
 Society, membership, application, vote management, ballot casting and credential
@@ -781,13 +780,13 @@ Changing presidents later does not create another founder job.
 
 Flyway migration `V11__founder_membership_issuance.sql` preserves existing
 application jobs while adding the founder source and its constraints. V11 follows
-the V10 identifier migration from prerequisite !68. V11 was unused when checked,
-but is provisional. Recheck the next available version immediately before merge.
+the V10 identifier migration. Both versions are independently merged into dev.
 Never append new DDL to applied migrations. Hibernate validates the resulting
 schema without changing it.
 
-Merge !48 (executive roles) and !68 (identifier compatibility) independently into
-`dev` before founder issuance !50. Merge wallet delivery !51 after !50.
+Executive roles !48, identifier compatibility !68, founder issuance !50 and wallet
+delivery !51 are independently merged into dev. Merge renewal !78 independently
+before the initial-to-renewal bridge in !81.
 
 The job starts at `WAITING_FOR_HOLDER`, not `PENDING` or `ISSUED`. Approval does not
 call the wallet service, require an Android device, or invent a recipient key. A
@@ -804,9 +803,9 @@ start an offer and refresh its status; the dashboard provides the wallet handoff
 Old queued terms cannot issue a credential for a renewed or revoked membership.
 Real wallet receipt and compatibility remain acceptance work, so the story stays open.
 
-The unmerged `V12__membership_issuance_attempts.sql` migration creates the durable
-issuance-attempt store after the founder migration. Its version must be rechecked
-against `dev` before merge too. It also freezes each attempt's credential reference
+The merged `V12__membership_issuance_attempts.sql` migration creates the durable
+issuance-attempt store after the founder migration. Preserve its filename and SQL.
+It also freezes each attempt's credential reference
 and source term, so a successful receipt can seed renewal only for that exact
 membership reference and term. The renewal integration must preserve its rotating
 reference implementation and persist the trusted link under the membership lock.
