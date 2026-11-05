@@ -30,7 +30,14 @@ const CHRIS = {
   revocationReason: null,
 };
 const MINE = [
-  { societyId: SOCIETY, name: "UNSW Robotics Society", pendingApplications: 2 },
+  // As the backend sends it: status and suspensionReason are always there
+  {
+    societyId: SOCIETY,
+    name: "UNSW Robotics Society",
+    pendingApplications: 2,
+    status: "APPROVED",
+    suspensionReason: null,
+  },
 ];
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -546,4 +553,13 @@ test("the dialog closes once the revocation goes through", async () => {
 
   expect(await screen.findByText(/Revoked 3 Nov 2026/)).toBeDefined();
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a member list in the wrong shape shows the load error, not a broken table", async () => {
+  // A member without a status: the page would otherwise render an empty badge for it
+  backend({ members: [{ ...CHRIS, status: undefined }] });
+  render(<ApplicationsReview societyId={SOCIETY} />);
+
+  expect(await screen.findByText("Unable to load your society")).toBeDefined();
+  expect(screen.queryByRole("table")).toBeNull();
 });

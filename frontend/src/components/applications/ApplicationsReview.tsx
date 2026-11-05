@@ -13,7 +13,7 @@ import { Table } from "@/components/shared/Table";
 import { Toast, type ToastVariant } from "@/components/shared/Toast";
 import { ExecutivesPanel } from "@/components/executives/ExecutivesPanel";
 import { RenewalQueue } from "@/components/membership/RenewalQueue";
-import { ApiError, apiFetch } from "@/lib/api";
+import { ApiError, apiFetch, apiJson } from "@/lib/api";
 import { formatSydneyDate, formatSydneyYear } from "@/lib/dates";
 import type {
   ExecutiveSocietyResponse,
@@ -21,6 +21,14 @@ import type {
   PendingApplicationResponse,
 } from "@/lib/types";
 import { StatusPanel } from "./StatusPanel";
+import {
+  isArrayOf,
+  isDateString,
+  isObject,
+  isString,
+  oneOf,
+  orNull,
+} from "@/lib/validate";
 
 type Decision = "approve" | "reject";
 type Tab = "applications" | "members" | "executives" | "renewals";
@@ -39,8 +47,39 @@ type Load =
 
 type Notice = { variant: ToastVariant; message: string };
 
-const json = <T,>(path: string) =>
-  apiFetch(path).then((r) => r.json() as Promise<T>);
+// What each list must look like before the page uses it; anything else is ApiResponseError
+const isPendingApplication = (
+  value: unknown,
+): value is PendingApplicationResponse =>
+  isObject(value) &&
+  isString(value.applicationId) &&
+  isString(value.displayName) &&
+  isDateString(value.appliedAt);
+
+const isMember = (value: unknown): value is MemberResponse =>
+  isObject(value) &&
+  isString(value.membershipId) &&
+  isString(value.displayName) &&
+  isDateString(value.joinedAt) &&
+  orNull(isDateString)(value.expiresAt) &&
+  oneOf(["ACTIVE", "EXPIRED", "REVOKED"])(value.status) &&
+  orNull(isDateString)(value.revokedAt) &&
+  orNull(isString)(value.revocationReason);
+
+const isExecutiveSociety = (
+  value: unknown,
+): value is ExecutiveSocietyResponse =>
+  isObject(value) &&
+  isString(value.societyId) &&
+  isString(value.name) &&
+  typeof value.pendingApplications === "number" &&
+  oneOf(["PENDING", "APPROVED", "REJECTED", "SUSPENDED"])(value.status) &&
+  orNull(isString)(value.suspensionReason);
+
+const listOf =
+  <T,>(item: (value: unknown) => value is T) =>
+  (value: unknown): value is T[] =>
+    isArrayOf(value, item);
 
 /**
  * Storyboard 5: a society's executives approve or reject its pending membership applications,
@@ -62,9 +101,9 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      json<PendingApplicationResponse[]>(`${base}/applications`),
-      json<MemberResponse[]>(`${base}/members`),
-      json<ExecutiveSocietyResponse[]>("/executive/societies"),
+      apiJson(`${base}/applications`, listOf(isPendingApplication)),
+      apiJson(`${base}/members`, listOf(isMember)),
+      apiJson("/executive/societies", listOf(isExecutiveSociety)),
     ])
       .then(([applications, members, societies]) => {
         if (cancelled) return;
@@ -106,7 +145,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
   async function refreshMembers(saved = "Approval saved.") {
     setRefreshingMembers(true);
     try {
-      const members = await json<MemberResponse[]>(`${base}/members`);
+      const members = await apiJson(`${base}/members`, listOf(isMember));
       setLoad((current) =>
         current.state === "ready" ? { ...current, members } : current,
       );

@@ -9,7 +9,6 @@ import {
 import { AppShell } from "../src/components/layout/AppShell";
 import { AuthProvider } from "../src/lib/auth";
 
-
 const replace = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace }),
@@ -153,6 +152,21 @@ test("Try again loads the page once the backend is back", async () => {
   fireEvent.click(retry);
 
   expect(await screen.findByText("page content")).toBeDefined();
+  expect(replace).not.toHaveBeenCalled();
+});
+
+test("a user without roles is treated as unavailable, not signed out", async () => {
+  // Valid JSON in the wrong shape: the shell would otherwise fail reading me.roles
+  meOverride = () =>
+    new Response(JSON.stringify({ userId: "u-1" }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  renderShell();
+
+  expect(
+    await screen.findByText("Can't reach UNSWSoc right now"),
+  ).toBeDefined();
   expect(replace).not.toHaveBeenCalled();
 });
 

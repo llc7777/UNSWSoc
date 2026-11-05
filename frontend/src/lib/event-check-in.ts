@@ -5,6 +5,7 @@ import {
   type SimulationOutcome,
 } from "./membership-proof";
 import type { EventAttendanceResponse, SocietyEventResponse } from "./types";
+import { isDateString as date, isObject as object } from "./validate";
 
 export type EventCheckInRequest = MembershipProofRequest;
 
@@ -27,14 +28,6 @@ export type CheckInSimulation = {
   membershipId: string;
   outcome: SimulationOutcome;
 };
-
-function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function date(value: unknown): value is string {
-  return typeof value === "string" && Number.isFinite(Date.parse(value));
-}
 
 async function json(
   path: string,
