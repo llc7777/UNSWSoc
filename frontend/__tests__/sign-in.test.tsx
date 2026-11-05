@@ -295,7 +295,7 @@ test("a slow start with matching clocks keeps the full countdown", async () => {
 }, 15_000);
 
 // H18CBANANA-56 review: a stalled result check must not hold the page at 00:00
-test("a stalled result check past the deadline ends on the expired screen", async () => {
+test.each(["headers", "body"])("a result check stalled at %s past the deadline ends on the expired screen", async (stage) => {
   let resultCalls = 0;
   backend({
     "/api/auth/me": signedOut,
@@ -303,12 +303,16 @@ test("a stalled result check past the deadline ends on the expired screen", asyn
     "/api/auth/signin/start": () => startResponse(-1000),
     "/api/auth/signin/result": (init) => {
       resultCalls += 1;
-      // Never answers; only the page's own timeout ends it
-      return new Promise<Response>((_, reject) => {
+      // Either the response headers or its body stalls until the page's timeout.
+      const stalled = <T,>() => new Promise<T>((_, reject) => {
         init?.signal?.addEventListener("abort", () =>
           reject(new DOMException("The operation timed out.", "TimeoutError")),
         );
       });
+      if (stage === "headers") return stalled<Response>();
+      const response = json({});
+      vi.spyOn(response, "json").mockImplementation(() => stalled<unknown>());
+      return response;
     },
   });
   renderSignIn();
