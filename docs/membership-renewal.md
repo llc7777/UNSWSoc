@@ -2,8 +2,8 @@
 
 **Acceptance status: partial; real-wallet acceptance is blocked.** The renewal
 adapter, approval flow, recovery and credential-reference rotation are implemented.
-End-to-end #29 remains blocked until the trusted initial issuance path from MR !51
-and the pending initial-to-renewal integration in MR !81 are merged, and issuance, renewal,
+End-to-end #29 remains blocked until the pending initial-to-renewal integration in
+MR !81 is merged, and issuance, renewal,
 predecessor retirement and subsequent verification pass on the supported wallet.
 Automated tests and simulator results do not mark this story Done.
 
@@ -126,9 +126,10 @@ caller that supplies the link and provides no client-supplied ID bypass.
 
 ## Migration and merge ordering
 
-The renewal schema is `V13__membership_renewal.sql`. Dev already contains V7 ballot
-separation, V8 membership revocation and V9 society suspension. The pending !51
-stack reserves V10, V11 and V12; !81 inherits this same V13 migration rather than
+The renewal schema is `V13__membership_renewal.sql`. Dev contains V7 ballot
+separation, V8 membership revocation and V9 society suspension, followed by the
+independently merged V10 identifier, V11 founder and V12 issuance-attempt migrations
+from !68, !50 and !51. MR !81 inherits this same V13 migration rather than
 introducing a competing version. The pending vote-results and event-management
 MRs use V14 and V15. V13 therefore remains the renewal allocation, after the
 currently applied dev tip and before those later feature migrations.
@@ -142,9 +143,9 @@ needs a separately reviewed reconciliation before upgrade; the V7/V9/V12 upgrade
 do not claim to repair that history.
 
 The existing migration tests cover preserved data and strict ordering from V7,
-current-dev V9 and a synthetic V12 history tip, including existing revocation and
-suspension metadata. The V12 fixture is an ordering check, not a substitute
-for testing the actual !51 schema and trusted issuance integration when it lands.
+V9 and the actual merged V12 issuance schema, including existing revocation and
+suspension metadata. The trusted initial-issuance bridge remains separate in !81
+and needs its own integration checks when it lands.
 
 ## Provider recovery and pinned contract
 

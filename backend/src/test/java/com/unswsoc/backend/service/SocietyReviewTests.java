@@ -21,6 +21,7 @@ import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.exception.SocietyAlreadyReviewedException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
 import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.MembershipIssuanceJobRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.UserRepository;
@@ -51,6 +52,9 @@ class SocietyReviewTests {
 
 	@Autowired
 	private MembershipRepository memberships;
+
+	@Autowired
+	private MembershipIssuanceJobRepository issuanceJobs;
 
 	private User student;
 	private User admin;
@@ -109,6 +113,7 @@ class SocietyReviewTests {
 		assertFalse(roleAssignments.existsByUserIdAndRoleNameAndSocietyId(student.getId(), RoleName.EXECUTIVE,
 				society.getId()));
 		assertTrue(memberships.findByUserIdAndSocietyId(student.getId(), society.getId()).isEmpty());
+		assertTrue(issuanceJobs.findBySocietyApprovalId(society.getId()).isEmpty());
 	}
 
 	@Test
@@ -141,5 +146,6 @@ class SocietyReviewTests {
 
 		assertThrows(AccessDeniedException.class, () -> service.approve(student.getId(), society.getId()));
 		assertThrows(AccessDeniedException.class, () -> service.pending(student.getId()));
+		assertTrue(issuanceJobs.findBySocietyApprovalId(society.getId()).isEmpty());
 	}
 }
