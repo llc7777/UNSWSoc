@@ -39,6 +39,12 @@ public class GlobalExceptionHandler {
 				.body(ApiError.of(409, EventLockedException.CODE, EventLockedException.MESSAGE));
 	}
 
+	@ExceptionHandler(EventNotEndedException.class)
+	ResponseEntity<ApiError> eventNotEnded(EventNotEndedException e) {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+				.body(ApiError.of(409, EventNotEndedException.CODE, EventNotEndedException.MESSAGE));
+	}
+
 	@ExceptionHandler(NotRegisteredException.class)
 	ResponseEntity<ApiError> notRegistered(NotRegisteredException e) {
 		return ResponseEntity.status(HttpStatus.NOT_FOUND)
