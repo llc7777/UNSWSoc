@@ -119,6 +119,14 @@ public class Membership {
 		return status;
 	}
 
+	/**
+	 * Whether this membership counts as a current member at {@code now}. Stored ACTIVE isn't enough until the
+	 * expiry job runs: the term must have started (inclusive) and not yet ended (exclusive).
+	 */
+	public boolean isCurrentAt(Instant now) {
+		return statusAt(now) == MembershipStatus.ACTIVE && !joinedAt.isAfter(now);
+	}
+
 	// One row tracks the membership lifecycle for each user and society.
 	@PrePersist
 	@PreUpdate

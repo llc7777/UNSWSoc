@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.unswsoc.backend.config.RequestIdFilter;
+import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.dto.ExecutiveSocietyResponse;
 import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.Membership;
@@ -52,17 +53,19 @@ public class MembershipReviewService {
 	private final SocietyRepository societies;
 	private final UserRepository users;
 	private final MembershipIssuanceJobRepository issuanceJobs;
+	private final AccessPolicy access;
 	private final Clock clock;
 
 	public MembershipReviewService(MembershipApplicationRepository applications, MembershipRepository memberships,
 			RoleAssignmentRepository roleAssignments, SocietyRepository societies, UserRepository users,
-			MembershipIssuanceJobRepository issuanceJobs, Clock clock) {
+			MembershipIssuanceJobRepository issuanceJobs, AccessPolicy access, Clock clock) {
 		this.applications = applications;
 		this.memberships = memberships;
 		this.roleAssignments = roleAssignments;
 		this.societies = societies;
 		this.users = users;
 		this.issuanceJobs = issuanceJobs;
+		this.access = access;
 		this.clock = clock;
 	}
 
@@ -136,9 +139,7 @@ public class MembershipReviewService {
 		RoleAssignment executiveRole = roleAssignments.findByUserIdAndRoleNameAndSocietyId(
 				membership.getUser().getId(), RoleName.EXECUTIVE, societyId).orElse(null);
 		// Same rule as removing an executive: the last president stays until another one is assigned
-		if (executiveRole != null && ExecutiveService.isPresident(executiveRole)
-				&& roleAssignments.countBySocietyIdAndRoleNameAndTitleIgnoreCase(societyId, RoleName.EXECUTIVE,
-						ExecutiveService.PRESIDENT) == 1) {
+		if (executiveRole != null && roleAssignments.isOnlyPresident(executiveRole)) {
 			throw new LastPresidentException();
 		}
 		membership.revoke(users.getReferenceById(executiveId), reason, clock.instant());
@@ -189,7 +190,7 @@ public class MembershipReviewService {
 	}
 
 	private void requireExecutive(UUID userId, UUID societyId) {
-		if (!roleAssignments.existsByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId)) {
+		if (!access.isExecutiveOf(userId, societyId)) {
 			throw new AccessDeniedException("Only this society's executives can see its members and applications");
 		}
 	}

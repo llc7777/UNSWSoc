@@ -91,7 +91,7 @@ class FounderMembershipIssuanceTests {
 		assertThat(applications.count()).isEqualTo(applicationCount);
 		assertThat(eligibility.check(saved.getId())).isEqualTo(MembershipIssuanceEligibility.ELIGIBLE);
 		assertThat(assignments.findAllByUserId(founder.getId())).anySatisfy(assignment ->
-				assertThat(assignment.getTitle()).isEqualTo(ExecutiveService.PRESIDENT));
+				assertThat(assignment.getTitle()).isEqualTo(RoleAssignment.PRESIDENT_TITLE));
 
 		assertThatThrownBy(() -> service.approve(admin.getId(), society.getId()))
 				.isInstanceOf(SocietyAlreadyReviewedException.class);

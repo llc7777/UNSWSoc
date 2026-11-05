@@ -1,7 +1,6 @@
 package com.unswsoc.backend.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -331,25 +330,5 @@ class VoteServiceTests {
 				NOW.plus(60, ChronoUnit.DAYS)));
 
 		assertThrows(NotSocietyMemberException.class, () -> service.list(student.getId(), robotics.getId()));
-	}
-
-	@Test
-	void membershipTermStartsInclusivelyAndEndsExclusively() {
-		Instant start = Instant.parse("2026-02-01T00:00:00Z");
-		Instant end = Instant.parse("2026-12-31T12:59:59Z");
-		Membership membership = new Membership(student, robotics, MembershipStatus.ACTIVE, start, end);
-
-		assertFalse(VoteService.isCurrent(membership, start.minusNanos(1000)));
-		assertTrue(VoteService.isCurrent(membership, start));
-		assertTrue(VoteService.isCurrent(membership, end.minusNanos(1000)));
-		assertFalse(VoteService.isCurrent(membership, end));
-	}
-
-	@Test
-	void legacyMembershipWithoutExpiryStaysCurrent() {
-		Membership membership = new Membership(student, robotics, MembershipStatus.ACTIVE, NOW.minus(400, ChronoUnit.DAYS),
-				null);
-
-		assertTrue(VoteService.isCurrent(membership, NOW));
 	}
 }

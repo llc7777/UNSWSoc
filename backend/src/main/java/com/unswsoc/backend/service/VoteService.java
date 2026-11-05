@@ -10,26 +10,22 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
+import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.dto.CreateVoteRequest;
 import com.unswsoc.backend.dto.UpdateVoteRequest;
 import com.unswsoc.backend.dto.VoteResponse;
-import com.unswsoc.backend.entity.Membership;
-import com.unswsoc.backend.entity.MembershipStatus;
-import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.Society;
 import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.Vote;
 import com.unswsoc.backend.entity.VoteOption;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.InvalidVoteException;
-import com.unswsoc.backend.exception.NotSocietyExecutiveException;
 import com.unswsoc.backend.exception.NotSocietyMemberException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
 import com.unswsoc.backend.exception.SocietySuspendedException;
 import com.unswsoc.backend.exception.VoteLockedException;
 import com.unswsoc.backend.exception.VoteNotFoundException;
 import com.unswsoc.backend.repository.MembershipRepository;
-import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
@@ -48,18 +44,18 @@ public class VoteService {
 	private final VoteOptionRepository options;
 	private final VoteBallotRepository ballots;
 	private final SocietyRepository societies;
-	private final RoleAssignmentRepository roleAssignments;
+	private final AccessPolicy access;
 	private final MembershipRepository memberships;
 	private final Clock clock;
 
 	public VoteService(VoteRepository votes, VoteOptionRepository options, VoteBallotRepository ballots,
-			SocietyRepository societies, RoleAssignmentRepository roleAssignments, MembershipRepository memberships,
+			SocietyRepository societies, AccessPolicy access, MembershipRepository memberships,
 			Clock clock) {
 		this.votes = votes;
 		this.options = options;
 		this.ballots = ballots;
 		this.societies = societies;
-		this.roleAssignments = roleAssignments;
+		this.access = access;
 		this.memberships = memberships;
 		this.clock = clock;
 	}
@@ -68,7 +64,7 @@ public class VoteService {
 	public VoteResponse create(UUID executiveId, UUID societyId, CreateVoteRequest body) {
 		Society society = societies.findSharedById(societyId)
 				.orElseThrow(() -> new SocietyNotFoundException(societyId));
-		requireExecutive(executiveId, societyId);
+		access.requireExecutiveOf(executiveId, societyId);
 		requireApproved(society);
 		List<String> labels = labels(body.options());
 		validate(body.opensAt(), body.closesAt(), body.eligibilityCutoff(), labels);
@@ -82,7 +78,7 @@ public class VoteService {
 	/** Changes a vote's question, times and options, but only until someone has voted. */
 	@Transactional
 	public VoteResponse update(UUID executiveId, UUID societyId, UUID voteId, UpdateVoteRequest body) {
-		requireExecutive(executiveId, societyId);
+		access.requireExecutiveOf(executiveId, societyId);
 		// Society before vote, the same order as casting a ballot
 		requireApproved(societies.findSharedById(societyId)
 				.orElseThrow(() -> new SocietyNotFoundException(societyId)));
@@ -106,7 +102,7 @@ public class VoteService {
 		if (!societies.existsById(societyId)) {
 			throw new SocietyNotFoundException(societyId);
 		}
-		if (!isExecutive(userId, societyId) && !isActiveMember(userId, societyId)) {
+		if (!access.isExecutiveOf(userId, societyId) && !isActiveMember(userId, societyId)) {
 			throw new NotSocietyMemberException();
 		}
 		return votes.findAllBySocietyIdOrderByOpensAtDesc(societyId).stream()
@@ -178,25 +174,11 @@ public class VoteService {
 		return head + suffix;
 	}
 
-	private boolean isExecutive(UUID userId, UUID societyId) {
-		return roleAssignments.existsByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId);
-	}
-
 	private boolean isActiveMember(UUID userId, UUID societyId) {
 		Instant now = clock.instant();
 		return memberships.findByUserIdAndSocietyId(userId, societyId)
-				.filter(membership -> isCurrent(membership, now))
+				.filter(membership -> membership.isCurrentAt(now))
 				.isPresent();
 	}
 
-	/** Stored ACTIVE isn't enough until the expiry job runs: the term must have started and not yet ended. */
-	static boolean isCurrent(Membership membership, Instant now) {
-		return membership.statusAt(now) == MembershipStatus.ACTIVE && !membership.getJoinedAt().isAfter(now);
-	}
-
-	private void requireExecutive(UUID userId, UUID societyId) {
-		if (!isExecutive(userId, societyId)) {
-			throw new NotSocietyExecutiveException();
-		}
-	}
 }
