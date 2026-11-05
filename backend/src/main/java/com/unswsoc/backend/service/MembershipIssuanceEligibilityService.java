@@ -5,7 +5,6 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.MembershipIssuanceJobStatus;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.SocietyStatus;
@@ -17,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Revalidates queued approval intent using current database values. No issuer call or state change.
- * A future dispatcher must check again at dispatch and coordinate concurrent lifecycle changes;
+ * Dispatch must check again while coordinating concurrent lifecycle changes;
  * an eligible result must never be cached or treated as a durable authorization.
  */
 @Service
@@ -43,8 +42,8 @@ public class MembershipIssuanceEligibilityService {
 		if (snapshot.jobStatus() != MembershipIssuanceJobStatus.WAITING_FOR_HOLDER) {
 			return MembershipIssuanceEligibility.JOB_NOT_WAITING;
 		}
-		if (snapshot.applicationStatus() != ApplicationStatus.APPROVED) {
-			return MembershipIssuanceEligibility.APPLICATION_NOT_APPROVED;
+		if (!snapshot.approvalValid()) {
+			return MembershipIssuanceEligibility.SOURCE_NOT_APPROVED;
 		}
 		if (!snapshot.matchingMembership()) {
 			return MembershipIssuanceEligibility.MEMBERSHIP_MISMATCH;

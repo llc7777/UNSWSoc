@@ -12,6 +12,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 import com.unswsoc.backend.config.SessionUser;
+import com.unswsoc.backend.config.AuthenticatedWallet;
 import com.unswsoc.backend.entity.CredentialCheckAction;
 import com.unswsoc.backend.entity.CredentialCheckResult;
 import com.unswsoc.backend.entity.RoleName;
@@ -43,8 +44,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.NullAndEmptySource;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import java.util.stream.Stream;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
@@ -256,16 +257,17 @@ class AuthServiceTest {
 		assertThat(((SessionUser) signedIn.authentication().getPrincipal()).userId()).isEqualTo(userId);
 	}
 
-	@Test
-	void firstSignInIsReportedWithTheStoredClaim() {
-		validResultFor("z1234567", true);
+	@ParameterizedTest
+	@MethodSource("validStudentIdentifiers")
+	void firstSignInIsReportedWithTheStoredClaim(String studentId) {
+		validResultFor(studentId, true);
 
 		var signedIn = service.completeSignIn(REQUEST_ID, req, res).orElseThrow();
 
 		assertThat(signedIn.firstSignIn()).isTrue();
-		assertThat(signedIn.studentId()).isEqualTo("z1234567");
+		assertThat(signedIn.studentId()).isEqualTo(studentId);
 		assertThat(signedIn.verifiedAt()).isEqualTo(VERIFIED_AT);
-		assertThat(signedIn.toString()).doesNotContain("z1234567");
+		assertThat(signedIn.toString()).doesNotContain(studentId);
 	}
 
 	@Test
@@ -275,15 +277,39 @@ class AuthServiceTest {
 		assertThat(service.completeSignIn(REQUEST_ID, req, res).orElseThrow().firstSignIn()).isFalse();
 	}
 
+	@Test
+	void receivingWalletComesFromVerifiedResultAndReplacesAnyOldSessionBinding() {
+		UUID userId = validResultFor("z1234567", false);
+		when(vc.fetchResult(REQUEST_ID)).thenReturn(new PresentationResult(PresentationStatus.VALID,
+				new VerifiedClaims("unsw", "z1234567"), null, false, "h".repeat(43)));
+		session.setAttribute(AuthenticatedWallet.SESSION_ATTRIBUTE,
+				new AuthenticatedWallet(UUID.randomUUID(), "x".repeat(43), false));
+		service.completeSignIn(REQUEST_ID, req, res).orElseThrow();
+		var binding = (AuthenticatedWallet) req.getSession().getAttribute(AuthenticatedWallet.SESSION_ATTRIBUTE);
+		assertThat(binding.userId()).isEqualTo(userId);
+		assertThat(binding.thumbprint()).isEqualTo("h".repeat(43));
+		assertThat(binding.simulated()).isFalse();
+		assertThat(binding.toString()).doesNotContain("h".repeat(43));
+	}
+
 	@ParameterizedTest
-	@NullAndEmptySource
-	@ValueSource(strings = " ")
-	void validResultWithoutStudentIdIsRefusedAndCreatesNothing(String studentId) {
+	@MethodSource("invalidStudentIdentifiers")
+	void invalidStudentIdentifierIsRefusedBeforeAnyAccountEffects(String studentId) {
 		when(vc.fetchResult(REQUEST_ID)).thenReturn(
 				PresentationResult.valid(new VerifiedClaims("unsw", studentId), true));
 
 		assertRefused(RefusalReason.UNVERIFIABLE);
 		assertThat(session.isInvalid()).isTrue();
+	}
+
+	static Stream<String> validStudentIdentifiers() {
+		return Stream.of("z1234567", "opaque_" + "Ab9".repeat(12) + "X", "x".repeat(128),
+				"\ud83d\ude00".repeat(64), "Case Sensitive\u00a0ID");
+	}
+
+	static Stream<String> invalidStudentIdentifiers() {
+		return Stream.of(null, "", " ", " leading", "trailing ", "\u00a0id", "id\ufeff", "id\u0000x",
+				"id\u001fx", "id\u007fx", "x".repeat(129), "\ud800", "id\udc00", "\ud83d\ude00".repeat(65));
 	}
 
 	private UUID validResultFor(String studentId, boolean created) {

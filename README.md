@@ -137,6 +137,13 @@ PENDING-only unique index. Existing rows and identifiers are retained.
 `V3__sprint2_schema.sql` adds ordered society links without changing existing
 society descriptions, categories or role assignments.
 
+`V10__opaque_student_identifiers.sql` widens only `users.student_id` to
+`varchar(128)` for the published Education sign-in contract. Existing IDs, nulls,
+case and unique-index semantics are preserved. V10 is independently merged into
+dev through !68 and has been exercised in the isolated acceptance database. Keep
+its filename and SQL unchanged. Coordinate future migration versions above the
+applied history and recheck the inventory before merging.
+
 Create future schema changes as a new `V<number>__description.sql` under
 `backend/src/main/resources/db/migration/`. Never edit an applied version: Flyway
 checksums protect history. Test both a fresh database and an upgrade from the
@@ -251,7 +258,7 @@ and high availability separately. Redis is authenticated and has no published ho
 
 Chess and Coding are APPROVED; Robotics is PENDING. Emma has no Coding executive assignment. Alice and Bob each have a separate mock STUDENT_ELIGIBILITY / VALID application verification result.
 
-A fresh environment contains the following records. Business dates and relationships are fixed; UUIDs and creation timestamps are generated after each reset. In test mode (`VC_MODE=simulated`, the default) you can sign in as a persona by entering its zID in the simulated wallet, e.g. `z0000003` to review Chess applications as Emma.
+A fresh environment contains the following records. Activity dates and relationships are fixed; UUIDs and creation timestamps are generated after each reset. Alice's newly seeded Chess membership expires 14 days after seeding, so she can demonstrate renewal. Repeated seeding preserves its existing expiry and credential state. In test mode (`VC_MODE=simulated`, the default) you can sign in as a persona by entering its zID in the simulated wallet, e.g. `z0000003` to review Chess applications as Emma.
 
 | Table | Seeded rows |
 | --- | --- |
@@ -270,6 +277,7 @@ A fresh environment contains the following records. Business dates and relations
 | `vote_ballots` | 3 |
 | `vote_participations` | 3 |
 | `membership_issuance_jobs` | 0; created when a new application is approved |
+| `membership_renewals` | 0; created when a member requests renewal |
 
 | Activity | Society | Status | Mock participants |
 | --- | --- | --- | --- |
@@ -290,7 +298,7 @@ Repeating the seeder fills missing fixtures using stable slugs and relationship 
 
 ## Data model and API documentation
 
-The backend has 16 JPA entities and Spring Data repositories, plus an ordered
+The backend uses JPA entities and Spring Data repositories, plus an ordered
 `society_links` value collection owned by each society. STUDENT and ADMIN are
 global roles; EXECUTIVE is scoped to one society. Memberships are separate from
 applications; rejected applications may be followed by a new application, while at
@@ -300,7 +308,18 @@ Application records store workflow data. `credential_verification_results` separ
 stores only user/application references, purpose, result and time. Raw credentials,
 presentations, SD-JWTs, private keys and full provider payloads are never persisted
 in the application schema. Redis temporarily holds only the remote session metadata
-needed for an in-flight presentation, not raw credentials.
+needed for an in-flight presentation, not raw credentials. Renewal rows also hold
+short-lived, confidential handoff metadata and private idempotency keys for recovery;
+these are server-only except the member's own wallet handoff URL.
+
+Pre-expiry renewal, executive approvals and the separate simulated/native provider
+modes are described in [Membership renewal](docs/membership-renewal.md). Renewal is
+disabled until explicitly configured. Real mode also requires a trusted original
+issuance ID linked by the initial issuer; seeding never invents this association.
+Story #29 remains partial pending the independent !78 merge, this integration and real-wallet acceptance.
+This integration binds a confirmed real issuance only for the exact current membership
+reference and term under its membership lock. Its schema uses V13 after dev's merged V12;
+recheck migration allocations and applied history before merge.
 
 Society, membership, application, vote management, ballot casting and credential
 event check-in APIs are implemented. General event creation and registration remain
@@ -367,7 +386,7 @@ erDiagram
         timestamptz created_at
         varchar(100) display_name
         varchar(254) email UK
-        varchar(20) student_id UK "nullable"
+        varchar(128) student_id UK "nullable"
         varchar(20) status
         timestamptz updated_at
     }
@@ -529,6 +548,13 @@ The portal checks the exact Education credential type, definition and version,
 request profile, disclosure paths, key pins and evidence delivery deadline before
 returning verified claims. Evidence stays in memory and is never persisted or
 logged. The account namespace belongs to this one pinned issuer and institution.
+Student identifiers are opaque, case-sensitive strings of 1 to 128 UTF-16 code
+units. Account lookup preserves them exactly, including internal spaces and case.
+Surrounding JavaScript whitespace, C0/DEL controls and malformed Unicode are refused
+before account access. They are not required to be zIDs. The simulated wallet
+uses the same identifier rules and preserves case. The single pinned authority
+makes the local identifier namespace unambiguous.
+
 Do not switch to another issuer or institution against an existing account database
 without an account migration. Supporting multiple issuers requires issuer-scoped
 account keys first.
@@ -561,7 +587,7 @@ process; multiple replicas require shared admission state or equivalent gateway 
 | `users` | `created_at` | `timestamp(6) with time zone` | No |  |
 | `users` | `display_name` | `varchar(100)` | No |  |
 | `users` | `email` | `varchar(254)` | No | UNIQUE |
-| `users` | `student_id` | `varchar(20)` | Yes | UNIQUE |
+| `users` | `student_id` | `varchar(128)` | Yes | UNIQUE |
 | `users` | `status` | `varchar(20)` | No |  |
 | `users` | `updated_at` | `timestamp(6) with time zone` | No |  |
 | `societies` | `id` | `uuid` | No | PK |
@@ -698,9 +724,9 @@ process; multiple replicas require shared admission state or equivalent gateway 
 
 `MembershipCredentialIssuer` is the backend boundary for starting a membership
 credential offer and reading its issuance status. It complements `VcPlatformClient`,
-which verifies presentations. This first slice defines the contract and simulator;
-approval now creates the local membership and a durable issuance preparation job.
-No real issuance request or public wallet endpoint is introduced here.
+which verifies presentations. Approval creates the local membership and a durable
+issuance preparation job. A separate owner-only delivery flow authorizes the
+receiving wallet and starts an offer through the explicitly configured issuer.
 
 Build `MembershipIssuanceRequest` from an authorized approved membership, its
 society, an operator-approved credential configuration and an independently
@@ -712,7 +738,7 @@ CredWorks offer creation also requires an exact configuration ID, recipient JWK
 thumbprint, credential validity and an offer deadline no more than ten minutes away.
 
 Generate an operation ID on the server once per deliberate issuance attempt and
-reuse the identical request on retries. The simulator returns the same offer for
+persist its request before dispatch. The simulator returns the same offer for
 concurrent or later duplicates and rejects changed input under the same ID. Failed
 or expired operations are not silently replaced. Polling is repeatable and returns
 `PENDING`, `ISSUED`, `FAILED` or `EXPIRED`. An offer is not a credential, and `ISSUED`
@@ -726,10 +752,11 @@ keeps at most 1,000 operations in memory, including retry history, and refuses n
 operations at capacity rather than losing duplicate protection. Restarting resets
 test state. This is not durable production idempotency.
 
-Real mode uses `UnavailableMembershipCredentialIssuer` until the real adapter is
-implemented. It always throws rather than issuing simulated success. The next slice
-must authorize and bind the holder, persist issuance attempts and correlations,
-map the approved membership definition, and reconcile uncertain remote outcomes.
+Real mode uses `UnavailableMembershipCredentialIssuer` while membership issuance is
+disabled. Enabling it selects the protected CredWorks issuer adapter and requires
+the separate issuer configuration described below. Missing configuration prevents
+startup rather than issuing simulated success. The delivery service authorizes and
+binds the holder, persists issuance attempts and reconciles uncertain outcomes.
 The runtime offer endpoint does not document an idempotency key, so local retry
 behaviour alone cannot guarantee duplicate-free real issuance. Keep approval and
 issuance status separate: an issuer outage must not undo an approved membership.
@@ -743,6 +770,24 @@ existing application row lock. Rejection and unauthorized decisions create no jo
 rollback removes both approval and its intent. Renewal creates a new job for its new
 application and preserves previous jobs' validity snapshots.
 
+When an admin approves a new society, its founder membership also gets a job in
+the same transaction as society approval and the president role. This job records
+`society_approval_id` instead of creating a membership application. Every job has
+exactly one approval source. Each application and each founding society approval
+can have only one job, including under concurrent approvals. The society must
+still be approved by an admin and its requester must match the membership holder.
+Changing presidents later does not create another founder job.
+
+Flyway migration `V11__founder_membership_issuance.sql` preserves existing
+application jobs while adding the founder source and its constraints. V11 follows
+the V10 identifier migration. Both versions are independently merged into dev.
+Never append new DDL to applied migrations. Hibernate validates the resulting
+schema without changing it.
+
+Executive roles !48, identifier compatibility !68, founder issuance !50 and wallet
+delivery !51 are independently merged into dev. Merge renewal !78 independently
+before the initial-to-renewal bridge in !81.
+
 The job starts at `WAITING_FOR_HOLDER`, not `PENDING` or `ISSUED`. Approval does not
 call the wallet service, require an Android device, or invent a recipient key. A
 wallet outage therefore cannot undo approval. The table contains relational IDs,
@@ -750,13 +795,40 @@ state and dates only, not wallet links, credentials, zIDs or holder keys. Flyway
 creates or upgrades this table before Hibernate validation. Do not manually apply
 the superseded standalone SQL file. Existing approvals are not automatically backfilled.
 
-There is deliberately no dispatcher or public queue/status endpoint yet. Before
-dispatching, the next slice must independently authorize the holder and configured
-schema, recheck that the membership is still active and matches this exact term,
-persist the immutable outgoing request, and track ambiguous remote outcomes. Old
-queued terms must never issue a credential for a renewed or revoked membership.
-The real adapter, authorized wallet handoff and recovery worker require further
-commits. This story is not complete until real issuance is wired and verified.
+`MembershipCredentialService` dispatches only after checking the authenticated
+wallet holder and current membership term, then committing an immutable attempt
+and a sending marker. It preserves uncertain outcomes instead of blindly repeating
+an offer POST. Owner-only `/me/membership-credentials` endpoints list local status,
+start an offer and refresh its status; the dashboard provides the wallet handoff.
+Old queued terms cannot issue a credential for a renewed or revoked membership.
+Real wallet receipt and compatibility remain acceptance work, so the story stays open.
+
+The merged `V12__membership_issuance_attempts.sql` migration creates the durable
+issuance-attempt store after the founder migration. Preserve its filename and SQL.
+It also freezes each attempt's credential reference
+and source term, so a successful receipt can seed renewal only for that exact
+membership reference and term. The renewal integration must preserve its rotating
+reference implementation and persist the trusted link under the membership lock.
+See [the integration contract](docs/membership-issuance.md#renewal-integration).
+
+### Configure the membership issuer separately
+
+With `VC_MODE=credworks`, leave `MEMBERSHIP_ISSUANCE_ENABLED=false` until the
+operator approves the membership definition, adoption and issuer runtime. To enable
+real issuance, set all of the following in the private `.env`:
+
+- `MEMBERSHIP_ISSUANCE_MANAGEMENT_URL` and `MEMBERSHIP_ISSUANCE_MANAGEMENT_TOKEN`:
+  the generic membership issuer's protected management connection.
+- `MEMBERSHIP_CONFIGURATION_ID`: its approved membership credential configuration.
+- `MEMBERSHIP_ISSUER_ORIGIN`: the pinned HTTPS public origin used in wallet offers.
+- `MEMBERSHIP_ISSUANCE_ENABLED=true`.
+
+Education sign-in continues to use `VC_MANAGEMENT_URL` and `VC_MANAGEMENT_TOKEN`.
+Issuance never falls back to those credentials. If the operator explicitly approves
+one runtime and token for both roles, set both groups explicitly to the same values.
+Separate runtime origins and tokens are supported without changing sign-in trust.
+The public issuer origin can differ from its private management URL. Do not expose
+the private connection, tokens, raw credentials or capabilities in tickets or logs.
 
 ## Project structure
 
@@ -783,7 +855,7 @@ steps are documented in [Event check-in](docs/event-check-in.md).
 `MembershipIssuanceEligibilityService.check(jobId)` is an internal, read-only
 pre-dispatch check. It compares the job's approved validity snapshot with the
 current membership and returns `ELIGIBLE` or a specific refusal reason. Only a
-waiting job with an approved application, the matching student and society, an
+waiting job with a valid application or founding society approval, the matching student and society, an
 active membership and an exactly matching term can be eligible. Its term must
 have started and must not have reached its expiry. Suspended accounts and
 societies that are no longer approved are refused too.
@@ -797,10 +869,9 @@ as permission to issue. Checking does not update the job, membership or approval
 
 This result is a point-in-time membership check, not holder authorization, a job
 claim, an issuance result or a reservation. It must not be cached as permission
-for later dispatch. A future dispatcher must use it at dispatch time and coordinate
-concurrent renewal/revocation with its claim and send workflow. There is still no
-dispatcher or public eligibility/status endpoint, and no real issuer call is made.
-No database migration is needed for this check.
+for later dispatch. The delivery service rechecks eligibility before dispatch and
+coordinates its immutable attempt with the sending marker. The eligibility check
+itself does not change stored state or make an issuer call.
 
 ## Time and date policy
 

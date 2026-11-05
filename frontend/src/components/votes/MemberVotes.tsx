@@ -6,10 +6,12 @@ import { apiFetch } from "@/lib/api";
 import type { VoteResponse } from "@/lib/types";
 import { CastBallot } from "./CastBallot";
 import { VoteBadge, formatDateTime, useNow } from "./VoteBadge";
+import { VoteResults } from "./VoteResults";
 
 /**
  * H18CBANANA-26: the society's votes on its page, for its members. Anyone else gets a 403 from the
  * backend and sees nothing here. Open votes take a ballot (H18CBANANA-27).
+ * Closed votes show their results (H18CBANANA-28).
  */
 export function MemberVotes({ societyId }: { societyId: string }) {
   const [votes, setVotes] = useState<VoteResponse[]>([]);
@@ -48,6 +50,10 @@ export function MemberVotes({ societyId }: { societyId: string }) {
               now < Date.parse(vote.closesAt) && (
                 <CastBallot societyId={societyId} vote={vote} />
               )}
+            {(vote.status === "CLOSED" ||
+              (vote.status === "OPEN" && now >= Date.parse(vote.closesAt))) && (
+              <VoteResults societyId={societyId} voteId={vote.voteId} />
+            )}
           </li>
         ))}
       </ul>

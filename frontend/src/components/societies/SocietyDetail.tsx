@@ -9,6 +9,7 @@ import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
+import { SocietyEventList } from "@/components/events/SocietyEventList";
 import { MemberVotes } from "@/components/votes/MemberVotes";
 import { ApiError, apiFetch } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
@@ -66,12 +67,7 @@ async function loadMyApplications() {
 }
 
 type MembershipState =
-  | "active"
-  | "pending"
-  | "expired"
-  | "revoked"
-  | "rejected"
-  | "none";
+  "active" | "pending" | "expired" | "revoked" | "rejected" | "none";
 
 /** An active membership comes first, then a pending application, then a past membership or rejection. */
 function membershipState(
@@ -248,6 +244,7 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
               ))}
             </div>
           )}
+          <SocietyEventList societyId={society.id} />
           <MemberVotes societyId={society.id} />
         </div>
 
@@ -314,8 +311,8 @@ function Membership({
       <TextTile title="Membership">
         <div className="flex flex-col items-start gap-3">
           <p>
-            We couldn&apos;t check your membership for this society, so
-            applying is paused.
+            We couldn&apos;t check your membership for this society, so applying
+            is paused.
           </p>
           <Button variant="outline" onClick={onRetry}>
             Try again
@@ -356,7 +353,7 @@ function Membership({
               {membership.expiresAt === null
                 ? "Your membership has expired."
                 : `Your membership expired on ${formatSydneyDate(membership.expiresAt)}.`}{" "}
-              Apply again to renew it.
+              Apply again to rejoin this society.
             </p>
             <StatusBadge variant="expired" />
           </>
@@ -383,7 +380,7 @@ function Membership({
           {applying
             ? "Applying..."
             : state === "expired"
-              ? "Apply to renew"
+              ? "Apply to rejoin"
               : "Apply to join"}
         </Button>
       </div>

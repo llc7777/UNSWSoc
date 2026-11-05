@@ -45,7 +45,7 @@ const DEFAULT_REFUSAL = "Your credential could not be verified.";
 // Friendly names for the claims in PresentationProfile.STUDENT_SIGN_IN (backend)
 const CLAIM_LABELS: Record<string, string> = {
   enrolled: "Current enrolment status",
-  student_id: "Student number (zID)",
+  student_id: "Student identifier",
   institution_id: "Institution",
 };
 
@@ -455,7 +455,7 @@ function SigningIn({
   );
 }
 
-// H18CBANANA-4: first sign-in. Both rows come from the database: the zID stored on the account
+// H18CBANANA-4: first sign-in. Both rows come from the database: the student identifier stored on the account
 // (User.forStudentId) and the time this sign-in's verification was saved. The enrolment claim
 // itself is not stored, and the sign-in profile has no name claim.
 function AccountReady({
@@ -474,12 +474,12 @@ function AccountReady({
         <h2 className="text-title-3">Welcome. Your account is ready</h2>
         <p className="text-callout text-secondary-text">
           This is your first sign-in, so we created your account. It stores only
-          your student number.
+          your student identifier.
         </p>
         <Button onClick={onContinue}>Go to my dashboard</Button>
       </section>
       <div className="flex w-full max-w-md flex-col gap-3">
-        <DetailRow label="Student number" value={studentId} />
+        <DetailRow label="Student identifier" value={studentId} />
         <DetailRow
           label="Enrolment status"
           value={`Current · verified ${formatSydneyDate(verifiedAt)}`}

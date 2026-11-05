@@ -87,7 +87,7 @@ public class EventCheckInAdmission {
                 || !roles.existsByUserIdAndRoleNameAndSocietyId(owner, RoleName.EXECUTIVE, societyId)) {
             throw new AccessDeniedException("Executive authorization is no longer current");
         }
-        Membership member = memberships.findLockedById(proof.membership()).orElse(null);
+        Membership member = memberships.findLockedByEffectiveCredentialReference(proof.membership()).orElse(null);
         Instant now = clock.instant();
         if (!EventCheckInAccess.running(event, now)) {
             return terminal(owner, eventId, request, claim, refused(request, "EVENT_NOT_RUNNING"), null, event, executiveMembership);

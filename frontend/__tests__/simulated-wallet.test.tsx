@@ -20,26 +20,29 @@ function start() {
   );
 }
 
-test("a valid result sends the zID", async () => {
-  fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
-  render(<SimulatedWallet requestId="req-1" />);
+test.each(["z1234567", "Z1234567", "opaque_" + "Ab9".repeat(12) + "X"])(
+  "a valid result preserves %s exactly",
+  async (studentId) => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    render(<SimulatedWallet requestId="req-1" />);
 
-  fireEvent.change(screen.getByLabelText("Student number (zID)"), {
-    target: { value: " Z1234567 " },
-  });
-  start();
+    fireEvent.change(screen.getByLabelText("Student identifier"), {
+      target: { value: studentId },
+    });
+    start();
 
-  expect(await screen.findByText("Result sent")).toBeDefined();
-  const [url, init] = fetchMock.mock.calls[0];
-  expect(url).toBe("/api/simulated-wallet/req-1");
-  expect(init?.method).toBe("POST");
-  expect(JSON.parse(String(init?.body))).toEqual({
-    outcome: "VALID",
-    studentId: "z1234567",
-  });
-});
+    expect(await screen.findByText("Result sent")).toBeDefined();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/simulated-wallet/req-1");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      outcome: "VALID",
+      studentId,
+    });
+  },
+);
 
-test("a refusal is sent without a zID", async () => {
+test("a refusal is sent without an identifier", async () => {
   fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
   render(<SimulatedWallet requestId="req-1" />);
 
@@ -47,20 +50,30 @@ test("a refusal is sent without a zID", async () => {
   start();
 
   expect(await screen.findByText("Result sent")).toBeDefined();
-  expect(screen.queryByLabelText("Student number (zID)")).toBeNull();
+  expect(screen.queryByLabelText("Student identifier")).toBeNull();
   expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
     outcome: "REVOKED",
   });
 });
 
-test("a valid result needs a zID before anything is sent", () => {
-  render(<SimulatedWallet requestId="req-1" />);
+test.each(["", " leading", "trailing ", "x".repeat(129), "id\u0000x"])(
+  "invalid identifier %s is refused before sending",
+  (studentId) => {
+    render(<SimulatedWallet requestId="req-1" />);
 
-  start();
+    fireEvent.change(screen.getByLabelText("Student identifier"), {
+      target: { value: studentId },
+    });
+    start();
 
-  expect(screen.getByText("Enter a zID like z1234567.")).toBeDefined();
-  expect(fetchMock).not.toHaveBeenCalled();
-});
+    expect(
+      screen.getByText(
+        "Enter 1 to 128 characters without surrounding whitespace or control characters.",
+      ),
+    ).toBeDefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  },
+);
 
 test("an expired or answered request says to start again", async () => {
   fetchMock.mockResolvedValueOnce(new Response(null, { status: 409 }));

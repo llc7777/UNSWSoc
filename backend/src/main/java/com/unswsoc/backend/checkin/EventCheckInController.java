@@ -25,7 +25,8 @@ public class EventCheckInController {
         this.service = service;
     }
 
-    @GetMapping
+    // Its own path: GET /societies/{societyId}/events is the society's public event list (H18CBANANA-21)
+    @GetMapping("/check-in")
     public ResponseEntity<List<EventCheckInEvent>> events(@AuthenticationPrincipal(expression = "userId()") UUID user,
             @PathVariable UUID societyId) {
         return privateResponse(service.events(user, societyId));

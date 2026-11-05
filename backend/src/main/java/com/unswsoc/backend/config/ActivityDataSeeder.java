@@ -6,6 +6,7 @@ import java.util.Optional;
 import com.unswsoc.backend.entity.AttendanceRecord;
 import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Event;
+import com.unswsoc.backend.entity.EventEligibility;
 import com.unswsoc.backend.entity.EventRegistration;
 import com.unswsoc.backend.entity.EventRegistrationStatus;
 import com.unswsoc.backend.entity.EventStatus;
@@ -128,7 +129,8 @@ public class ActivityDataSeeder {
 	private Event seedEvent(String slug, Society society, String title, String location,
 			Instant startsAt, Instant endsAt, EventStatus status) {
 		return events.findBySlug(slug).orElseGet(() -> events.save(new Event(slug, society, title,
-				"Mock event for local development and demos.", location, startsAt, endsAt, status)));
+				"Mock event for local development and demos.", location, startsAt, endsAt, 50,
+				EventEligibility.MEMBERS_ONLY, status)));
 	}
 
 	private Optional<EventRegistration> seedRegistration(User user, Event event, Instant registeredAt) {
