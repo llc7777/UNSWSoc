@@ -100,8 +100,23 @@ public class VoteResultsService {
 		if (vote.isEligibleCountUnknown() || vote.getEligibleVoters() != null) {
 			return vote;
 		}
-		votes.recordEligibleCount(vote.getId(), countEligible(vote, now), now);
-		return votes.findById(vote.getId()).orElseThrow();
+		recordEligibleCount(vote, now);
+		Vote counted = votes.findById(vote.getId()).orElseThrow();
+		boolean stillClosed = counted.getStatus() == VoteStatus.CLOSED
+				|| counted.getStatus() == VoteStatus.OPEN && !now.isBefore(counted.getClosesAt());
+		if (!stillClosed || counted.getEligibleVoters() == null && !counted.isEligibleCountUnknown()) {
+			throw new VoteResultsNotReadyException(vote.getId());
+		}
+		return counted;
+	}
+
+	private int recordEligibleCount(Vote vote, Instant now) {
+		// Capture the window before counting, since an executive can edit it during the membership reads.
+		UUID id = vote.getId();
+		VoteStatus status = vote.getStatus();
+		Instant closesAt = vote.getClosesAt();
+		Instant cutoff = vote.getEligibilityCutoff();
+		return votes.recordEligibleCount(id, countEligible(vote, now), now, status, closesAt, cutoff);
 	}
 
 	private boolean isCurrentMember(UUID userId, UUID societyId, Instant now) {
@@ -132,7 +147,6 @@ public class VoteResultsService {
 	public int recordClosedVotes() {
 		Instant now = clock.instant();
 		List<Vote> closed = votes.findClosedWithoutEligibleCount(VoteStatus.OPEN, VoteStatus.CLOSED, now);
-		closed.forEach(vote -> votes.recordEligibleCount(vote.getId(), countEligible(vote, now), now));
-		return closed.size();
+		return closed.stream().mapToInt(vote -> recordEligibleCount(vote, now)).sum();
 	}
 }

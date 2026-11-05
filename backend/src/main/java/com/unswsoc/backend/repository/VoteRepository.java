@@ -37,11 +37,13 @@ public interface VoteRepository extends JpaRepository<Vote, UUID> {
 	List<Vote> findClosedWithoutEligibleCount(@Param("open") VoteStatus open, @Param("closed") VoteStatus closed,
 			@Param("now") Instant now);
 
-	/** Saves the count only if none is saved yet, so concurrent readers and the job can't overwrite each other. */
+	/** Saves once for the observed window; an edit that reopens the vote invalidates an in-flight count. */
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
 	@Query("""
 			UPDATE Vote vote SET vote.eligibleVoters = :count, vote.eligibleCountedAt = :at
 			WHERE vote.id = :id AND vote.eligibleVoters IS NULL AND vote.eligibleCountUnknown = false
+			AND vote.status = :status AND vote.closesAt = :closesAt AND vote.eligibilityCutoff = :cutoff
 			""")
-	int recordEligibleCount(@Param("id") UUID id, @Param("count") int count, @Param("at") Instant at);
+	int recordEligibleCount(@Param("id") UUID id, @Param("count") int count, @Param("at") Instant at,
+			@Param("status") VoteStatus status, @Param("closesAt") Instant closesAt, @Param("cutoff") Instant cutoff);
 }

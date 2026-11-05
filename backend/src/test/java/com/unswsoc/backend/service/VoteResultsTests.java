@@ -37,6 +37,7 @@ import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
 import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
+import com.unswsoc.backend.repository.VoteTallyRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -93,6 +94,9 @@ class VoteResultsTests {
 
 	@Autowired
 	private EntityManager entityManager;
+
+	@Autowired
+	private VoteTallyRepository tallies;
 
 	@Autowired
 	private VoteOptionRepository options;
@@ -281,6 +285,32 @@ class VoteResultsTests {
 		Vote reopened = votes.findById(vote.getId()).orElseThrow();
 		assertThat(reopened.getEligibleVoters()).isNull();
 		assertThat(reopened.getEligibleCountedAt()).isNull();
+
+		for (boolean scheduled : new boolean[] {true, false}) {
+			Vote pending = vote("results-pending-" + scheduled, chess, VoteStatus.OPEN, LAST_WEEK, YESTERDAY);
+			option(pending, "Alex", 1);
+			MembershipRepository interleaved = org.mockito.Mockito.mock(MembershipRepository.class,
+					org.mockito.AdditionalAnswers.delegatesTo(memberships));
+			org.mockito.Mockito.doAnswer(invocation -> {
+				// The capture already selected this vote; the edit commits before its count write.
+				Vote editing = votes.findById(pending.getId()).orElseThrow();
+				editing.revise(editing.getTitle(), editing.getDescription(), editing.getOpensAt(), TOMORROW,
+						editing.getEligibilityCutoff());
+				votes.saveAndFlush(editing);
+				return memberships.findAllBySocietyId(chess.getId());
+			}).when(interleaved).findAllBySocietyId(chess.getId());
+			VoteResultsService racing = new VoteResultsService(votes, options, tallies, interleaved, roles,
+					participations, Clock.fixed(NOW, ZoneOffset.UTC));
+			if (scheduled) {
+				assertThat(racing.recordClosedVotes()).isZero();
+			} else {
+				assertThatThrownBy(() -> racing.results(member.getId(), chess.getId(), pending.getId()))
+						.isInstanceOf(VoteResultsNotReadyException.class);
+			}
+			Vote edited = votes.findById(pending.getId()).orElseThrow();
+			assertThat(edited.getEligibleVoters()).isNull();
+			assertThat(edited.getEligibleCountedAt()).isNull();
+		}
 	}
 
 	@Test
@@ -308,8 +338,10 @@ class VoteResultsTests {
 	void savedCountIsWriteOnce() {
 		Vote vote = vote("results-write-once", chess, VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
 
-		assertThat(votes.recordEligibleCount(vote.getId(), 5, NOW)).isEqualTo(1);
-		assertThat(votes.recordEligibleCount(vote.getId(), 9, NOW)).isZero();
+		assertThat(votes.recordEligibleCount(vote.getId(), 5, NOW, vote.getStatus(), vote.getClosesAt(),
+				vote.getEligibilityCutoff())).isEqualTo(1);
+		assertThat(votes.recordEligibleCount(vote.getId(), 9, NOW, vote.getStatus(), vote.getClosesAt(),
+				vote.getEligibilityCutoff())).isZero();
 
 		Vote saved = votes.findById(vote.getId()).orElseThrow();
 		assertThat(saved.getEligibleVoters()).isEqualTo(5);
