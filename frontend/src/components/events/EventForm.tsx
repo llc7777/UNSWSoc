@@ -124,7 +124,7 @@ export function EventForm({
         <div className="flex flex-col gap-6">
           <TextField
             label="Event title"
-            placeholder="Robotics Build Night"
+            placeholder="e.g. Robotics Build Night"
             maxLength={150}
             value={values.title}
             error={errors.title}
@@ -146,7 +146,7 @@ export function EventForm({
           />
           <TextField
             label="Location"
-            placeholder="Ainsworth J17, Room 203"
+            placeholder="e.g. Ainsworth J17, Room 203"
             maxLength={200}
             value={values.location}
             error={errors.location}
@@ -160,7 +160,7 @@ export function EventForm({
             inputMode="numeric"
             min={1}
             max={MAX_CAPACITY}
-            placeholder="40"
+            placeholder="e.g. 40"
             helper={
               registered > 0
                 ? `${students(registered)} already registered.`

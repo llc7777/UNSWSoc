@@ -45,7 +45,7 @@ export function EditEvent({
   societyId: string;
   eventId: string;
 }) {
-  const [load] = useSocietyEvents(societyId);
+  const [load, setLoad] = useSocietyEvents(societyId);
   const [saved, setSaved] = useState<EventResponse>();
   const now = useNow();
   const eventsHref = manageEventsHref(societyId);
@@ -102,7 +102,19 @@ export function EditEvent({
           body: JSON.stringify(body),
         },
       );
-      setSaved((await response.json()) as EventResponse);
+      const updated = (await response.json()) as EventResponse;
+      // The saved version replaces the loaded one, so closing the dialog doesn't bring back the old details
+      setLoad((current) =>
+        current.state === "ready"
+          ? {
+              ...current,
+              events: current.events.map((e) =>
+                e.eventId === updated.eventId ? updated : e,
+              ),
+            }
+          : current,
+      );
+      setSaved(updated);
       return undefined;
     } catch (error) {
       return saveProblem(error);

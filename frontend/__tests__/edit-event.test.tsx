@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { Activity } from "react";
@@ -127,6 +128,12 @@ test("saves the changes and confirms them", async () => {
   expect(
     screen.getByRole("link", { name: "Back to events" }).getAttribute("href"),
   ).toBe(`/my-society/${SOCIETY}/events`);
+
+  // Closing the confirmation keeps what was saved, so a second save can't undo the first
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByText("Changes saved")).toBeNull());
+  expect(field("Location").value).toBe("Library L5");
+  expect(field("Capacity").value).toBe("60");
 });
 
 test("capacity can't go below the students already registered", async () => {
