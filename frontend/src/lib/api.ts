@@ -84,3 +84,49 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
   }
   return response;
 }
+
+/**
+ * The backend answered, but not with what the page expects: the body isn't JSON, or doesn't match its type. Kept
+ * apart from ApiError (an HTTP error status), so it's never mistaken for a refusal like 403 or 404.
+ */
+export class ApiResponseError extends Error {
+  constructor(readonly path: string) {
+    super(`Unexpected response from ${path}`);
+  }
+}
+
+/**
+ * apiFetch for a JSON response that is checked before it is used. Everything apiFetch does still applies (CSRF,
+ * session expiry, ApiError for a non-2xx status); a body that isn't JSON or fails `check` throws ApiResponseError.
+ *
+ * @example
+ * const me = await apiJson("/auth/me", isMeResponse);
+ */
+export async function apiJson<T>(
+  path: string,
+  check: (body: unknown) => body is T,
+  init: RequestInit = {},
+): Promise<T> {
+  return readJson(await apiFetch(path, init), path, check);
+}
+
+/**
+ * The checking half of apiJson, for a caller that needs the Response itself too (its headers, or a status it
+ * handles before reading the body). A body that isn't JSON or fails `check` throws ApiResponseError.
+ */
+export async function readJson<T>(
+  response: Response,
+  path: string,
+  check: (body: unknown) => body is T,
+): Promise<T> {
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new ApiResponseError(path);
+  }
+  if (!check(body)) {
+    throw new ApiResponseError(path);
+  }
+  return body;
+}

@@ -9,8 +9,9 @@ import {
   type ReactNode,
 } from "react";
 import type { HeaderRole } from "@/components/shared/Header";
-import { ApiError, apiFetch } from "@/lib/api";
+import { ApiError, apiFetch, apiJson } from "@/lib/api";
 import type { MeResponse, RoleName } from "@/lib/types";
+import { isArrayOf, isObject, isString } from "@/lib/validate";
 
 export type AuthStatus = "loading" | "signed-in" | "signed-out" | "unavailable";
 
@@ -48,21 +49,33 @@ export function roleLabelFor(roles: RoleName[]) {
 }
 
 // null when nobody is signed in (401)
+const ROLE_NAMES: readonly unknown[] = ["STUDENT", "EXECUTIVE", "ADMIN"];
+
+const isRoleName = (value: unknown): value is RoleName =>
+  ROLE_NAMES.includes(value);
+
+// An optional field is fine when it's missing; when it's there it must be the right type
+const optional = (value: unknown, type: "string" | "boolean" | "number") =>
+  value === undefined || typeof value === type;
+
+/** The signed-in user from GET /auth/me (and the user part of a sign-in result). */
+export function isMeResponse(value: unknown): value is MeResponse {
+  return (
+    isObject(value) &&
+    isString(value.userId) &&
+    isArrayOf(value.roles, isRoleName) &&
+    optional(value.displayName, "string") &&
+    optional(value.displayNameRequired, "boolean") &&
+    optional(value.sessionTimeoutSeconds, "number")
+  );
+}
+
 async function loadMe(): Promise<MeResponse | null> {
   try {
-    const response = await apiFetch("/auth/me", {
+    // A malformed answer throws ApiResponseError, which the provider treats as unavailable, not signed out
+    return await apiJson("/auth/me", isMeResponse, {
       signal: AbortSignal.timeout(10_000),
     });
-    const body: unknown = await response.json();
-    if (
-      typeof body !== "object" ||
-      body === null ||
-      !("userId" in body) ||
-      typeof body.userId !== "string"
-    ) {
-      throw new Error("Malformed /auth/me response");
-    }
-    return body as MeResponse;
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       return null;
