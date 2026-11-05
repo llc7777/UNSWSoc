@@ -25,6 +25,7 @@ function Probe({
   read,
   societyId = "s-1",
   checkWhenVisible,
+  rendered,
 }: {
   start: (
     signal: AbortSignal,
@@ -32,6 +33,7 @@ function Probe({
   read: (request: Request, signal: AbortSignal) => Promise<Answer>;
   societyId?: string;
   checkWhenVisible?: boolean;
+  rendered?: string[];
 }) {
   // New functions on every render, as a component would usually write them
   const { state, restart } = useCredentialRequest<Request, Answer>(
@@ -42,8 +44,9 @@ function Probe({
       intervalMs: 1000,
       checkWhenVisible,
     },
-    [societyId],
+    societyId,
   );
+  rendered?.push(state.phase);
   return (
     <>
       <p>{state.phase}</p>
@@ -88,6 +91,22 @@ test("re-rendering with new functions doesn't start a new request", async () => 
   expect(start).toHaveBeenCalledTimes(1);
 });
 
+test("restart shows starting at once, before the new request begins", async () => {
+  const start = starter();
+  const read = vi.fn(async (): Promise<Answer> => ({ status: "VERIFIED" }));
+  const rendered: string[] = [];
+  render(<Probe start={start} read={read} rendered={rendered} />);
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(screen.getByText("settled")).toBeDefined();
+  rendered.length = 0;
+
+  fireEvent.click(screen.getByRole("button", { name: "Restart" }));
+
+  // The very first render after the click is already "starting": the screen being left never shows again
+  expect(rendered[0]).toBe("starting");
+  expect(rendered).not.toContain("settled");
+});
+
 test("restart cancels the request and starts a new one", async () => {
   const signals: AbortSignal[] = [];
   const start = vi.fn(async (signal: AbortSignal) => {
@@ -110,7 +129,7 @@ test("restart cancels the request and starts a new one", async () => {
   expect(signals[1].aborted).toBe(true);
 });
 
-test("new deps start a new request", async () => {
+test("a new key starts a new request", async () => {
   const start = starter();
   const read = vi.fn(async (): Promise<Answer> => ({ status: "PENDING" }));
   const { rerender } = render(

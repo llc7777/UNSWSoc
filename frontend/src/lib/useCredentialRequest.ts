@@ -15,15 +15,17 @@ export type UseCredentialRequestOptions<Request, Answer> =
   };
 
 /**
- * Runs a credential request for as long as the component is mounted: it starts on mount, starts again when `deps`
- * change or restart() is called (cancelling the one before), and is cancelled on unmount.
+ * Runs a credential request for as long as the component is mounted: it starts on mount, starts again when `key`
+ * changes or restart() is called (cancelling the one before), and is cancelled on unmount.
  *
- * Options are read when they're needed, so a component can pass new functions on every render without starting a
- * new request; only `deps` and restart() do that.
+ * The functions in `options` (start, read, isFinal, isFinalError, onTick) are always the latest ones, so a component
+ * can pass new functions on every render without starting a new request. The timings and flags (intervalMs,
+ * checkTimeoutMs, graceMs, checkImmediately, checkWhenVisible) are fixed when a request starts: a change applies to
+ * the next request, not the one running.
  */
 export function useCredentialRequest<Request, Answer>(
   options: UseCredentialRequestOptions<Request, Answer>,
-  deps: readonly unknown[] = [],
+  key?: string | number,
 ) {
   const [state, setState] = useState<CredentialRequestState<Request, Answer>>({
     phase: "starting",
@@ -62,11 +64,13 @@ export function useCredentialRequest<Request, Answer>(
       running.current = null;
       document.removeEventListener("visibilitychange", onVisible);
     };
-    // Only a new attempt or new deps start a new request; options are read through `latest`
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt, ...deps]);
+  }, [attempt, key]);
 
-  const restart = useCallback(() => setAttempt((count) => count + 1), []);
+  // Shows "starting" at once, so the screen being left (and its buttons) is gone before the new request begins
+  const restart = useCallback(() => {
+    setState({ phase: "starting" });
+    setAttempt((count) => count + 1);
+  }, []);
   const checkNow = useCallback(() => running.current?.checkNow(), []);
 
   return { state, restart, checkNow };
