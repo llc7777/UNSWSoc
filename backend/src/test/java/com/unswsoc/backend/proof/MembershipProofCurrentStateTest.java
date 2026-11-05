@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.unswsoc.backend.service.CredentialCheckLog;
 import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
@@ -80,7 +81,8 @@ class MembershipProofCurrentStateTest {
                         fixture.membership(), fixture.society(), BigDecimal.valueOf(CredWorksMembershipProofClientTest.NOW.plusSeconds(60).getEpochSecond()));
             });
             var service = new MembershipProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider, memberships,
-                    new AccessPolicy(roles), societies, users, Clock.fixed(CredWorksMembershipProofClientTest.NOW, ZoneOffset.UTC));
+                    new AccessPolicy(roles), societies, users, org.mockito.Mockito.mock(CredentialCheckLog.class),
+                    Clock.fixed(CredWorksMembershipProofClientTest.NOW, ZoneOffset.UTC));
             var read = new TransactionTemplate(transactions);
             read.setReadOnly(true);
             read.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
