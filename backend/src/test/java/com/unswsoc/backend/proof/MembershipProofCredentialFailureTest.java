@@ -1,5 +1,6 @@
 package com.unswsoc.backend.proof;
 
+import static org.mockito.Mockito.verify;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -8,6 +9,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.unswsoc.backend.entity.CredentialCheckResult;
+import com.unswsoc.backend.entity.CredentialCheckAction;
+import com.unswsoc.backend.service.CredentialCheckLog;
 import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.RoleName;
@@ -55,6 +59,7 @@ class MembershipProofCredentialFailureTest {
     private final CredWorksMembershipProofClient provider = mock(CredWorksMembershipProofClient.class);
     private final MembershipRepository members = mock(MembershipRepository.class);
     private final RoleAssignmentRepository roles = mock(RoleAssignmentRepository.class);
+    private final CredentialCheckLog checkLog = mock(CredentialCheckLog.class);
     private final SocietyRepository societies = mock(SocietyRepository.class);
     private final UserRepository users = mock(UserRepository.class);
     private final UUID owner = UUID.randomUUID();
@@ -73,7 +78,7 @@ class MembershipProofCredentialFailureTest {
 
     private MembershipProofService service(MembershipProofProperties config) {
         return new MembershipProofService(config, store, provider, members, new AccessPolicy(roles), societies, users,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                checkLog, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private RedisMembershipProofStore.Claim simulatedClaim(String outcome, UUID membership) {
@@ -99,6 +104,8 @@ class MembershipProofCredentialFailureTest {
 
         assertThat(service(SIMULATED).result(owner, SOCIETY, REQUEST).status())
                 .isEqualTo(MembershipProofResult.Status.VERIFIED);
+        verify(checkLog).record(CredentialCheckAction.MEMBERSHIP_ELIGIBILITY, CredentialCheckResult.PASSED,
+                CredentialCheckLog.VERIFIED, owner, SOCIETY, null);
     }
 
     @ParameterizedTest(name = "{0} presentation: {1} with reason {2}")
@@ -118,6 +125,13 @@ class MembershipProofCredentialFailureTest {
         assertThat(result.status()).isEqualTo(status);
         assertThat(result.reasonCode()).isEqualTo(reason);
         verifyNoInteractions(members);
+        // A refusal is logged once with its reason. An unreachable provider is not a verdict, so it is not logged.
+        if (status == MembershipProofResult.Status.REFUSED) {
+            verify(checkLog).record(CredentialCheckAction.MEMBERSHIP_ELIGIBILITY, CredentialCheckResult.REFUSED,
+                    reason, owner, SOCIETY, null);
+        } else {
+            verifyNoInteractions(checkLog);
+        }
     }
 
     // ---- What the verifier can tell us ----------------------------------------------------------------------
