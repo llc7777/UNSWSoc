@@ -55,6 +55,7 @@ class BallotServiceUnitTests {
 	private static final UUID SOCIETY = UUID.randomUUID();
 	private static final UUID VOTE = UUID.randomUUID();
 	private static final UUID OPTION = UUID.randomUUID();
+	private static final UUID CREDENTIAL = UUID.randomUUID();
 
 	private final AtomicReference<Instant> time = new AtomicReference<>(JUST_BEFORE_CLOSE);
 	private final VoteRepository votes = mock(VoteRepository.class);
@@ -91,7 +92,9 @@ class BallotServiceUnitTests {
 		when(membership.statusAt(any())).thenReturn(MembershipStatus.ACTIVE);
 		when(membership.isCurrentAt(any())).thenReturn(true);
 		when(membership.getJoinedAt()).thenReturn(CUTOFF.minusSeconds(86_400));
+		when(membership.getEffectiveCredentialReference()).thenReturn(CREDENTIAL);
 		when(memberships.findByUserIdAndSocietyId(USER, SOCIETY)).thenReturn(Optional.of(membership));
+		when(memberships.findLockedByUserIdAndSocietyId(USER, SOCIETY)).thenReturn(Optional.of(membership));
 		when(participations.findByVoteIdAndUserId(VOTE, USER)).thenReturn(Optional.empty());
 		User voter = mock(User.class);
 		when(users.getReferenceById(USER)).thenReturn(voter);
@@ -100,7 +103,7 @@ class BallotServiceUnitTests {
 		when(proof.getUser()).thenReturn(voter);
 		when(proof.getVerificationPurpose()).thenReturn(VerificationPurpose.VOTING_ELIGIBILITY);
 		when(proof.getVerificationStatus()).thenReturn(VerificationStatus.VALID);
-		when(proofs.consume(USER, VOTE)).thenReturn(Optional.of(proofId));
+		when(proofs.consume(USER, VOTE, CREDENTIAL)).thenReturn(Optional.of(proofId));
 		when(verifications.findById(proofId)).thenReturn(Optional.of(proof));
 		when(participations.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
 		when(ballots.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
@@ -133,7 +136,7 @@ class BallotServiceUnitTests {
 		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
 				.isInstanceOfSatisfying(BallotRefusedException.class,
 						refused -> assertThat(refused.reason()).isEqualTo(BallotRefusal.SOCIETY_SUSPENDED));
-		verify(proofs, never()).consume(any(), any());
+		verify(proofs, never()).consume(any(), any(), any());
 		verify(participations, never()).saveAndFlush(any());
 		verify(ballots, never()).saveAndFlush(any());
 	}
@@ -152,7 +155,11 @@ class BallotServiceUnitTests {
 	@Test
 	void ballotChecksPostLockTimeWithoutReturningATimestamp() {
 		Instant released = JUST_BEFORE_CLOSE.plusMillis(500);
-		lockHeldUntil(released);
+		lockHeldUntil(JUST_BEFORE_CLOSE);
+		when(memberships.findLockedByUserIdAndSocietyId(USER, SOCIETY)).thenAnswer(call -> {
+			time.set(released);
+			return Optional.of(membership);
+		});
 
 		assertThat(service.cast(USER, SOCIETY, VOTE, OPTION).castAt()).isNull();
 		verify(membership).isCurrentAt(released);
@@ -168,7 +175,7 @@ class BallotServiceUnitTests {
 		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
 				.isInstanceOfSatisfying(BallotRefusedException.class,
 						refused -> assertThat(refused.reason()).isEqualTo(BallotRefusal.ALREADY_VOTED));
-		verify(proofs, never()).record(any(), any(), any());
+		verify(proofs, never()).record(any(), any(), any(), any());
 		verify(ballots, never()).saveAndFlush(any());
 	}
 
@@ -188,7 +195,7 @@ class BallotServiceUnitTests {
 
 		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
 				.isInstanceOf(DataIntegrityViolationException.class);
-		verify(proofs).record(USER, VOTE, proofId);
+		verify(proofs).record(USER, VOTE, proofId, CREDENTIAL);
 	}
 
 	@Test
@@ -197,7 +204,7 @@ class BallotServiceUnitTests {
 		DataIntegrityViolationException failure = integrityFailure("fk_vote_ballot_option");
 		when(ballots.saveAndFlush(any())).thenThrow(failure);
 		IllegalStateException redisDown = new IllegalStateException("redis down");
-		doThrow(redisDown).when(proofs).record(USER, VOTE, proofId);
+		doThrow(redisDown).when(proofs).record(USER, VOTE, proofId, CREDENTIAL);
 
 		assertThatThrownBy(() -> service.cast(USER, SOCIETY, VOTE, OPTION))
 				.isSameAs(failure)

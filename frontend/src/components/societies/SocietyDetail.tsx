@@ -353,7 +353,7 @@ function Membership({
               {membership.expiresAt === null
                 ? "Your membership has expired."
                 : `Your membership expired on ${formatSydneyDate(membership.expiresAt)}.`}{" "}
-              Apply again to renew it.
+              Apply again to rejoin this society.
             </p>
             <StatusBadge variant="expired" />
           </>
@@ -380,7 +380,7 @@ function Membership({
           {applying
             ? "Applying..."
             : state === "expired"
-              ? "Apply to renew"
+              ? "Apply to rejoin"
               : "Apply to join"}
         </Button>
       </div>

@@ -59,6 +59,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -171,6 +172,66 @@ class EventCheckInIntegrationTests {
                 .andExpect(jsonPath("$.status").value("ALREADY_CHECKED_IN"))
                 .andExpect(jsonPath("$.checkedInAt").value(checkedIn));
         assertOneMinimalAdmission();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void renewalRetiresPreviousProofReferencesAndTheNewReferenceChecksInOnlyOnce(boolean alreadyRenewed) {
+        UUID retired = alreadyRenewed ? activateReplacementReference() : membership.getId();
+        UUID current = activateReplacementReference();
+        var presented = new AtomicReference<>(retired);
+        var provider = mock(CredWorksMembershipProofClient.class);
+        Clock clock = Clock.systemUTC();
+        when(provider.start(any(), any(), any())).thenAnswer(ignored -> new CredWorksMembershipProofClient.Created(
+                "test-renewal-session", "test-capability", URI.create("urn:test:renewed-proof"), clock.instant().plusSeconds(120)));
+        when(provider.result(any(), any())).thenAnswer(ignored -> {
+            Instant deadline = clock.instant().plusSeconds(60);
+            return new CredWorksMembershipProofClient.Decision(MembershipProofResult.Status.VERIFIED, null,
+                    presented.get(), society.getId(), BigDecimal.valueOf(deadline.getEpochSecond())
+                            .add(BigDecimal.valueOf(deadline.getNano(), 9)));
+        });
+        EventCheckInService service = service(remoteConfig(), clock, provider);
+        UUID owner = executive.user.getId();
+        String oldRequest = service.start(owner, society.getId(), event.getId()).requestId();
+
+        assertThat(service.result(owner, society.getId(), event.getId(), oldRequest).status())
+                .isEqualTo(EventCheckInResult.Status.REFUSED);
+        assertNoAdmission();
+
+        presented.set(current);
+        String currentRequest = service.start(owner, society.getId(), event.getId()).requestId();
+        EventCheckInResult admitted = service.result(owner, society.getId(), event.getId(), currentRequest);
+        assertThat(admitted.status()).isEqualTo(EventCheckInResult.Status.ADMITTED);
+        assertOneMinimalAdmission();
+
+        String duplicateRequest = service.start(owner, society.getId(), event.getId()).requestId();
+        EventCheckInResult duplicate = service.result(owner, society.getId(), event.getId(), duplicateRequest);
+        assertThat(duplicate.status()).isEqualTo(EventCheckInResult.Status.ALREADY_CHECKED_IN);
+        assertThat(duplicate.checkedInAt()).isEqualTo(admitted.checkedInAt());
+        assertOneMinimalAdmission();
+    }
+
+    @Test
+    void simulatedWalletUsesTheRenewedReferenceForTheSelectedLocalMembership() throws Exception {
+        UUID reference = activateReplacementReference();
+        assertThat(reference).isNotEqualTo(membership.getId());
+        String first = simulate(executive, start(executive), membership.getId(), "VALID")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ADMITTED"))
+                .andReturn().getResponse().getContentAsString();
+        simulate(executive, start(executive), membership.getId(), "VALID")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ALREADY_CHECKED_IN"))
+                .andExpect(jsonPath("$.checkedInAt").value(JsonPath.<String>read(first, "$.checkedInAt")));
+        assertOneMinimalAdmission();
+    }
+
+    private UUID activateReplacementReference() {
+        UUID reference = UUID.randomUUID();
+        new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+            Membership current = memberships.findLockedById(membership.getId()).orElseThrow();
+            current.activateRenewal(current.getExpiresAt().plusSeconds(31_536_000), reference,
+                    "checkin-renewal-" + UUID.randomUUID(), Instant.now().truncatedTo(ChronoUnit.MICROS));
+        });
+        return reference;
     }
 
     @ParameterizedTest
@@ -428,7 +489,7 @@ class EventCheckInIntegrationTests {
         };
         var access = new EventCheckInAccess(assignments, societies, users, memberships, events, clock);
         return new EventCheckInService(properties, store, provider, access, transactionalAdmission, events, attendance,
-                org.mockito.Mockito.mock(CredentialCheckLog.class), clock);
+                memberships, org.mockito.Mockito.mock(CredentialCheckLog.class), clock);
     }
 
     private CredWorksMembershipProofClient.Decision verified(Instant deadline) {
