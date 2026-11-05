@@ -1,5 +1,6 @@
 package com.unswsoc.backend.service;
 
+import com.unswsoc.backend.identity.StudentIdentifier;
 import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Role;
 import com.unswsoc.backend.entity.RoleAssignment;
@@ -30,7 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class UserService {
 
 	/**
-	 * The signed-in account, whether this sign-in is the one that created it, and the zID as stored
+	 * The signed-in account, whether this sign-in is the one that created it, and the exact student identifier as stored
 	 * in the users table. active is false for a suspended account, which may not sign in.
 	 */
 	public record Account(UUID userId, boolean created, String studentId, boolean active) {
@@ -68,6 +69,7 @@ public class UserService {
 	 * winner reports created = true.
 	 */
 	public Account findOrCreateAccount(String studentId) {
+		StudentIdentifier.requireValid(studentId);
 		Optional<User> existing = users.findByStudentId(studentId);
 		User user;
 		boolean created;

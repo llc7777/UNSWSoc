@@ -10,8 +10,8 @@ import java.util.UUID;
 public interface VotingProofs {
 
 	/** Takes the voter's verified proof for this vote, if there is one, so it can back only one ballot. */
-	Optional<UUID> consume(UUID voterId, UUID voteId);
+	Optional<UUID> consume(UUID voterId, UUID voteId, UUID currentCredentialReference);
 
 	/** Holds a verified proof for this voter and vote until it backs a ballot or runs out. */
-	void record(UUID voterId, UUID voteId, UUID verificationId);
+	void record(UUID voterId, UUID voteId, UUID verificationId, UUID credentialReference);
 }

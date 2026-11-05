@@ -83,9 +83,11 @@ export function useMyMemberships() {
       if (document.visibilityState === "visible") reload();
     }
     window.addEventListener("focus", refreshWhenVisible);
+    window.addEventListener("memberships-changed", reload);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       window.removeEventListener("focus", refreshWhenVisible);
+      window.removeEventListener("memberships-changed", reload);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [reload]);
@@ -123,10 +125,7 @@ export function useMyMemberships() {
     if (boundary === undefined) return;
     const delay = Math.max(0, boundary - Date.now());
     if (delay > MAX_TIMER_MS) return;
-    const timer = setTimeout(
-      () => setNow(Date.now()),
-      delay + EXPIRY_GRACE_MS,
-    );
+    const timer = setTimeout(() => setNow(Date.now()), delay + EXPIRY_GRACE_MS);
     return () => clearTimeout(timer);
   }, [load, now]);
 

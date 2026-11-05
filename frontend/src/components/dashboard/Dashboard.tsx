@@ -78,6 +78,9 @@ export function Dashboard() {
             Find a society to join, or ask to start a new one.
           </TextTile>
           <div className="flex flex-wrap gap-2">
+            <Button variant="outline" href="/membership-credentials">
+              Membership credentials
+            </Button>
             <Button variant="secondary" href="/societies/request">
               Request a new society
             </Button>

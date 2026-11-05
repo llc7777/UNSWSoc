@@ -77,14 +77,14 @@ class RedisVcRequestStoreTest {
 	void anotherClientAndARecreatedClientCanFinishTheSameWalletRequest() {
 		var initiating = new SimulatedVcPlatformClient(Clock.systemUTC(), first);
 		var walletOnSecondInstance = new SimulatedVcPlatformClient(Clock.systemUTC(), second);
-		String id = initiating.startPresentation(PresentationProfile.STUDENT_SIGN_IN, "Test").requestId();
-
-		walletOnSecondInstance.present(id, SimulatedOutcome.VALID, "z1234567");
-		var afterRestart = new SimulatedVcPlatformClient(Clock.systemUTC(), new RedisVcRequestStore(redis, namespace));
-
-		assertThat(afterRestart.fetchResult(id).claims()).isEqualTo(new VerifiedClaims("unsw", "z1234567"));
-		assertThat(initiating.fetchResult(id).reasonCode()).isEqualTo("REQUEST_NOT_FOUND");
-		assertThat(redis.hasKey(payloadKey(id))).isFalse();
+		for (String studentId : new String[] {"z1234567", "Z1234567", "opaque_" + "Ab9".repeat(12) + "X", "x".repeat(128)}) {
+			String id = initiating.startPresentation(PresentationProfile.STUDENT_SIGN_IN, "Test").requestId();
+			walletOnSecondInstance.present(id, SimulatedOutcome.VALID, studentId);
+			var afterRestart = new SimulatedVcPlatformClient(Clock.systemUTC(), new RedisVcRequestStore(redis, namespace));
+			assertThat(afterRestart.fetchResult(id).claims()).isEqualTo(new VerifiedClaims("unsw", studentId));
+			assertThat(initiating.fetchResult(id).reasonCode()).isEqualTo("REQUEST_NOT_FOUND");
+			assertThat(redis.hasKey(payloadKey(id))).isFalse();
+		}
 	}
 
 	@Test
@@ -208,6 +208,11 @@ class RedisVcRequestStoreTest {
 		assertThat(poll.request().outcome()).isNull();
 		Object lease = redis.opsForHash().get(stateKey(id), "lease");
 
+		for (String invalid : new String[] {" leading", "trailing ", "x".repeat(129), "id\u0000x", "\ud800"}) {
+			assertThatThrownBy(() -> second.answer(id, SimulatedOutcome.VALID, invalid, now.plusSeconds(1)))
+					.isInstanceOf(IllegalArgumentException.class);
+			assertThat(redis.opsForHash().hasKey(payloadKey(id), "outcome")).isFalse();
+		}
 		second.answer(id, SimulatedOutcome.VALID, "z1234567", now.plusSeconds(1));
 
 		assertThat(redis.opsForHash().get(stateKey(id), "state")).isEqualTo("PROCESSING");

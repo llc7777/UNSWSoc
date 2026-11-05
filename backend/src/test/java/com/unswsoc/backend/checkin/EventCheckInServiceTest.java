@@ -16,6 +16,7 @@ import com.unswsoc.backend.entity.CredentialCheckAction;
 import com.unswsoc.backend.service.CredentialCheckLog;
 import com.unswsoc.backend.entity.Event;
 import com.unswsoc.backend.entity.EventStatus;
+import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.proof.CredWorksMembershipProofClient;
 import com.unswsoc.backend.proof.MembershipProofProperties;
 import com.unswsoc.backend.proof.MembershipProofResult;
@@ -23,6 +24,7 @@ import com.unswsoc.backend.proof.MembershipProofService;
 import com.unswsoc.backend.proof.RedisMembershipProofStore;
 import com.unswsoc.backend.repository.AttendanceRecordRepository;
 import com.unswsoc.backend.repository.EventRepository;
+import com.unswsoc.backend.repository.MembershipRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -51,13 +53,14 @@ class EventCheckInServiceTest {
     private final CredentialCheckLog checkLog = mock(CredentialCheckLog.class);
     private final EventRepository events = mock(EventRepository.class);
     private final AttendanceRecordRepository records = mock(AttendanceRecordRepository.class);
+    private final MembershipRepository memberships = mock(MembershipRepository.class);
     private final Event event = mock(Event.class);
     private final RedisMembershipProofStore.Claim claim = new RedisMembershipProofStore.Claim("CLAIMED", "fence", NOW,
             NOW.plusSeconds(120), "remote", "capability", "", "");
     private final CredWorksMembershipProofClient.Decision verified = new CredWorksMembershipProofClient.Decision(
             MembershipProofResult.Status.VERIFIED, null, member, society, BigDecimal.valueOf(NOW.plusSeconds(60).getEpochSecond()));
     private final EventCheckInService service = new EventCheckInService(config, store, provider, access, admission,
-            events, records, checkLog, Clock.fixed(NOW, ZoneOffset.UTC));
+            events, records, memberships, checkLog, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void ready() {
@@ -134,7 +137,8 @@ class EventCheckInServiceTest {
             when(clock.instant()).thenReturn(claim.expiresAt());
             return verified;
         });
-        var delayed = new EventCheckInService(config, store, provider, access, admission, events, records, checkLog, clock);
+        var delayed = new EventCheckInService(config, store, provider, access, admission, events, records,
+                memberships, checkLog, clock);
         assertThat(delayed.result(owner, society, eventId, request).status()).isEqualTo(EventCheckInResult.Status.EXPIRED);
         verifyNoInteractions(admission);
     }
@@ -161,6 +165,25 @@ class EventCheckInServiceTest {
         assertThatThrownBy(() -> service.simulate(owner, society, eventId, request, member, MembershipProofService.Outcome.VALID))
                 .isInstanceOf(ResponseStatusException.class);
         verify(store, never()).answer(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void simulatedWalletCapturesTheSelectedMembershipsCurrentCredentialReference() {
+        var simulated = mock(MembershipProofProperties.class);
+        when(simulated.simulated()).thenReturn(true);
+        when(simulated.fingerprint()).thenReturn("simulated-config");
+        Membership selected = mock(Membership.class);
+        UUID reference = UUID.randomUUID();
+        when(selected.getEffectiveCredentialReference()).thenReturn(reference);
+        when(memberships.findById(member)).thenReturn(Optional.of(selected));
+        var simulation = new EventCheckInService(simulated, store, provider, access, admission,
+                events, records, memberships, checkLog, Clock.fixed(NOW, ZoneOffset.UTC));
+
+        assertThat(simulation.simulate(owner, society, eventId, request, member, MembershipProofService.Outcome.VALID)
+                .status()).isEqualTo(EventCheckInResult.Status.PENDING);
+
+        verify(store).answer(eq(owner), eq(eventId), eq(request), any(), eq(NOW), eq("VALID"), eq(reference));
+        verifyNoInteractions(provider, admission);
     }
 
     @Test

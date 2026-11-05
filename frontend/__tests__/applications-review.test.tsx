@@ -67,6 +67,7 @@ function backend({
     const url = String(input);
     if (url === "/api/executive/societies") return json(mine);
     if (url === `${BASE}/applications`) return json(applications, listStatus);
+    if (url === `${BASE}/renewals`) return json([]);
     if (url === `${BASE}/members`) {
       if (decided && memberRefreshFailures-- > 0)
         return json({}, memberRefreshStatus);
@@ -308,6 +309,10 @@ test("a suspended society tells its executives why", async () => {
   expect(
     screen.getByText(/Reason from the admin: "Breach of the code of conduct"/),
   ).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Renewals" })).toBeNull();
+  expect(
+    fetchMock.mock.calls.some(([url]) => String(url) === `${BASE}/renewals`),
+  ).toBe(false);
 });
 
 test("an active society shows no suspension notice", async () => {
@@ -321,6 +326,16 @@ test("an active society shows no suspension notice", async () => {
     await screen.findByRole("heading", { name: "UNSW Robotics Society" }),
   ).toBeDefined();
   expect(screen.queryByText("This society is suspended")).toBeNull();
+  expect(
+    screen.getByRole("link", { name: "Event check-in" }).getAttribute("href"),
+  ).toBe(`/my-society/${SOCIETY}/events/check-in`);
+  fireEvent.click(screen.getByRole("button", { name: "Renewals" }));
+  expect(
+    await screen.findByText("No renewals awaiting approval."),
+  ).toBeDefined();
+  expect(
+    screen.getByRole("heading", { name: "Membership renewals" }),
+  ).toBeDefined();
 });
 
 async function revoke(name: string, reason?: string) {
@@ -432,9 +447,7 @@ test("a successful revocation whose JSON has the wrong shape still retires the r
     await revoke("Chris D.", "Left the club");
 
     expect(
-      await screen.findByText(
-        "Chris D.'s membership revoked · status Revoked",
-      ),
+      await screen.findByText("Chris D.'s membership revoked · status Revoked"),
     ).toBeDefined();
     expect(screen.queryByText(/could not be revoked/)).toBeNull();
     expect(await screen.findByText(/Revoked 3 Nov 2026/)).toBeDefined();
@@ -475,8 +488,11 @@ test("revoking your own membership is refused inside the dialog, which keeps the
     await within(dialog).findByText("You can't revoke your own membership."),
   ).toBeDefined();
   expect(
-    (within(dialog).getByRole("textbox", { name: "Reason" }) as HTMLTextAreaElement)
-      .value,
+    (
+      within(dialog).getByRole("textbox", {
+        name: "Reason",
+      }) as HTMLTextAreaElement
+    ).value,
   ).toBe("Self");
 });
 
@@ -495,8 +511,11 @@ test("revoking the last president says so, keeps the reason and does not report 
   ).toBeDefined();
   expect(screen.queryByText(/was already changed/)).toBeNull();
   expect(
-    (within(dialog).getByRole("textbox", { name: "Reason" }) as HTMLTextAreaElement)
-      .value,
+    (
+      within(dialog).getByRole("textbox", {
+        name: "Reason",
+      }) as HTMLTextAreaElement
+    ).value,
   ).toBe("Coup");
 });
 
@@ -508,8 +527,11 @@ test("a failed revocation keeps the member active, says so and keeps the typed r
 
   expect(await within(dialog).findByText(/could not be revoked/)).toBeDefined();
   expect(
-    (within(dialog).getByRole("textbox", { name: "Reason" }) as HTMLTextAreaElement)
-      .value,
+    (
+      within(dialog).getByRole("textbox", {
+        name: "Reason",
+      }) as HTMLTextAreaElement
+    ).value,
   ).toBe("A long reason worth keeping");
   // The dialog stays open, so Revoke can be confirmed again
   expect(within(dialog).getByRole("button", { name: "Revoke" })).toBeDefined();
