@@ -501,3 +501,36 @@ test("non-members don't see a votes section", async () => {
   expect(await screen.findByText("Chess Society")).toBeDefined();
   expect(screen.queryByRole("heading", { name: "Votes" })).toBeNull();
 });
+
+test("lists upcoming events, each linking to its page, and leaves out ended ones", async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const at = (days: number) => new Date(Date.now() + days * day).toISOString();
+  const event = (eventId: string, title: string, startsIn: number) => ({
+    eventId,
+    societyId: "chess-id",
+    title,
+    location: "Library L5",
+    startsAt: at(startsIn),
+    endsAt: at(startsIn + 0.1),
+    capacity: 20,
+    eligibility: "ALL_STUDENTS",
+    status: "PUBLISHED",
+    registeredCount: 0,
+    changedAt: null,
+  });
+  backend({
+    "GET /api/societies/chess-id": () => json(CHESS),
+    "GET /api/me/applications": () => json([]),
+    "GET /api/societies/chess-id/events": () =>
+      json([
+        event("old", "Old tournament", -10),
+        event("e-1", "Blitz night", 3),
+      ]),
+  });
+
+  render(<SocietyDetail societyId="chess-id" />);
+
+  const link = await screen.findByRole("link", { name: "Blitz night" });
+  expect(link.getAttribute("href")).toBe("/societies/chess-id/events/e-1");
+  expect(screen.queryByText("Old tournament")).toBeNull();
+});

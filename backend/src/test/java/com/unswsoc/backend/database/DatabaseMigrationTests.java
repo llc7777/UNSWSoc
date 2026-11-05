@@ -495,6 +495,41 @@ class DatabaseMigrationTests {
 	}
 
 	@Test
+	void eventManagementMigrationGivesExistingEventsACapacityAndEligibility() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			// Everything before H18CBANANA-21's V15, with an event already saved. Flyway needs a target that
+			// exists, so it is the latest migration below 15 at the time, whichever others have merged by then.
+			Flyway.configure().configuration(flyway(schema).getConfiguration())
+					.target(Integer.toString(latestMigrationBefore(15))).load().migrate();
+			UUID society = UUID.randomUUID();
+			UUID event = UUID.randomUUID();
+			execute(connection, "INSERT INTO societies(id,slug,name,description,status,created_at,updated_at) VALUES ('"
+					+ society + "','upgrade-robotics','Upgrade robotics','Existing description','APPROVED',now(),now())");
+			execute(connection, "INSERT INTO events(id,slug,society_id,title,description,location,starts_at,ends_at,status) "
+					+ "VALUES ('" + event + "','upgrade-build-night','" + society + "','Build night','','J17',"
+					+ "'2026-10-16T07:00:00Z','2026-10-16T10:00:00Z','PUBLISHED')");
+
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+
+			assertEquals(1, count(connection, "SELECT count(*) FROM events WHERE id = '" + event
+					+ "' AND capacity = 50 AND eligibility = 'MEMBERS_ONLY' AND changed_at IS NULL"));
+			String newEvent = "INSERT INTO events(id,slug,society_id,title,description,location,starts_at,ends_at,status,"
+					+ "capacity,eligibility) VALUES ('%s','%s','" + society + "','New','','J17',now(),"
+					+ "now() + interval '1 hour','PUBLISHED',%s,%s)";
+			SQLException noPlaces = assertThrows(SQLException.class, () -> execute(connection,
+					newEvent.formatted(UUID.randomUUID(), "upgrade-no-places", "0", "'ALL_STUDENTS'")));
+			assertEquals("23514", noPlaces.getSQLState());
+			SQLException unknownEligibility = assertThrows(SQLException.class, () -> execute(connection,
+					newEvent.formatted(UUID.randomUUID(), "upgrade-everyone", "10", "'EVERYONE'")));
+			assertEquals("23514", unknownEligibility.getSQLState());
+			SQLException missingCapacity = assertThrows(SQLException.class, () -> execute(connection,
+					newEvent.formatted(UUID.randomUUID(), "upgrade-missing", "NULL", "'ALL_STUDENTS'")));
+			assertEquals("23502", missingCapacity.getSQLState());
+			validateWithHibernate(schema);
+		});
+	}
+
+	@Test
 	void unknownTablesAreRefusedBeforeAnyBaselineIsWritten() throws Exception {
 		withIsolatedSchema((schema, connection) -> {
 			createLegacySchema(connection);
@@ -749,6 +784,22 @@ class DatabaseMigrationTests {
 	}
 
 	/** Every versioned migration on the classpath, so adding one never means editing the expected totals. */
+	/** The highest versioned migration on the classpath that comes before the given version. */
+	private static int latestMigrationBefore(int version) throws java.io.IOException {
+		int latest = 0;
+		for (var resource : new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
+				.getResources("classpath:db/migration/V*.sql")) {
+			var match = java.util.regex.Pattern.compile("^V(\\d+)__").matcher(resource.getFilename());
+			if (match.find()) {
+				int found = Integer.parseInt(match.group(1));
+				if (found < version && found > latest) {
+					latest = found;
+				}
+			}
+		}
+		return latest;
+	}
+
 	private static int migrationCount() throws java.io.IOException {
 		return new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
 				.getResources("classpath:db/migration/V*.sql").length;

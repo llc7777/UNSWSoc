@@ -270,6 +270,50 @@ export type VoteResultsResponse = {
   }[];
 };
 
+// Society events (H18CBANANA-21). Registering for one is H18CBANANA-22.
+
+/** Who may register: the society's active members, or any current student */
+export type EventEligibility = "MEMBERS_ONLY" | "ALL_STUDENTS";
+
+export type EventStatus = "DRAFT" | "PUBLISHED" | "COMPLETED" | "CANCELLED";
+
+/** Body of POST /societies/{societyId}/events and PUT /societies/{societyId}/events/{eventId} */
+export type EventRequest = {
+  title: string;
+  location: string;
+  startsAt: string;
+  endsAt: string;
+  capacity: number;
+  eligibility: EventEligibility;
+};
+
+/** One item in GET /societies/{societyId}/events, and the body of a created, edited or cancelled event */
+export type EventResponse = EventRequest & {
+  eventId: string;
+  societyId: string;
+  status: EventStatus;
+  /** Places taken so far */
+  registeredCount: number;
+  /** When an executive last edited or cancelled it, null if never */
+  changedAt: string | null;
+};
+
+/** One item in GET /me/events: an event the student registered for that hasn't ended */
+export type MyEventResponse = {
+  eventId: string;
+  societyId: string;
+  societyName: string;
+  title: string;
+  location: string;
+  startsAt: string;
+  endsAt: string;
+  status: EventStatus;
+  changedAt: string | null;
+  registeredAt: string;
+};
+
+// Event check-in (H18CBANANA-23)
+
 /** One item in GET /societies/{societyId}/events (executives only). */
 export type SocietyEventResponse = {
   eventId: string;

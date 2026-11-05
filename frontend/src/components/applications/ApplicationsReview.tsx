@@ -340,6 +340,12 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         >
           Votes
         </Button>
+        <Button
+          variant="outline"
+          href={`/my-society/${encodeURIComponent(societyId)}/events`}
+        >
+          Events
+        </Button>
       </div>
       <div className="flex flex-col gap-8">
         <div className="flex max-w-5xl items-end border-b border-border-grey">

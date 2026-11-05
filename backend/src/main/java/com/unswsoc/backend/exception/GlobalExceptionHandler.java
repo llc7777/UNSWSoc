@@ -20,6 +20,13 @@ public class GlobalExceptionHandler {
 				.body(ApiError.of(e.status().value(), "SIGN_IN_UNAVAILABLE", e.getMessage()));
 	}
 
+	// The frontend needs to tell this apart from the other 409s on an event edit (started or cancelled)
+	@ExceptionHandler(EventHasNonMembersException.class)
+	ResponseEntity<ApiError> eventHasNonMembers(EventHasNonMembersException e) {
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of(409, "EVENT_HAS_NON_MEMBERS",
+				"Students who aren't active members are registered, so the event can't be made members only."));
+	}
+
 	// A 409 the revoke dialog can tell apart from "already revoked": ApiErrorController returns only the status
 	@ExceptionHandler(LastPresidentException.class)
 	ResponseEntity<ApiError> lastPresident(LastPresidentException e) {

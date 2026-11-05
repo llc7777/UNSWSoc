@@ -9,6 +9,7 @@ import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
+import { SocietyEventList } from "@/components/events/SocietyEventList";
 import { MemberVotes } from "@/components/votes/MemberVotes";
 import { ApiError, apiFetch } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
@@ -243,6 +244,7 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
               ))}
             </div>
           )}
+          <SocietyEventList societyId={society.id} />
           <MemberVotes societyId={society.id} />
         </div>
 

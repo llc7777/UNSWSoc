@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.unswsoc.backend.service.CredentialCheckLog;
 import com.unswsoc.backend.entity.Event;
+import com.unswsoc.backend.entity.EventEligibility;
 import com.unswsoc.backend.entity.EventStatus;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
@@ -133,7 +134,7 @@ class EventCheckInIntegrationTests {
 
     @Test
     void admissionCommitsOnlyTheMinimalOutcomeAndShowsTheAttendanceList() throws Exception {
-        executive.perform(get(eventsUrl())).andExpect(status().isOk())
+        executive.perform(get(checkInEventsUrl())).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].eventId").value(event.getId().toString()))
                 .andExpect(jsonPath("$[0].running").value(true));
         String request = start(executive);
@@ -282,10 +283,10 @@ class EventCheckInIntegrationTests {
     void signedOutStudentAndAnotherSocietysExecutiveCannotUseTheCheckInEndpoints() throws Exception {
         Browser anonymous = browser();
         anonymous.perform(get("/auth/csrf")).andExpect(status().isNoContent());
-        anonymous.perform(get(eventsUrl())).andExpect(status().isUnauthorized());
+        anonymous.perform(get(checkInEventsUrl())).andExpect(status().isUnauthorized());
         anonymous.post(startUrl()).andExpect(status().isUnauthorized());
         Browser student = signedIn();
-        student.perform(get(eventsUrl())).andExpect(status().isForbidden());
+        student.perform(get(checkInEventsUrl())).andExpect(status().isForbidden());
         student.post(startUrl()).andExpect(status().isForbidden());
         Browser other = executive(society());
         other.perform(get(attendanceUrl())).andExpect(status().isForbidden());
@@ -342,7 +343,7 @@ class EventCheckInIntegrationTests {
             jdbc.update("UPDATE memberships SET expires_at = ? WHERE user_id = ? AND society_id = ?",
                     Timestamp.from(Instant.now().minusSeconds(1)), executive.user.getId(), society.getId());
         }
-        executive.perform(get(eventsUrl())).andExpect(status().isForbidden());
+        executive.perform(get(checkInEventsUrl())).andExpect(status().isForbidden());
         executive.post(startUrl()).andExpect(status().isForbidden());
         assertNoAdmission();
     }
@@ -569,6 +570,10 @@ class EventCheckInIntegrationTests {
         return "/societies/" + society.getId() + "/events";
     }
 
+    private String checkInEventsUrl() {
+        return eventsUrl() + "/check-in";
+    }
+
     private String startUrl() {
         return eventsUrl() + "/" + event.getId() + "/check-ins";
     }
@@ -635,7 +640,7 @@ class EventCheckInIntegrationTests {
 
     private Event event(Society club, EventStatus state, Instant begins, Instant ends) {
         Event saved = events.save(new Event("checkin-" + UUID.randomUUID(), club, "Check-in Event", "About", "Room One",
-                begins, ends, state));
+                begins, ends, 50, EventEligibility.MEMBERS_ONLY, state));
         eventIds.add(saved.getId());
         return saved;
     }
