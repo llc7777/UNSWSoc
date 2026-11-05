@@ -107,7 +107,18 @@ export async function apiJson<T>(
   check: (body: unknown) => body is T,
   init: RequestInit = {},
 ): Promise<T> {
-  const response = await apiFetch(path, init);
+  return readJson(await apiFetch(path, init), path, check);
+}
+
+/**
+ * The checking half of apiJson, for a caller that needs the Response itself too (its headers, or a status it
+ * handles before reading the body). A body that isn't JSON or fails `check` throws ApiResponseError.
+ */
+export async function readJson<T>(
+  response: Response,
+  path: string,
+  check: (body: unknown) => body is T,
+): Promise<T> {
   let body: unknown;
   try {
     body = await response.json();

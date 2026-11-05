@@ -391,3 +391,39 @@ test("the highest role picks the nav tabs", () => {
   expect(headerRoleFor(["STUDENT", "EXECUTIVE"])).toBe("executive");
   expect(headerRoleFor(["STUDENT", "EXECUTIVE", "ADMIN"])).toBe("admin");
 });
+
+test("a start response missing its fields shows the error screen instead of a broken QR code", async () => {
+  backend({
+    "/api/auth/me": signedOut,
+    "/api/auth/csrf": () => new Response(null, { status: 204 }),
+    "/api/auth/signin/start": () => json({ requestId: "req-1" }),
+  });
+  renderSignIn();
+
+  expect(
+    await screen.findByText("Can't start sign-in right now"),
+  ).toBeDefined();
+});
+
+test("a sign-in result the page can't read ends on the error screen, not the dashboard", async () => {
+  let resultCalls = 0;
+  backend({
+    "/api/auth/me": signedOut,
+    "/api/auth/csrf": () => new Response(null, { status: 204 }),
+    "/api/auth/signin/start": () => startResponse(),
+    "/api/auth/signin/result": () => {
+      resultCalls += 1;
+      return json({ userId: "u-1", roles: ["STUDENT"] });
+    },
+  });
+  renderSignIn();
+
+  expect(
+    await screen.findByText("Can't start sign-in right now", undefined, {
+      timeout: 4000,
+    }),
+  ).toBeDefined();
+  expect(replace).not.toHaveBeenCalledWith("/dashboard");
+  // The request is used up by that answer, so it isn't checked again
+  expect(resultCalls).toBe(1);
+});

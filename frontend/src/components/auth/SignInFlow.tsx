@@ -10,15 +10,16 @@ import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
-import { apiFetch } from "@/lib/api";
+import { ApiResponseError, apiFetch, readJson } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatSydneyDate } from "@/lib/dates";
-import { useAuth } from "@/lib/auth";
+import { isMeResponse, useAuth } from "@/lib/auth";
 import type {
   ApiErrorBody,
   SignInResultResponse,
   SignInStartResponse,
 } from "@/lib/types";
+import { isArrayOf, isDateString, isObject, isString } from "@/lib/validate";
 import { RefusalNotes, refusalDetailsFor } from "./refusal-details";
 
 export const TICK_MS = 1000;
@@ -75,11 +76,34 @@ export const DEADLINE_GRACE_MS = 2000;
 // never hold up the next check or the expired screen.
 export const POLL_TIMEOUT_MS = 5000;
 
+function isSignInStart(value: unknown): value is SignInStartResponse {
+  return (
+    isObject(value) &&
+    isString(value.requestId) &&
+    isString(value.walletUri) &&
+    isDateString(value.expiresAt) &&
+    isArrayOf(value.requestedClaims, isString) &&
+    typeof value.simulated === "boolean"
+  );
+}
+
+function isSignInResult(value: unknown): value is SignInResultResponse {
+  if (!isObject(value)) return false;
+  // Kept as a plain object: once isMeResponse narrows value, its extra fields are no longer visible
+  const fields = value;
+  return (
+    isMeResponse(value) &&
+    typeof fields.firstSignIn === "boolean" &&
+    isString(fields.studentId) &&
+    isDateString(fields.verifiedAt)
+  );
+}
+
 async function startRequest() {
   await apiFetch("/auth/csrf");
   const response = await apiFetch("/auth/signin/start", { method: "POST" });
   const receivedAt = Date.now();
-  const request = (await response.json()) as SignInStartResponse;
+  const request = await readJson(response, "/auth/signin/start", isSignInStart);
   return {
     request,
     deadline: Date.parse(request.expiresAt) - clockOffset(response, receivedAt),
@@ -112,7 +136,11 @@ async function pollResult(requestId: string): Promise<PollResult> {
     return { kind: "pending" };
   }
   if (response.ok) {
-    const result = (await response.json()) as SignInResultResponse;
+    const result = await readJson(
+      response,
+      "/auth/signin/result",
+      isSignInResult,
+    );
     return { kind: "signed-in", result };
   }
   if (response.status === 401) {
@@ -214,7 +242,16 @@ export function SignInFlow() {
       let poll: PollResult;
       try {
         poll = await pollResult(requestId);
-      } catch {
+      } catch (error) {
+        // A 200 the page can't read means the request is already used up, so checking
+        // again can't help: end on the error screen, where the student can start over
+        if (error instanceof ApiResponseError) {
+          finished = true;
+          if (!cancelled) {
+            setScreen({ kind: "error" });
+          }
+          return;
+        }
         // A dropped or timed-out poll is retried on the next tick until the deadline
         // has passed, then ends on the expired screen
         giveUpIfPastDeadline();
