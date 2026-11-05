@@ -165,7 +165,7 @@ export function SocietyEvents({ societyId }: { societyId: string }) {
               { header: "Places" },
               { header: "Eligibility" },
               { header: "Status" },
-              ...(tab === "active" ? [{ header: "Actions" }] : []),
+              { header: "Actions" },
             ]}
             rows={shown.map((event) => ({
               id: event.eventId,
@@ -207,7 +207,23 @@ export function SocietyEvents({ societyId }: { societyId: string }) {
                         </span>
                       ),
                     ]
-                  : []),
+                  : [
+                      event.status === "CANCELLED" ? (
+                        // A cancelled event never ran, so it has no attendance
+                        <span key="actions" className="text-secondary-text">
+                          —
+                        </span>
+                      ) : (
+                        <Button
+                          key="actions"
+                          variant="outline"
+                          aria-label={`Export attendance for ${event.title}`}
+                          href={`${base}/${encodeURIComponent(event.eventId)}/attendance`}
+                        >
+                          Export attendance
+                        </Button>
+                      ),
+                    ]),
               ],
             }))}
           />

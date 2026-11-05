@@ -246,3 +246,25 @@ test("if the event started meanwhile, cancelling is refused and the executive is
     ),
   ).toBeDefined();
 });
+
+test("History offers Export attendance for an ended event, but not a cancelled one", async () => {
+  backend({
+    events: [
+      event("Last week", -7, -6.9),
+      event("Called off", -3, -2.9, "CANCELLED"),
+    ],
+  });
+  render(<SocietyEvents societyId={SOCIETY} />);
+  await screen.findAllByRole("row").catch(() => undefined);
+
+  fireEvent.click(await screen.findByRole("button", { name: /^History/ }));
+
+  expect(
+    screen
+      .getByRole("link", { name: "Export attendance for Last week" })
+      .getAttribute("href"),
+  ).toBe(`/my-society/${SOCIETY}/events/Last%20week/attendance`);
+  expect(
+    screen.queryByRole("link", { name: "Export attendance for Called off" }),
+  ).toBeNull();
+});

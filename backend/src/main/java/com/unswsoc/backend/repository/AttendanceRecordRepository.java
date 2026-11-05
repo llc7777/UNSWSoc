@@ -18,4 +18,8 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
 
 	@EntityGraph(attributePaths = "user")
 	List<AttendanceRecord> findAllByEventIdOrderByCheckedInAtDesc(UUID eventId);
+
+	/** Check-ins verified with a credential only, latest first, for an attendance export. */
+	@EntityGraph(attributePaths = "user")
+	List<AttendanceRecord> findAllByEventIdAndVerificationResultIsNotNullOrderByCheckedInAtDesc(UUID eventId);
 }
