@@ -12,7 +12,6 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.MembershipIssuanceJobStatus;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.SocietyStatus;
@@ -55,7 +54,7 @@ class MembershipIssuanceEligibilityServiceTest {
 	}
 
 	private MembershipIssuanceEligibilitySnapshot snapshot(MembershipIssuanceJobStatus status) {
-		return new MembershipIssuanceEligibilitySnapshot(status, ApplicationStatus.APPROVED, true,
+		return new MembershipIssuanceEligibilitySnapshot(status, true, true,
 				MembershipStatus.ACTIVE, UserStatus.ACTIVE, SocietyStatus.APPROVED,
 				NOW.minusSeconds(3600), NOW.plusSeconds(3600), NOW.minusSeconds(3600), NOW.plusSeconds(3600));
 	}

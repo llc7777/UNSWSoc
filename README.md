@@ -139,11 +139,12 @@ society descriptions, categories or role assignments.
 
 `V10__opaque_student_identifiers.sql` widens only `users.student_id` to
 `varchar(128)` for the published Education sign-in contract. Existing IDs, nulls,
-case and unique-index semantics are preserved. V10 has already been exercised in
-the isolated acceptance database and its filename and SQL stay unchanged. Coordinate
-pending lower migration versions before this reaches a shared database: apply them
-first, or renumber those still-unapplied migrations above the latest applied version.
-Recheck the inventory before merging. Existing dev migration SQL is unchanged.
+case and unique-index semantics are preserved. V10 belongs to prerequisite !68,
+has already been exercised in the isolated acceptance database, and its filename
+and SQL stay unchanged. Coordinate pending lower migration versions before this
+reaches a shared database: apply them first, or renumber those still-unapplied
+migrations above the latest applied version. Recheck the inventory before merging.
+Existing dev migration SQL is unchanged.
 
 Create future schema changes as a new `V<number>__description.sql` under
 `backend/src/main/resources/db/migration/`. Never edit an applied version: Flyway
@@ -758,6 +759,24 @@ existing application row lock. Rejection and unauthorized decisions create no jo
 rollback removes both approval and its intent. Renewal creates a new job for its new
 application and preserves previous jobs' validity snapshots.
 
+When an admin approves a new society, its founder membership also gets a job in
+the same transaction as society approval and the president role. This job records
+`society_approval_id` instead of creating a membership application. Every job has
+exactly one approval source. Each application and each founding society approval
+can have only one job, including under concurrent approvals. The society must
+still be approved by an admin and its requester must match the membership holder.
+Changing presidents later does not create another founder job.
+
+Flyway migration `V11__founder_membership_issuance.sql` preserves existing
+application jobs while adding the founder source and its constraints. V11 follows
+the V10 identifier migration from prerequisite !68. V11 was unused when checked,
+but is provisional. Recheck the next available version immediately before merge.
+Never append new DDL to applied migrations. Hibernate validates the resulting
+schema without changing it.
+
+Merge !48 (executive roles) and !68 (identifier compatibility) independently into
+`dev` before founder issuance !50. Merge wallet delivery !51 after !50.
+
 The job starts at `WAITING_FOR_HOLDER`, not `PENDING` or `ISSUED`. Approval does not
 call the wallet service, require an Android device, or invent a recipient key. A
 wallet outage therefore cannot undo approval. The table contains relational IDs,
@@ -798,7 +817,7 @@ steps are documented in [Event check-in](docs/event-check-in.md).
 `MembershipIssuanceEligibilityService.check(jobId)` is an internal, read-only
 pre-dispatch check. It compares the job's approved validity snapshot with the
 current membership and returns `ELIGIBLE` or a specific refusal reason. Only a
-waiting job with an approved application, the matching student and society, an
+waiting job with a valid application or founding society approval, the matching student and society, an
 active membership and an exactly matching term can be eligible. Its term must
 have started and must not have reached its expiry. Suspended accounts and
 societies that are no longer approved are refused too.
@@ -815,7 +834,7 @@ claim, an issuance result or a reservation. It must not be cached as permission
 for later dispatch. A future dispatcher must use it at dispatch time and coordinate
 concurrent renewal/revocation with its claim and send workflow. There is still no
 dispatcher or public eligibility/status endpoint, and no real issuer call is made.
-No database migration is needed for this check.
+The eligibility check itself does not change stored state.
 
 ## Time and date policy
 

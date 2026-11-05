@@ -5,7 +5,6 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.MembershipIssuanceJobStatus;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.SocietyStatus;
@@ -43,8 +42,8 @@ public class MembershipIssuanceEligibilityService {
 		if (snapshot.jobStatus() != MembershipIssuanceJobStatus.WAITING_FOR_HOLDER) {
 			return MembershipIssuanceEligibility.JOB_NOT_WAITING;
 		}
-		if (snapshot.applicationStatus() != ApplicationStatus.APPROVED) {
-			return MembershipIssuanceEligibility.APPLICATION_NOT_APPROVED;
+		if (!snapshot.approvalValid()) {
+			return MembershipIssuanceEligibility.SOURCE_NOT_APPROVED;
 		}
 		if (!snapshot.matchingMembership()) {
 			return MembershipIssuanceEligibility.MEMBERSHIP_MISMATCH;
