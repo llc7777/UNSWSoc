@@ -6,9 +6,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.unswsoc.backend.dto.MyBallotResponse;
 import com.unswsoc.backend.entity.CredentialVerificationResult;
@@ -25,6 +28,7 @@ import com.unswsoc.backend.entity.VoteOption;
 import com.unswsoc.backend.entity.VoteStatus;
 import com.unswsoc.backend.exception.BallotRefusedException;
 import com.unswsoc.backend.exception.BallotRefusal;
+import com.unswsoc.backend.exception.VotingProofRequiredException;
 import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
@@ -45,6 +49,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** One member double-clicking Vote: two real overlapping transactions, only one ballot. */
 @DataJpaTest
@@ -97,6 +103,9 @@ class BallotConcurrencyTests {
 	@Autowired
 	private FakeVotingProofs proofs;
 
+	@Autowired
+	private PlatformTransactionManager transactions;
+
 	private Society society;
 	private User member;
 	private Membership membership;
@@ -118,7 +127,7 @@ class BallotConcurrencyTests {
 		// One wallet proof: the first click uses it, the second finds the ballot already cast
 		proof = verifications.save(new CredentialVerificationResult(member, null,
 				VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.VALID, now));
-		proofs.allow(member.getId(), vote.getId(), proof.getId());
+		proofs.allow(member.getId(), vote.getId(), proof.getId(), membership.getEffectiveCredentialReference());
 	}
 
 	@AfterEach
@@ -158,6 +167,41 @@ class BallotConcurrencyTests {
 		assertThat(outcomes).filteredOn(BallotRefusedException.class::isInstance).singleElement().satisfies(outcome -> {
 			assertThat(((BallotRefusedException) outcome).reason()).isEqualTo(BallotRefusal.ALREADY_VOTED);
 		});
+	}
+
+	@Test
+	void ballotWaitingForRenewalCannotUseThePreviousCredentialsProof() throws Exception {
+		CountDownLatch started = new CountDownLatch(1);
+		CountDownLatch finished = new CountDownLatch(1);
+		AtomicReference<CompletableFuture<RuntimeException>> result = new AtomicReference<>();
+		new TransactionTemplate(transactions).executeWithoutResult(status -> {
+			Membership locked = memberships.findLockedByUserIdAndSocietyId(member.getId(), society.getId()).orElseThrow();
+			result.set(CompletableFuture.supplyAsync(() -> {
+				started.countDown();
+				try {
+					ballots.cast(member.getId(), society.getId(), vote.getId(), option.getId());
+					return null;
+				} catch (RuntimeException refused) {
+					return refused;
+				} finally {
+					finished.countDown();
+				}
+			}));
+			try {
+				assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+				assertThat(finished.await(100, TimeUnit.MILLISECONDS)).isFalse();
+			} catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+				throw new IllegalStateException(interrupted);
+			}
+			locked.activateRenewal(locked.getExpiresAt().plus(365, ChronoUnit.DAYS), UUID.randomUUID(),
+					"race-renewed-" + UUID.randomUUID(), Instant.now());
+		});
+
+		assertThat(result.get().get(10, TimeUnit.SECONDS)).isInstanceOf(VotingProofRequiredException.class);
+		assertThat(castBallots.countByVoteId(vote.getId())).isZero();
+		assertThat(castParticipations.countByVoteId(vote.getId())).isZero();
+		assertThat(memberships.findById(membership.getId()).orElseThrow().getCredentialGeneration()).isEqualTo(1);
 	}
 
 	private CompletableFuture<Object> castTogether(CyclicBarrier together) {

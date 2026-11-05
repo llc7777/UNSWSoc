@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
@@ -46,7 +47,7 @@ class DatabaseMigrationTests {
 			Flyway flyway = flyway(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
 			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
-			assertEquals(18, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
+			assertEquals(19, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
 			assertCurrentPendingIndex(connection);
@@ -54,6 +55,77 @@ class DatabaseMigrationTests {
 			assertEquals("validate", environment.getProperty("spring.jpa.hibernate.ddl-auto"));
 			LegacySchemaAdoption.migrate(flyway, false);
 			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
+		});
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"7", "9", "12"})
+	void establishedDatabaseUpgradePreservesMembershipsAndReservesLegacyCredentialReferences(
+			String appliedVersion) throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway upgrade = flyway(schema);
+			Flyway.configure().configuration(upgrade.getConfiguration()).target(appliedVersion).load().migrate();
+			assertEquals(appliedVersion, upgrade.info().current().getVersion().toString());
+			assertFalse(upgrade.getConfiguration().isOutOfOrder());
+			assertTrue(upgrade.getConfiguration().isValidateOnMigrate());
+			UUID first = UUID.randomUUID();
+			UUID second = UUID.randomUUID();
+			UUID society = UUID.randomUUID();
+			UUID originalMembership = UUID.randomUUID();
+			UUID secondMembership = UUID.randomUUID();
+			execute(connection, studentAccount(first, "renewal-upgrade-first@example.test", null));
+			execute(connection, studentAccount(second, "renewal-upgrade-second@example.test", "z7654321"));
+			execute(connection, "INSERT INTO societies(id,slug,name,description,status,created_at,updated_at) VALUES ('"
+					+ society + "','renewal-upgrade','Renewal upgrade','Keep','APPROVED',now(),now())");
+			for (UUID[] values : new UUID[][] {{originalMembership, first}, {secondMembership, second}}) {
+				execute(connection, "INSERT INTO memberships(id,user_id,society_id,status,joined_at,expires_at) VALUES ('"
+						+ values[0] + "','" + values[1] + "','" + society + "','ACTIVE',now()-interval '90 days',now()+interval '10 days')");
+			}
+			if (!"7".equals(appliedVersion)) {
+				execute(connection, "UPDATE memberships SET status='REVOKED',revoked_at=now(),revoked_by_id='"
+						+ first + "',revocation_reason='Existing membership revocation' WHERE id='" + secondMembership + "'");
+				execute(connection, "UPDATE societies SET status='SUSPENDED',suspended_at=now(),"
+						+ "suspension_reason='Existing society suspension' WHERE id='" + society + "'");
+			}
+			String membershipFingerprintSql = "SELECT md5(string_agg(to_jsonb(m)::text,'' ORDER BY id)) FROM "
+					+ "(SELECT " + preUpgradeColumns(connection, "memberships") + " FROM memberships) m";
+			String before;
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(membershipFingerprintSql)) {
+				result.next();
+				before = result.getString(1);
+			}
+			String usersBefore = userRowsFingerprint(connection);
+			String societyFingerprintSql = "SELECT md5(to_jsonb(s)::text) FROM (SELECT "
+					+ preUpgradeColumns(connection, "societies") + " FROM societies) s WHERE id='" + society + "'";
+			String societyBefore;
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(societyFingerprintSql)) {
+				result.next();
+				societyBefore = result.getString(1);
+			}
+			LegacySchemaAdoption.migrate(upgrade, false);
+			assertDoesNotThrow(upgrade::validate);
+			assertEquals("13", upgrade.info().current().getVersion().toString());
+			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE version='13' AND success "
+					+ "AND installed_rank > (SELECT installed_rank FROM flyway_schema_history WHERE version='" + appliedVersion + "')"));
+			assertEquals(usersBefore, userRowsFingerprint(connection));
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(societyFingerprintSql)) {
+				result.next();
+				assertEquals(societyBefore, result.getString(1));
+			}
+			try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(membershipFingerprintSql)) {
+				result.next();
+				assertEquals(before, result.getString(1));
+			}
+			assertEquals(2, count(connection, "SELECT count(*) FROM memberships WHERE credential_reference IS NULL "
+					+ "AND current_issuance_id IS NULL AND credential_activated_at IS NULL AND credential_generation=0"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM memberships WHERE COALESCE(credential_reference,id)='" + originalMembership
+					+ "' AND user_id='" + first + "' AND society_id='" + society + "' AND status='ACTIVE'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM societies WHERE renewal_enabled "
+					+ "AND renewal_approval_required AND renewal_window_days=30"));
+			assertEquals("23505", assertThrows(SQLException.class, () -> execute(connection,
+					"UPDATE memberships SET credential_reference='" + originalMembership + "' WHERE id='"
+							+ secondMembership + "'")).getSQLState());
+			validateWithHibernate(schema);
 		});
 	}
 
@@ -752,6 +824,18 @@ class DatabaseMigrationTests {
 		String value = studentId == null ? "NULL" : "'" + studentId + "'";
 		return "INSERT INTO users(id,display_name,email,student_id,status,created_at,updated_at) VALUES ('"
 				+ id + "','Existing student','" + email + "'," + value + ",'ACTIVE',now(),now())";
+	}
+
+	private static String preUpgradeColumns(Connection connection, String table) throws SQLException {
+		try (PreparedStatement statement = connection.prepareStatement(
+				"SELECT string_agg(quote_ident(column_name),',' ORDER BY ordinal_position) FROM information_schema.columns "
+						+ "WHERE table_schema=current_schema() AND table_name=?")) {
+			statement.setString(1, table);
+			try (ResultSet result = statement.executeQuery()) {
+				result.next();
+				return result.getString(1);
+			}
+		}
 	}
 
 	private static String userRowsFingerprint(Connection connection) throws SQLException {

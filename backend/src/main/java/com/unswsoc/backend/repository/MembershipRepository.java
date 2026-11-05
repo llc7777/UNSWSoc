@@ -21,12 +21,19 @@ public interface MembershipRepository extends JpaRepository<Membership, UUID> {
 	Optional<Membership> findByUserIdAndSocietyId(UUID userId, UUID societyId);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
-	Optional<Membership> findLockedById(UUID id);
-
-	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<Membership> findLockedByUserIdAndSocietyId(UUID userId, UUID societyId);
 
-	@Query("SELECT membership.user.id FROM Membership membership WHERE membership.id = :membership")
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<Membership> findLockedById(UUID id);
+
+	@Query("SELECT member FROM Membership member WHERE COALESCE(member.credentialReference, member.id) = :reference")
+	Optional<Membership> findByEffectiveCredentialReference(@Param("reference") UUID reference);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT member FROM Membership member WHERE COALESCE(member.credentialReference, member.id) = :reference")
+	Optional<Membership> findLockedByEffectiveCredentialReference(@Param("reference") UUID reference);
+
+	@Query("SELECT membership.user.id FROM Membership membership WHERE COALESCE(membership.credentialReference, membership.id) = :membership")
 	Optional<UUID> findCheckInHolderId(@Param("membership") UUID membership);
 
 	List<Membership> findAllByUserId(UUID userId);
@@ -49,7 +56,7 @@ public interface MembershipRepository extends JpaRepository<Membership, UUID> {
 			LEFT JOIN User requester ON requester.id = :requester
 			LEFT JOIN RoleAssignment assignment ON assignment.user.id = :requester
 			    AND assignment.society.id = society.id AND assignment.role.name = :executive
-			WHERE member.id = :membership
+			WHERE COALESCE(member.credentialReference, member.id) = :membership
 			""")
 	Optional<MembershipProofSnapshot> findProofSnapshot(@Param("membership") UUID membership,
 			@Param("requester") UUID requester, @Param("executive") RoleName executive);

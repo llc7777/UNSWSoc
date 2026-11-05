@@ -5,6 +5,7 @@ import com.unswsoc.backend.entity.CredentialCheckResult;
 import com.unswsoc.backend.entity.CredentialCheckAction;
 import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.entity.MembershipStatus;
+import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.UserStatus;
@@ -151,7 +152,8 @@ public class MembershipProofService {
         if (!config.simulated()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Simulated membership proof is disabled");
         }
-        store.answer(owner, society, request, config.fingerprint(), clock.instant(), outcome.name(), membership);
+        UUID reference = memberships.findById(membership).map(Membership::getEffectiveCredentialReference).orElse(membership);
+        store.answer(owner, society, request, config.fingerprint(), clock.instant(), outcome.name(), reference);
         return result(owner, society, request);
     }
 

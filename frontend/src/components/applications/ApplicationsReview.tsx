@@ -12,6 +12,7 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
 import { Toast, type ToastVariant } from "@/components/shared/Toast";
 import { ExecutivesPanel } from "@/components/executives/ExecutivesPanel";
+import { RenewalQueue } from "@/components/membership/RenewalQueue";
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatSydneyDate, formatSydneyYear } from "@/lib/dates";
 import type {
@@ -22,7 +23,7 @@ import type {
 import { StatusPanel } from "./StatusPanel";
 
 type Decision = "approve" | "reject";
-type Tab = "applications" | "members" | "executives";
+type Tab = "applications" | "members" | "executives" | "renewals";
 
 type Load =
   | { state: "loading" }
@@ -316,8 +317,8 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         >
           {load.suspensionReason !== null &&
             `Reason from the admin: "${load.suspensionReason}". `}
-          Votes are paused and it&apos;s hidden from the society directory
-          until an admin reactivates it.
+          Votes are paused and it&apos;s hidden from the society directory until
+          an admin reactivates it.
         </AlertBanner>
       )}
       <div className="flex flex-wrap gap-3">
@@ -362,6 +363,14 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           >
             Executives
           </PageTab>
+          {!load.suspended && (
+            <PageTab
+              selected={tab === "renewals"}
+              onClick={() => setTab("renewals")}
+            >
+              Renewals
+            </PageTab>
+          )}
         </div>
         {problem !== undefined && (
           <AlertBanner
@@ -386,7 +395,15 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
             </Button>
           </AlertBanner>
         )}
-        {tab === "executives" ? (
+        {tab === "renewals" ? (
+          load.suspended ? (
+            <StatusPanel icon="info" title="Renewals paused">
+              Renewal decisions are unavailable while this society is suspended.
+            </StatusPanel>
+          ) : (
+            <RenewalQueue key={societyId} societyId={societyId} />
+          )
+        ) : tab === "executives" ? (
           <ExecutivesPanel societyId={societyId} members={load.members} />
         ) : tab === "applications" ? (
           <>

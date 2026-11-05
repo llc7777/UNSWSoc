@@ -116,6 +116,7 @@ public class VotingProofService {
 		}
 		MembershipProofResult result;
 		BigDecimal deadline = null;
+		UUID credentialReference = null;
 		try {
 			var decision = config.simulated() ? simulated(claim, society)
 					: config.configured() ? provider.result(request, claim)
@@ -126,6 +127,7 @@ public class VotingProofService {
 				decision = transactions.execute(status ->
 						votersMembership(evidence.membership(), evidence.society(), voter, society, vote));
 				if (decision.status() == MembershipProofResult.Status.VERIFIED) {
+					credentialReference = decision.membership();
 					deadline = config.simulated() ? BigDecimal.valueOf(claim.expiresAt().getEpochSecond())
 							: evidence.deadline();
 					if (decision.deadline() != null && deadline != null) {
@@ -154,7 +156,7 @@ public class VotingProofService {
 				CredentialVerificationResult verified = transactions.execute(status -> verifications.save(
 						new CredentialVerificationResult(users.getReferenceById(voter), null,
 								VerificationPurpose.VOTING_ELIGIBILITY, VerificationStatus.VALID, finished)));
-				proofs.record(voter, voteId, verified.getId());
+				proofs.record(voter, voteId, verified.getId(), credentialReference);
 			} catch (RuntimeException failure) {
 				log.warn("event=voting_proof_record_failed request={} error={}", request,
 						failure.getClass().getName());
@@ -197,7 +199,7 @@ public class VotingProofService {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Simulated membership proof is disabled");
 		}
 		UUID membership = memberships.findByUserIdAndSocietyId(voter, society)
-				.map(Membership::getId)
+				.map(Membership::getEffectiveCredentialReference)
 				.orElseThrow(NotSocietyMemberException::new);
 		store.answer(voter, voteId, request, config.fingerprint(), clock.instant(), outcome.name(), membership);
 		return result(voter, society, voteId, request);
@@ -224,7 +226,7 @@ public class VotingProofService {
 		if (!society.equals(claimedSociety)) {
 			return CredWorksMembershipProofClient.refused("SOCIETY_MISMATCH");
 		}
-		Membership member = id == null ? null : memberships.findById(id).orElse(null);
+		Membership member = id == null ? null : memberships.findByEffectiveCredentialReference(id).orElse(null);
 		if (member == null || !society.equals(member.getSociety().getId())) {
 			return CredWorksMembershipProofClient.refused("SOCIETY_MISMATCH");
 		}

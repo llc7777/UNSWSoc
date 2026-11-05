@@ -89,6 +89,13 @@ unswsoc:
     # How long after startup the first run happens, then the gap between runs
     initial-delay: ${MEMBERSHIP_EXPIRY_INITIAL_DELAY:PT1M}
     interval: ${MEMBERSHIP_EXPIRY_INTERVAL:PT1H}
+  membership-renewal:
+    mode: ${MEMBERSHIP_RENEWAL_MODE:disabled}
+    management-url: ${MEMBERSHIP_RENEWAL_MANAGEMENT_URL:}
+    management-token: ${MEMBERSHIP_RENEWAL_MANAGEMENT_TOKEN:}
+    issuer-origin: ${MEMBERSHIP_RENEWAL_ISSUER_ORIGIN:}
+    configuration-id: ${MEMBERSHIP_RENEWAL_CONFIGURATION_ID:}
+    runtime-revision: ${MEMBERSHIP_RENEWAL_RUNTIME_REVISION:}
   vc:
     redis-namespace: ${VC_REDIS_NAMESPACE:unswsoc:vc}
     # EDU_VC client: "simulated" (test mode, default) or "credworks" (real CredWorks runtime)
