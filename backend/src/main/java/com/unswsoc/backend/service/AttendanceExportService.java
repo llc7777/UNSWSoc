@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.unswsoc.backend.config.AccessPolicy;
+import com.unswsoc.backend.dto.AttendanceExport;
 import com.unswsoc.backend.dto.AttendanceExportRow;
 import com.unswsoc.backend.entity.Event;
 import com.unswsoc.backend.exception.EventNotEndedException;
@@ -35,7 +36,7 @@ public class AttendanceExportService {
 	}
 
 	@Transactional(readOnly = true)
-	public List<AttendanceExportRow> rows(UUID executiveId, UUID societyId, UUID eventId) {
+	public AttendanceExport export(UUID executiveId, UUID societyId, UUID eventId) {
 		access.requireExecutiveOf(executiveId, societyId);
 		Event event = events.findById(eventId)
 				.filter(found -> found.getSociety().getId().equals(societyId))
@@ -43,9 +44,11 @@ public class AttendanceExportService {
 		if (event.getEndsAt().isAfter(clock.instant())) {
 			throw new EventNotEndedException();
 		}
-		return attendance.findAllByEventIdAndVerificationResultIsNotNullOrderByCheckedInAtDesc(eventId).stream()
+		List<AttendanceExportRow> attendees = attendance
+				.findAllByEventIdAndVerificationResultIsNotNullOrderByCheckedInAtDesc(eventId).stream()
 				.map(record -> new AttendanceExportRow(record.getUser().getDisplayName(),
 						record.getUser().getStudentId(), record.getCheckedInAt()))
 				.toList();
+		return new AttendanceExport(event.getId(), event.getTitle(), event.getSlug(), event.getEndsAt(), attendees);
 	}
 }

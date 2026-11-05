@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
+import com.unswsoc.backend.dto.AttendanceExport;
 import com.unswsoc.backend.dto.AttendanceExportRow;
 import com.unswsoc.backend.entity.AttendanceRecord;
 import com.unswsoc.backend.entity.CredentialVerificationResult;
@@ -114,11 +115,13 @@ class AttendanceExportServiceTests {
 		checkIn(ended, student("Ada", "z5000001"), opened.plus(5, ChronoUnit.MINUTES), true);
 		checkIn(ended, student("Unverified", "z5000003"), opened.plus(10, ChronoUnit.MINUTES), false);
 
-		List<AttendanceExportRow> rows = service.rows(executive.getId(), robotics.getId(), ended.getId());
+		AttendanceExport export = service.export(executive.getId(), robotics.getId(), ended.getId());
 
+		assertEquals(2, export.total());
+		assertEquals("Build Night", export.eventTitle());
 		assertEquals(List.of(
 				new AttendanceExportRow("Grace", "z5000002", opened.plus(20, ChronoUnit.MINUTES)),
-				new AttendanceExportRow("Ada", "z5000001", opened.plus(5, ChronoUnit.MINUTES))), rows);
+				new AttendanceExportRow("Ada", "z5000001", opened.plus(5, ChronoUnit.MINUTES))), export.attendees());
 	}
 
 	@Test
@@ -131,9 +134,9 @@ class AttendanceExportServiceTests {
 		assignments.save(new RoleAssignment(chessExec, roles.findById(RoleName.EXECUTIVE).orElseThrow(), chess));
 
 		assertThrows(NotSocietyExecutiveException.class,
-				() -> service.rows(student.getId(), robotics.getId(), ended.getId()));
+				() -> service.export(student.getId(), robotics.getId(), ended.getId()));
 		assertThrows(NotSocietyExecutiveException.class,
-				() -> service.rows(chessExec.getId(), robotics.getId(), ended.getId()));
+				() -> service.export(chessExec.getId(), robotics.getId(), ended.getId()));
 	}
 
 	@Test
@@ -141,7 +144,7 @@ class AttendanceExportServiceTests {
 		Event running = event(robotics, NOW.minus(1, ChronoUnit.HOURS), NOW.plus(1, ChronoUnit.HOURS));
 
 		assertThrows(EventNotEndedException.class,
-				() -> service.rows(executive.getId(), robotics.getId(), running.getId()));
+				() -> service.export(executive.getId(), robotics.getId(), running.getId()));
 	}
 
 	@Test
@@ -152,6 +155,6 @@ class AttendanceExportServiceTests {
 		Event chessEvent = event(chess, starts, starts.plus(1, ChronoUnit.HOURS));
 
 		assertThrows(EventNotFoundException.class,
-				() -> service.rows(executive.getId(), robotics.getId(), chessEvent.getId()));
+				() -> service.export(executive.getId(), robotics.getId(), chessEvent.getId()));
 	}
 }
