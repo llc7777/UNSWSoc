@@ -310,3 +310,22 @@ export type EventAttendanceResponse = {
   displayName: string;
   checkedInAt: string;
 };
+
+// Attendance export for Arc grant applications
+
+/** One verified attendee: only the fields Arc requires */
+export type AttendanceExportRow = {
+  displayName: string;
+  studentId: string;
+  checkedInAt: string;
+};
+
+/** GET /societies/{societyId}/events/{eventId}/attendance/export (this society's executives, ended events) */
+export type AttendanceExportResponse = {
+  eventId: string;
+  eventTitle: string;
+  eventSlug: string;
+  endsAt: string;
+  total: number;
+  attendees: AttendanceExportRow[];
+};
