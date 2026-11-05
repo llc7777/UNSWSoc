@@ -8,6 +8,8 @@ import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.dto.AttendanceExport;
 import com.unswsoc.backend.dto.AttendanceExportRow;
 import com.unswsoc.backend.entity.Event;
+import com.unswsoc.backend.entity.EventStatus;
+import com.unswsoc.backend.exception.EventCancelledException;
 import com.unswsoc.backend.exception.EventNotEndedException;
 import com.unswsoc.backend.exception.EventNotFoundException;
 import com.unswsoc.backend.repository.AttendanceRecordRepository;
@@ -41,6 +43,9 @@ public class AttendanceExportService {
 		Event event = events.findById(eventId)
 				.filter(found -> found.getSociety().getId().equals(societyId))
 				.orElseThrow(() -> new EventNotFoundException(eventId));
+		if (event.getStatus() == EventStatus.CANCELLED) {
+			throw new EventCancelledException();
+		}
 		if (event.getEndsAt().isAfter(clock.instant())) {
 			throw new EventNotEndedException();
 		}

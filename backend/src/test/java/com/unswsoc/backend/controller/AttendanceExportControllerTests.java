@@ -141,10 +141,11 @@ class AttendanceExportControllerTests {
 				.andReturn().getResponse().getContentAsByteArray();
 		try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(file))) {
 			Sheet sheet = workbook.getSheet("Attendance");
-			assertThat(sheet.getRow(1).getCell(0).getStringCellValue()).isEqualTo("Alex N.");
-			assertThat(sheet.getRow(1).getCell(3).getStringCellValue()).isEqualTo("Credential-verified");
-			assertThat((int) sheet.getRow(3).getCell(1).getNumericCellValue()).isEqualTo(1);
-			assertThat(sheet.getRow(1).getCell(1).getStringCellValue()).isEqualTo(attendeeZid);
+			assertThat(sheet.getRow(0).getCell(0).getStringCellValue()).isEqualTo("Build Night");
+			assertThat(sheet.getRow(4).getCell(0).getStringCellValue()).isEqualTo("Alex N.");
+			assertThat(sheet.getRow(4).getCell(1).getStringCellValue()).isEqualTo(attendeeZid);
+			assertThat(sheet.getRow(4).getCell(3).getStringCellValue()).isEqualTo("Credential-verified");
+			assertThat((int) sheet.getRow(6).getCell(1).getNumericCellValue()).isEqualTo(1);
 		}
 
 		// Who exported which event, and how many rows, but nothing about the attendees themselves

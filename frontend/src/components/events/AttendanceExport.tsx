@@ -86,6 +86,25 @@ export function AttendanceExport({
   }
 
   if (load.state === "error") {
+    if (load.code === "EVENT_CANCELLED") {
+      return (
+        <>
+          <PageHeading
+            title="Attendance export"
+            back={{ href: manageEventsHref(societyId), label: "Events" }}
+          />
+          <StatusPanel
+            icon="info"
+            title="This event was cancelled"
+            action={
+              <Button href={manageEventsHref(societyId)}>Back to events</Button>
+            }
+          >
+            A cancelled event never ran, so it has no attendance to export.
+          </StatusPanel>
+        </>
+      );
+    }
     if (load.code === "EVENT_NOT_ENDED") {
       return (
         <>

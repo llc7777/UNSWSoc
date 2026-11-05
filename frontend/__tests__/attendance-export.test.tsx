@@ -52,11 +52,16 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 
+// jsdom has no object URLs, so the download test adds them; they're put back afterwards
+const { createObjectURL, revokeObjectURL } = URL;
+
 afterEach(() => {
   cleanup();
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  URL.createObjectURL = createObjectURL;
+  URL.revokeObjectURL = revokeObjectURL;
 });
 
 const renderExport = () =>
@@ -91,12 +96,10 @@ test("lists each verified attendee with their check-in time, and the total", asy
 
 test("Export spreadsheet downloads the .xlsx with the event's name", async () => {
   backend(json(ROBOTICS_NIGHT), new Response("xlsx bytes", { status: 200 }));
-  const createObjectURL = vi.fn(() => "blob:attendance");
-  const revokeObjectURL = vi.fn();
-  vi.stubGlobal(
-    "URL",
-    Object.assign(URL, { createObjectURL, revokeObjectURL }),
-  );
+  const created = vi.fn(() => "blob:attendance");
+  const revoked = vi.fn();
+  URL.createObjectURL = created;
+  URL.revokeObjectURL = revoked;
   const clicked: string[] = [];
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
     this: HTMLAnchorElement,
@@ -115,7 +118,7 @@ test("Export spreadsheet downloads the .xlsx with the event's name", async () =>
     ]),
   );
   expect(fetchMock).toHaveBeenCalledWith(`${EXPORT}.xlsx`, expect.anything());
-  expect(revokeObjectURL).toHaveBeenCalledWith("blob:attendance");
+  expect(revoked).toHaveBeenCalledWith("blob:attendance");
 });
 
 test("a failed download says so", async () => {
@@ -158,4 +161,14 @@ test("someone who doesn't run the society sees access denied", async () => {
   renderExport();
 
   expect(await screen.findByText("Access denied (403)")).toBeDefined();
+});
+
+test("a cancelled event says there's nothing to export", async () => {
+  backend(json({ status: 409, code: "EVENT_CANCELLED", message: "x" }, 409));
+  renderExport();
+
+  expect(await screen.findByText("This event was cancelled")).toBeDefined();
+  expect(
+    screen.queryByRole("button", { name: "Export spreadsheet (.xlsx)" }),
+  ).toBeNull();
 });

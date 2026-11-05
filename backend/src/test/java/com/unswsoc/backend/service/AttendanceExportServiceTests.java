@@ -23,6 +23,7 @@ import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.entity.VerificationPurpose;
 import com.unswsoc.backend.entity.VerificationStatus;
+import com.unswsoc.backend.exception.EventCancelledException;
 import com.unswsoc.backend.exception.EventNotEndedException;
 import com.unswsoc.backend.exception.EventNotFoundException;
 import com.unswsoc.backend.exception.NotSocietyExecutiveException;
@@ -156,5 +157,15 @@ class AttendanceExportServiceTests {
 
 		assertThrows(EventNotFoundException.class,
 				() -> service.export(executive.getId(), robotics.getId(), chessEvent.getId()));
+	}
+
+	@Test
+	void aCancelledEventHasNoAttendanceToExport() {
+		Instant starts = NOW.minus(2, ChronoUnit.DAYS);
+		Event cancelled = events.save(new Event("export-cancelled", robotics, "Called off", "", "J17", starts,
+				starts.plus(2, ChronoUnit.HOURS), 40, EventEligibility.MEMBERS_ONLY, EventStatus.CANCELLED));
+
+		assertThrows(EventCancelledException.class,
+				() -> service.export(executive.getId(), robotics.getId(), cancelled.getId()));
 	}
 }

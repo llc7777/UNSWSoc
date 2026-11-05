@@ -35,22 +35,26 @@ class AttendanceSpreadsheetTest {
 				new AttendanceExportRow("Alex N.", "z5000001", Instant.parse("2026-10-16T07:04:00Z")),
 				new AttendanceExportRow("Sam K.", "z5000002", Instant.parse("2026-10-16T06:55:00Z")))));
 
-		Row header = sheet.getRow(0);
+		assertEquals("Robotics Build Night", sheet.getRow(0).getCell(0).getStringCellValue());
+		// 10:00 UTC on 16 Oct is 9:00 pm in Sydney (daylight time)
+		assertEquals("Ended 16 Oct 2026, 9:00 PM (Sydney time)", sheet.getRow(1).getCell(0).getStringCellValue());
+
+		Row header = sheet.getRow(3);
 		assertEquals(List.of("Display name", "zID", "Check-in time (Sydney)", "Verification"),
 				List.of(header.getCell(0).getStringCellValue(), header.getCell(1).getStringCellValue(),
 						header.getCell(2).getStringCellValue(), header.getCell(3).getStringCellValue()));
 		assertEquals(4, header.getLastCellNum());
 
-		Row first = sheet.getRow(1);
+		Row first = sheet.getRow(4);
 		assertEquals("Alex N.", first.getCell(0).getStringCellValue());
 		assertEquals("z5000001", first.getCell(1).getStringCellValue());
 		// 7:04 UTC on 16 Oct is 6:04 pm in Sydney (daylight time)
 		assertEquals(LocalDateTime.parse("2026-10-16T18:04:00"), first.getCell(2).getLocalDateTimeCellValue());
 		assertEquals("Credential-verified", first.getCell(3).getStringCellValue());
-		assertEquals("Sam K.", sheet.getRow(2).getCell(0).getStringCellValue());
+		assertEquals("Sam K.", sheet.getRow(5).getCell(0).getStringCellValue());
 
 		// A blank row, then the total
-		Row total = sheet.getRow(4);
+		Row total = sheet.getRow(7);
 		assertEquals("Total verified attendees", total.getCell(0).getStringCellValue());
 		assertEquals(2, (int) total.getCell(1).getNumericCellValue());
 	}
@@ -60,15 +64,15 @@ class AttendanceSpreadsheetTest {
 		Sheet sheet = sheetOf(export(List.of(
 				new AttendanceExportRow("=HYPERLINK(\"http://evil.test\")", "z5000003", Instant.now()))));
 
-		assertEquals(CellType.STRING, sheet.getRow(1).getCell(0).getCellType());
-		assertEquals("=HYPERLINK(\"http://evil.test\")", sheet.getRow(1).getCell(0).getStringCellValue());
+		assertEquals(CellType.STRING, sheet.getRow(4).getCell(0).getCellType());
+		assertEquals("=HYPERLINK(\"http://evil.test\")", sheet.getRow(4).getCell(0).getStringCellValue());
 	}
 
 	@Test
 	void anEventWithNoVerifiedAttendeesStillHasAHeaderAndATotalOfZero() throws IOException {
 		Sheet sheet = sheetOf(export(List.of()));
 
-		assertEquals("Display name", sheet.getRow(0).getCell(0).getStringCellValue());
-		assertEquals(0, (int) sheet.getRow(2).getCell(1).getNumericCellValue());
+		assertEquals("Display name", sheet.getRow(3).getCell(0).getStringCellValue());
+		assertEquals(0, (int) sheet.getRow(5).getCell(1).getNumericCellValue());
 	}
 }

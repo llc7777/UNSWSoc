@@ -39,6 +39,12 @@ public class GlobalExceptionHandler {
 				.body(ApiError.of(409, EventLockedException.CODE, EventLockedException.MESSAGE));
 	}
 
+	@ExceptionHandler(EventCancelledException.class)
+	ResponseEntity<ApiError> eventCancelled(EventCancelledException e) {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+				.body(ApiError.of(409, EventCancelledException.CODE, EventCancelledException.MESSAGE));
+	}
+
 	@ExceptionHandler(EventNotEndedException.class)
 	ResponseEntity<ApiError> eventNotEnded(EventNotEndedException e) {
 		return ResponseEntity.status(HttpStatus.CONFLICT)
