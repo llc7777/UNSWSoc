@@ -241,6 +241,26 @@ test("an edit that loses the race to the first ballot explains why", async () =>
   ).toBeDefined();
 });
 
+test("a suspended society's executives are told why a vote can't be changed", async () => {
+  backend({
+    votes: [vote("President", 1, 3)],
+    updated: json(
+      { status: 409, code: "SOCIETY_SUSPENDED", message: "Suspended" },
+      409,
+    ),
+  });
+  render(<SocietyVotes societyId={SOCIETY} />);
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Edit President" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  expect(
+    await screen.findByText(/This society is suspended, so votes can't be/),
+  ).toBeDefined();
+});
+
 test("a vote's badge moves from upcoming to open by itself when it opens", async () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
   try {

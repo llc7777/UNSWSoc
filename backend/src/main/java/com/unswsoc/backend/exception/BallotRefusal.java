@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 /** Why a ballot was refused. The names are the codes CastBallot's messages are keyed on. */
 public enum BallotRefusal {
 	NOT_A_MEMBER(HttpStatus.FORBIDDEN, "You're not a member of this society"),
+	SOCIETY_SUSPENDED(HttpStatus.CONFLICT, SocietySuspendedException.MESSAGE),
 	MEMBERSHIP_EXPIRED(HttpStatus.FORBIDDEN, "Your membership has expired"),
 	MEMBERSHIP_REVOKED(HttpStatus.FORBIDDEN, "Your membership has been revoked"),
 	MEMBERSHIP_NOT_STARTED(HttpStatus.FORBIDDEN, "Your membership hasn't started yet"),

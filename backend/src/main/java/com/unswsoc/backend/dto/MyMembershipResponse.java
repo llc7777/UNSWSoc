@@ -12,7 +12,8 @@ public record MyMembershipResponse(
 		String societyName,
 		MembershipStatus status,
 		Instant joinedAt,
-		Instant expiresAt) {
+		Instant expiresAt,
+		Instant revokedAt) {
 
 	public static MyMembershipResponse from(Membership membership, Instant now) {
 		return new MyMembershipResponse(
@@ -20,6 +21,7 @@ public record MyMembershipResponse(
 				membership.getSociety().getName(),
 				membership.statusAt(now),
 				membership.getJoinedAt(),
-				membership.getExpiresAt());
+				membership.getExpiresAt(),
+				membership.getRevokedAt());
 	}
 }

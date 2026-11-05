@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.unswsoc.backend.service.CredentialCheckLog;
 import com.unswsoc.backend.entity.Event;
 import com.unswsoc.backend.entity.EventStatus;
 import com.unswsoc.backend.entity.Membership;
@@ -425,7 +426,8 @@ class EventCheckInIntegrationTests {
             }
         };
         var access = new EventCheckInAccess(assignments, societies, users, memberships, events, clock);
-        return new EventCheckInService(properties, store, provider, access, transactionalAdmission, events, attendance, clock);
+        return new EventCheckInService(properties, store, provider, access, transactionalAdmission, events, attendance,
+                org.mockito.Mockito.mock(CredentialCheckLog.class), clock);
     }
 
     private CredWorksMembershipProofClient.Decision verified(Instant deadline) {

@@ -12,20 +12,6 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/sign-in",
 }));
 
-// Lets one test make refresh() fail; every other test uses the real AuthProvider as is.
-// The override is one stable function, so effects that depend on refresh are not restarted.
-let refreshOverride: (() => Promise<never>) | null = null;
-vi.mock("../src/lib/auth", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../src/lib/auth")>();
-  return {
-    ...real,
-    useAuth: () => {
-      const auth = real.useAuth();
-      return refreshOverride ? { ...auth, refresh: refreshOverride } : auth;
-    },
-  };
-});
-
 const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
@@ -36,7 +22,6 @@ afterEach(() => {
   cleanup();
   fetchMock.mockReset();
   replace.mockReset();
-  refreshOverride = null;
   vi.unstubAllGlobals();
 });
 
@@ -256,10 +241,7 @@ test("a browser clock ahead of the backend does not end the request early", asyn
       // By the browser's clock the request has already expired; the backend's clock
       // is 10 seconds behind, so about 9 seconds remain.
       const response = startResponse(-1000);
-      response.headers.set(
-        "Date",
-        new Date(Date.now() - 10_000).toUTCString(),
-      );
+      response.headers.set("Date", new Date(Date.now() - 10_000).toUTCString());
       return response;
     },
     "/api/auth/signin/result": () => {
@@ -281,9 +263,7 @@ test("a browser clock ahead of the backend does not end the request early", asyn
 
   await vi.waitFor(
     () =>
-      expect(document.body.textContent).toMatch(
-        /Request expires in 00:0[89]/,
-      ),
+      expect(document.body.textContent).toMatch(/Request expires in 00:0[89]/),
     { timeout: 4000 },
   );
   await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"), {
@@ -311,9 +291,7 @@ test("a slow start with matching clocks keeps the full countdown", async () => {
   // Measuring from when the request was sent would show about 00:57 here
   await vi.waitFor(
     () =>
-      expect(document.body.textContent).toMatch(
-        /Request expires in 01:0[01]/,
-      ),
+      expect(document.body.textContent).toMatch(/Request expires in 01:0[01]/),
     { timeout: 8000 },
   );
 }, 15_000);
@@ -359,10 +337,12 @@ const returningUser = () =>
   });
 
 // H18CBANANA-56 review: a sign-in that succeeded must never be shown as expired
-test("a refresh that fails after a late sign-in still goes to the dashboard", async () => {
-  refreshOverride = () => Promise.reject(new Error("backend hiccup"));
+test("if /auth/me fails after a late sign-in, it still goes to the dashboard", async () => {
+  // Signed out when the page loads; after sign-in the backend has a hiccup, so refresh() ends up unavailable
+  let meCalls = 0;
   backend({
-    "/api/auth/me": signedOut,
+    "/api/auth/me": () =>
+      ++meCalls === 1 ? signedOut() : new Response(null, { status: 503 }),
     "/api/auth/csrf": () => new Response(null, { status: 204 }),
     // Well past the deadline and its grace, so a failure here would have meant "expired"
     "/api/auth/signin/start": () => startResponse(-5000),
@@ -374,6 +354,8 @@ test("a refresh that fails after a late sign-in still goes to the dashboard", as
     timeout: 4000,
   });
   expect(screen.queryByText("This sign-in request has expired")).toBeNull();
+  // The refresh after sign-in really did hit the failing /auth/me
+  expect(meCalls).toBeGreaterThan(1);
 });
 
 // H18CBANANA-56 review: a used-up request is not checked again when the tab comes back
@@ -401,7 +383,9 @@ test("returning to the tab after a sign-in does not check the request again", as
   await wait(1500);
 
   expect(resultCalls).toBe(1);
-  expect(screen.queryByText("Your credential could not be verified.")).toBeNull();
+  expect(
+    screen.queryByText("Your credential could not be verified."),
+  ).toBeNull();
 });
 
 test("the highest role picks the nav tabs", () => {

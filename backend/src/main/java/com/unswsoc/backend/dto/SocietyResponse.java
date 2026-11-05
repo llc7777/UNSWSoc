@@ -13,6 +13,7 @@ public record SocietyResponse(
 		String description,
 		SocietyStatus status,
 		String rejectionReason,
+		String suspensionReason,
 		Instant createdAt) {
 
 	public static SocietyResponse from(Society society) {
@@ -23,6 +24,7 @@ public record SocietyResponse(
 				society.getDescription(),
 				society.getStatus(),
 				society.getRejectionReason(),
+				society.getSuspensionReason(),
 				society.getCreatedAt());
 	}
 }
