@@ -20,3 +20,17 @@ export function isArrayOf<T>(
 ): value is T[] {
   return Array.isArray(value) && value.every(item);
 }
+
+/** `check`, or null: for a field the backend sends as null when it has no value. */
+export function orNull<T>(
+  check: (value: unknown) => value is T,
+): (value: unknown) => value is T | null {
+  return (value): value is T | null => value === null || check(value);
+}
+
+/** One of a fixed set of values, such as a status. */
+export function oneOf<const T extends readonly unknown[]>(
+  values: T,
+): (value: unknown) => value is T[number] {
+  return (value): value is T[number] => values.includes(value);
+}

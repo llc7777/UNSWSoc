@@ -5,6 +5,8 @@ import {
   isDateString,
   isObject,
   isString,
+  oneOf,
+  orNull,
 } from "../src/lib/validate";
 
 type Society = { id: string; name: string };
@@ -77,4 +79,8 @@ test("the shared checks", () => {
   expect(isArrayOf(["a", "b"], isString)).toBe(true);
   expect(isArrayOf(["a", 1], isString)).toBe(false);
   expect(isArrayOf("ab", isString)).toBe(false);
+  expect(orNull(isString)(null)).toBe(true);
+  expect(orNull(isString)(undefined)).toBe(false);
+  expect(oneOf(["ACTIVE", "EXPIRED"])("ACTIVE")).toBe(true);
+  expect(oneOf(["ACTIVE", "EXPIRED"])("PENDING")).toBe(false);
 });
