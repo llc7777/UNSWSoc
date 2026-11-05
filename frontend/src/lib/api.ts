@@ -122,8 +122,11 @@ export async function readJson<T>(
   let body: unknown;
   try {
     body = await response.json();
-  } catch {
-    throw new ApiResponseError(path);
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new ApiResponseError(path);
+    // A body read can fail because the request timed out or the connection dropped.
+    // Preserve transport errors so the feature can retry instead of treating them as a final answer.
+    throw error;
   }
   if (!check(body)) {
     throw new ApiResponseError(path);
