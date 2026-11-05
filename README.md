@@ -318,9 +318,9 @@ Pre-expiry renewal, executive approvals and the separate simulated/native provid
 modes are described in [Membership renewal](docs/membership-renewal.md). Renewal is
 disabled until explicitly configured. Real mode also requires a trusted original
 issuance ID linked by the initial issuer; seeding never invents this association.
-Story #29 remains partial/blocked pending real-wallet acceptance. The integration
-with MR !51 binds a confirmed real issuance only for the exact current membership
-reference and term under its membership lock. Its schema uses V13 after dev's V7 and !51's planned V10–V12;
+Story #29 remains partial/blocked pending independent prerequisite merges and real-wallet acceptance.
+This integration binds a confirmed real issuance only for the exact current membership
+reference and term under its membership lock. Its schema uses V13 after dev's V9 and !51's planned V10–V12;
 recheck migration allocations and applied history before merge.
 
 Society, membership, application, vote management, ballot casting and credential

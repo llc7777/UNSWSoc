@@ -5,10 +5,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.unswsoc.backend.service.CredentialCheckLog;
 import com.unswsoc.backend.config.AccessPolicy;
+import com.unswsoc.backend.entity.CredentialCheckAction;
+import com.unswsoc.backend.entity.CredentialCheckResult;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.Role;
@@ -53,6 +57,7 @@ class MembershipProofCurrentStateTest {
     @Autowired private EntityManager entities;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactions;
+    private final CredentialCheckLog checkLog = mock(CredentialCheckLog.class);
     private final List<Fixture> fixtures = new ArrayList<>();
     private boolean roleCreated;
 
@@ -69,6 +74,11 @@ class MembershipProofCurrentStateTest {
 
         assertThat(checkCredential(fixture, fixture.membership()).status()).isEqualTo(MembershipProofResult.Status.REFUSED);
         assertThat(checkCredential(fixture, replacement).status()).isEqualTo(MembershipProofResult.Status.VERIFIED);
+        verify(checkLog).record(CredentialCheckAction.MEMBERSHIP_ELIGIBILITY, CredentialCheckResult.REFUSED,
+                "SOCIETY_MISMATCH", fixture.owner(), fixture.society(), null);
+        verify(checkLog).record(CredentialCheckAction.MEMBERSHIP_ELIGIBILITY, CredentialCheckResult.PASSED,
+                CredentialCheckLog.VERIFIED, fixture.owner(), fixture.society(), null);
+        verifyNoMoreInteractions(checkLog);
     }
 
     private MembershipProofResult checkCredential(Fixture fixture, UUID credentialReference) {
@@ -83,7 +93,8 @@ class MembershipProofCurrentStateTest {
                 MembershipProofResult.Status.VERIFIED, null, credentialReference, fixture.society(),
                 BigDecimal.valueOf(CredWorksMembershipProofClientTest.NOW.plusSeconds(60).getEpochSecond())));
         var service = new MembershipProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider, memberships,
-                roles, societies, users, Clock.fixed(CredWorksMembershipProofClientTest.NOW, ZoneOffset.UTC));
+                new AccessPolicy(roles), societies, users, checkLog,
+                Clock.fixed(CredWorksMembershipProofClientTest.NOW, ZoneOffset.UTC));
         return new TransactionTemplate(transactions).execute(ignored -> service.result(fixture.owner(), fixture.society(), request));
     }
 
@@ -112,7 +123,7 @@ class MembershipProofCurrentStateTest {
                         fixture.membership(), fixture.society(), BigDecimal.valueOf(CredWorksMembershipProofClientTest.NOW.plusSeconds(60).getEpochSecond()));
             });
             var service = new MembershipProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider, memberships,
-                    new AccessPolicy(roles), societies, users, org.mockito.Mockito.mock(CredentialCheckLog.class),
+                    new AccessPolicy(roles), societies, users, checkLog,
                     Clock.fixed(CredWorksMembershipProofClientTest.NOW, ZoneOffset.UTC));
             var read = new TransactionTemplate(transactions);
             read.setReadOnly(true);

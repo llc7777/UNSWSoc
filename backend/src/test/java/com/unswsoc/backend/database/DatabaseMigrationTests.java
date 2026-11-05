@@ -59,7 +59,7 @@ class DatabaseMigrationTests {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"7", "12"})
+	@ValueSource(strings = {"7", "9", "12"})
 	void establishedDatabaseUpgradePreservesMembershipsAndReservesLegacyCredentialReferences(
 			String appliedVersion) throws Exception {
 		withIsolatedSchema((schema, connection) -> {
@@ -80,6 +80,12 @@ class DatabaseMigrationTests {
 			for (UUID[] values : new UUID[][] {{originalMembership, first}, {secondMembership, second}}) {
 				execute(connection, "INSERT INTO memberships(id,user_id,society_id,status,joined_at,expires_at) VALUES ('"
 						+ values[0] + "','" + values[1] + "','" + society + "','ACTIVE',now()-interval '90 days',now()+interval '10 days')");
+			}
+			if (!"7".equals(appliedVersion)) {
+				execute(connection, "UPDATE memberships SET status='REVOKED',revoked_at=now(),revoked_by_id='"
+						+ first + "',revocation_reason='Existing membership revocation' WHERE id='" + secondMembership + "'");
+				execute(connection, "UPDATE societies SET status='SUSPENDED',suspended_at=now(),"
+						+ "suspension_reason='Existing society suspension' WHERE id='" + society + "'");
 			}
 			String membershipFingerprintSql = "SELECT md5(string_agg(to_jsonb(m)::text,'' ORDER BY id)) FROM "
 					+ "(SELECT " + preUpgradeColumns(connection, "memberships") + " FROM memberships) m";

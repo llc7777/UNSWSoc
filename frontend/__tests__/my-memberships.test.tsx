@@ -73,6 +73,17 @@ test("lists each membership with its expiry and current status", async () => {
   expect(within(rows[1]).getByText("Expired")).toBeDefined();
   expect(within(rows[2]).getByText("No expiry")).toBeDefined();
   expect(within(rows[2]).getByText("Revoked")).toBeDefined();
+  expect(screen.getAllByRole("link", { name: "Renewal options" })).toHaveLength(
+    1,
+  );
+  expect(
+    within(rows[0])
+      .getByRole("link", { name: "Renewal options" })
+      .getAttribute("href"),
+  ).toBe("/memberships/chess-id/renew");
+  expect(
+    within(rows[2]).queryByRole("link", { name: "Renewal options" }),
+  ).toBeNull();
 });
 
 test("shows the empty state when the student has no memberships", async () => {

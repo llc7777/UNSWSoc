@@ -317,8 +317,8 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         >
           {load.suspensionReason !== null &&
             `Reason from the admin: "${load.suspensionReason}". `}
-          Votes are paused and it&apos;s hidden from the society directory
-          until an admin reactivates it.
+          Votes are paused and it&apos;s hidden from the society directory until
+          an admin reactivates it.
         </AlertBanner>
       )}
       <div className="flex flex-wrap gap-3">
@@ -363,12 +363,14 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           >
             Executives
           </PageTab>
-          <PageTab
-            selected={tab === "renewals"}
-            onClick={() => setTab("renewals")}
-          >
-            Renewals
-          </PageTab>
+          {!load.suspended && (
+            <PageTab
+              selected={tab === "renewals"}
+              onClick={() => setTab("renewals")}
+            >
+              Renewals
+            </PageTab>
+          )}
         </div>
         {problem !== undefined && (
           <AlertBanner
@@ -394,7 +396,13 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           </AlertBanner>
         )}
         {tab === "renewals" ? (
-          <RenewalQueue key={societyId} societyId={societyId} />
+          load.suspended ? (
+            <StatusPanel icon="info" title="Renewals paused">
+              Renewal decisions are unavailable while this society is suspended.
+            </StatusPanel>
+          ) : (
+            <RenewalQueue key={societyId} societyId={societyId} />
+          )
         ) : tab === "executives" ? (
           <ExecutivesPanel societyId={societyId} members={load.members} />
         ) : tab === "applications" ? (

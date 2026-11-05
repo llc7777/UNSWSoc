@@ -82,7 +82,7 @@ public class BallotService {
 		// Keep the credential reference stable until the ballot commits, including during a renewal.
 		Membership membership = memberships.findLockedByUserIdAndSocietyId(userId, societyId)
 				.orElseThrow(() -> new BallotRefusedException(BallotRefusal.NOT_A_MEMBER));
-		// Waiting for either lock can carry us past the close or membership expiry.
+		// Waiting for these locks can carry us past the close or membership expiry.
 		Instant now = clock.instant();
 		requireEligible(vote, userId, membership, now);
 		VoteOption option = options.findById(optionId)

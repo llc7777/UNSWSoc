@@ -128,21 +128,24 @@ because no replacement reference exists yet.
 
 ## Migration and merge ordering
 
-The renewal schema is `V13__membership_renewal.sql`. Dev already contains
-`V7__separate_vote_participation.sql`; the pending !51 stack reserves V10, V11 and
-V12, while !64 also proposed a V6. Renewal uses V13 to avoid those known allocations
-and to migrate after an existing V7 or V12 tip with strict Flyway ordering.
+The renewal schema is `V13__membership_renewal.sql`. Dev already contains V7 ballot
+separation, V8 membership revocation and V9 society suspension. The pending !51
+stack reserves V10, V11 and V12; !81 inherits this same V13 migration rather than
+introducing a competing version. The pending vote-results and event-management
+MRs use V14 and V15. V13 therefore remains the renewal allocation, after the
+currently applied dev tip and before those later feature migrations.
 
 Recheck dev, related MRs and the deployed migration history immediately before
 merge; V13 is an allocation based on the reviewed refs, not a permanent reservation
 against future work. Do not rename an already-applied shared migration, enable
 out-of-order execution, delete history or reset a persistent database to bypass a
 validation failure. An earlier local installation of this unmerged feature's V6
-needs a separately reviewed reconciliation before upgrade; the V7/V12 upgrade checks
+needs a separately reviewed reconciliation before upgrade; the V7/V9/V12 upgrade checks
 do not claim to repair that history.
 
-The existing migration tests cover preserved data and strict ordering from V7 and
-the actual !51 V12 schema. The integration also exercises a confirmed real initial
+The existing migration tests cover preserved data and strict ordering from V7,
+current-dev V9 and the actual !51 V12 schema, including existing revocation and
+suspension metadata. The integration also exercises a confirmed real initial
 issuance receipt becoming the renewal predecessor, followed by rejection of that
 receipt after a rejoin. These checks do not establish physical-wallet compatibility.
 

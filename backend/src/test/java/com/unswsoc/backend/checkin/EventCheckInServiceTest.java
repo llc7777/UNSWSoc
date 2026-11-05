@@ -137,7 +137,8 @@ class EventCheckInServiceTest {
             when(clock.instant()).thenReturn(claim.expiresAt());
             return verified;
         });
-        var delayed = new EventCheckInService(config, store, provider, access, admission, events, records, memberships, checkLog, clock);
+        var delayed = new EventCheckInService(config, store, provider, access, admission, events, records,
+                memberships, checkLog, clock);
         assertThat(delayed.result(owner, society, eventId, request).status()).isEqualTo(EventCheckInResult.Status.EXPIRED);
         verifyNoInteractions(admission);
     }
@@ -176,7 +177,7 @@ class EventCheckInServiceTest {
         when(selected.getEffectiveCredentialReference()).thenReturn(reference);
         when(memberships.findById(member)).thenReturn(Optional.of(selected));
         var simulation = new EventCheckInService(simulated, store, provider, access, admission,
-                events, records, memberships, Clock.fixed(NOW, ZoneOffset.UTC));
+                events, records, memberships, checkLog, Clock.fixed(NOW, ZoneOffset.UTC));
 
         assertThat(simulation.simulate(owner, society, eventId, request, member, MembershipProofService.Outcome.VALID)
                 .status()).isEqualTo(EventCheckInResult.Status.PENDING);
