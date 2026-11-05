@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { DetailRow } from "@/components/shared/DetailRow";
@@ -8,6 +9,7 @@ import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
+import { Toast } from "@/components/shared/Toast";
 import { useNow } from "@/components/votes/VoteBadge";
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatEventDay, formatEventTime } from "@/lib/dates";
@@ -17,6 +19,11 @@ import type {
   SocietyDetailResponse,
 } from "@/lib/types";
 import { useMyMemberships } from "@/lib/useMyMemberships";
+import {
+  CancelRegistrationDialog,
+  cancelRegistration,
+  cancelRegistrationProblem,
+} from "./CancelRegistration";
 import { ELIGIBILITY_LABEL } from "./EventBadge";
 import { eventsPath } from "./useSocietyEvents";
 
@@ -39,17 +46,21 @@ const NOT_FOUND = "This event doesn't exist or isn't listed any more.";
 function registerProblem(error: unknown, societyName: string) {
   if (error instanceof ApiError && error.code === "SOCIETY_SUSPENDED")
     return `${societyName} is suspended, so registration is paused.`;
-  if (error instanceof ApiError && error.status === 403)
-    return `Only active members of ${societyName} can register for this event.`;
-  if (error instanceof ApiError && error.status === 409)
-    return "You couldn't be registered: you may already be registered, or the event is full or has closed.";
+  if (error instanceof ApiError && error.code === "NOT_ACTIVE_MEMBER")
+    return `Only Active members of ${societyName} can register. Apply to join first.`;
+  if (error instanceof ApiError && error.code === "EVENT_FULL")
+    return "The last place was taken before your registration went through.";
+  if (error instanceof ApiError && error.code === "ALREADY_REGISTERED")
+    return "You're already registered for this event.";
+  if (error instanceof ApiError && error.code === "EVENT_CLOSED")
+    return "Registration closed: the event has started or was cancelled.";
   if (error instanceof ApiError && error.status === 404) return NOT_FOUND;
   return "You weren't registered. Try again.";
 }
 
 /**
- * H18CBANANA-21 and H18CBANANA-22: an event on its society's page. Any student sees its details; an eligible
- * one can register, and the event then shows on their dashboard.
+ * An event on its society's page. Any student sees its details; an eligible one can register, and the event then
+ * shows on their dashboard.
  */
 export function EventDetail({
   societyId,
@@ -58,12 +69,16 @@ export function EventDetail({
   societyId: string;
   eventId: string;
 }) {
+  const router = useRouter();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const { load: memberships, reload: reloadMemberships } = useMyMemberships();
   const [registering, setRegistering] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const [justRegistered, setJustRegistered] = useState(false);
+  const [askingToCancel, setAskingToCancel] = useState(false);
+  const [cancellingRegistration, setCancellingRegistration] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
+  const dismissCancelled = useCallback(() => setCancelled(false), []);
   const now = useNow();
 
   useEffect(() => {
@@ -113,7 +128,8 @@ export function EventDetail({
       );
       const event = (await response.json()) as EventResponse;
       setLoad({ ...load, event, registered: true });
-      setJustRegistered(true);
+      // The confirmation is on the dashboard, where the registration now shows
+      router.push(`/dashboard?registered=${encodeURIComponent(eventId)}`);
     } catch (error) {
       setProblem(registerProblem(error, load.society.name));
       // Places, membership or the event itself may have changed: show what is true now
@@ -121,6 +137,23 @@ export function EventDetail({
       reloadMemberships();
     } finally {
       setRegistering(false);
+    }
+  }
+
+  async function cancelMine() {
+    if (load.state !== "ready") return;
+    setCancellingRegistration(true);
+    setProblem(undefined);
+    try {
+      const event = await cancelRegistration(societyId, eventId);
+      setLoad({ ...load, event, registered: false });
+      setCancelled(true);
+    } catch (error) {
+      setProblem(cancelRegistrationProblem(error));
+      setAttempt((count) => count + 1);
+    } finally {
+      setCancellingRegistration(false);
+      setAskingToCancel(false);
     }
   }
 
@@ -189,7 +222,7 @@ export function EventDetail({
 
         <div className="flex flex-col gap-4">
           <RegisterPanel
-            {...{ event, society, registered, placesLeft, now, justRegistered }}
+            {...{ event, society, registered, placesLeft, now }}
             membership={
               memberships.state === "error"
                 ? "unknown"
@@ -201,6 +234,7 @@ export function EventDetail({
             }
             registering={registering}
             onRegister={register}
+            onCancelRegistration={() => setAskingToCancel(true)}
             onRetry={() => {
               setAttempt((count) => count + 1);
               reloadMemberships();
@@ -211,6 +245,18 @@ export function EventDetail({
           )}
         </div>
       </div>
+      {cancelled && (
+        <Toast variant="success" onDismiss={dismissCancelled}>
+          Registration cancelled. Your place has been released.
+        </Toast>
+      )}
+      <CancelRegistrationDialog
+        title={event.title}
+        open={askingToCancel}
+        busy={cancellingRegistration}
+        onConfirm={() => void cancelMine()}
+        onClose={() => setAskingToCancel(false)}
+      />
     </>
   );
 }
@@ -221,10 +267,10 @@ function RegisterPanel({
   registered,
   placesLeft,
   now,
-  justRegistered,
   membership,
   registering,
   onRegister,
+  onCancelRegistration,
   onRetry,
 }: {
   event: EventResponse;
@@ -232,33 +278,34 @@ function RegisterPanel({
   registered: boolean | undefined;
   placesLeft: number;
   now: number;
-  justRegistered: boolean;
   membership: "loading" | "unknown" | "active" | "none";
   registering: boolean;
   onRegister: () => void;
+  onCancelRegistration: () => void;
   onRetry: () => void;
 }) {
   if (event.status === "CANCELLED") {
     return (
-      <TextTile title="Register">
-        This event was cancelled by {society.name}.
-      </TextTile>
+      <Closed title="Registration closed">
+        {society.name} cancelled this event.
+      </Closed>
     );
   }
   if (registered === true) {
     return (
       <TextTile title="Register">
         <div className="flex flex-col items-start gap-3">
-          <p>
-            {justRegistered
-              ? "You're registered. This event is now on your dashboard."
-              : "You're registered for this event."}
-          </p>
+          <p>You&apos;re registered for this event.</p>
           <StatusBadge variant="approved">Registered</StatusBadge>
-          {justRegistered && (
-            <Button variant="outline" href="/dashboard">
-              View my dashboard
-            </Button>
+          {now < Date.parse(event.startsAt) && (
+            <>
+              <Button variant="outline" onClick={onCancelRegistration}>
+                Cancel registration
+              </Button>
+              <p className="text-footnote text-secondary-text">
+                Cancelling releases your place.
+              </p>
+            </>
           )}
         </div>
       </TextTile>
@@ -266,9 +313,9 @@ function RegisterPanel({
   }
   if (now >= Date.parse(event.startsAt)) {
     return (
-      <TextTile title="Register">
+      <Closed title="Registration closed">
         Registration closed when the event started.
-      </TextTile>
+      </Closed>
     );
   }
   // Unknown is not "not registered" or "not a member", so registering waits until both are known
@@ -291,28 +338,20 @@ function RegisterPanel({
     );
   }
   if (placesLeft === 0) {
-    return <TextTile title="Register">This event is full.</TextTile>;
+    return (
+      <Closed title="Registration closed" badge="Full">
+        This event is full; all {event.capacity} places are taken.
+      </Closed>
+    );
+  }
+  if (event.eligibility === "MEMBERS_ONLY" && membership === "loading") {
+    return <TextTile title="Register">Checking your membership…</TextTile>;
   }
   if (event.eligibility === "MEMBERS_ONLY" && membership !== "active") {
     return (
-      <TextTile title="Register">
-        {membership === "loading" ? (
-          <p>Checking your membership…</p>
-        ) : (
-          <div className="flex flex-col items-start gap-3">
-            <p>
-              Only active members of {society.name} can register. Join the
-              society to take part.
-            </p>
-            <Button
-              variant="outline"
-              href={`/societies/${encodeURIComponent(society.id)}`}
-            >
-              View society
-            </Button>
-          </div>
-        )}
-      </TextTile>
+      <Closed variant="error" title="Registration refused: members only">
+        Only Active members of {society.name} can register. Apply to join first.
+      </Closed>
     );
   }
 
@@ -329,6 +368,35 @@ function RegisterPanel({
         disabled={registering}
       >
         {registering ? "Registering…" : "Register"}
+      </Button>
+    </>
+  );
+}
+
+/** Why registration isn't possible, with the Register button greyed out under it. */
+function Closed({
+  title,
+  badge,
+  variant = "warning",
+  children,
+}: {
+  title: string;
+  badge?: string;
+  variant?: "warning" | "error";
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <AlertBanner variant={variant} title={title}>
+        {children}
+      </AlertBanner>
+      {badge !== undefined && (
+        <StatusBadge variant="neutral" className="self-start">
+          {badge}
+        </StatusBadge>
+      )}
+      <Button className="self-start" disabled>
+        Register
       </Button>
     </>
   );

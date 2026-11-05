@@ -18,7 +18,8 @@ import com.unswsoc.backend.exception.AlreadyRegisteredException;
 import com.unswsoc.backend.exception.EventFullException;
 import com.unswsoc.backend.exception.EventLockedException;
 import com.unswsoc.backend.exception.EventNotFoundException;
-import com.unswsoc.backend.exception.NotSocietyMemberException;
+import com.unswsoc.backend.exception.NotActiveMemberException;
+import com.unswsoc.backend.exception.NotRegisteredException;
 import com.unswsoc.backend.repository.EventRegistrationRepository;
 import com.unswsoc.backend.repository.EventRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
@@ -28,9 +29,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * H18CBANANA-22: students register for events. Members-only events take the society's active members; the rest
- * take any signed-in student. H18CBANANA-21: registered students see their events, and any changes, on their
- * dashboard.
+ * Students register for events. Members-only events take the society's active members; the rest take any
+ * signed-in student. Registered students see their events, and any changes, on their dashboard.
  */
 @Service
 public class EventRegistrationService {
@@ -65,7 +65,7 @@ public class EventRegistrationService {
 			throw new EventLockedException(eventId);
 		}
 		if (event.getEligibility() == EventEligibility.MEMBERS_ONLY && !isActiveMember(userId, societyId, now)) {
-			throw new NotSocietyMemberException();
+			throw new NotActiveMemberException();
 		}
 
 		var existing = registrations.findByEventIdAndUserId(eventId, userId);
@@ -84,6 +84,28 @@ public class EventRegistrationService {
 			registrations.save(new EventRegistration(user, event, EventRegistrationStatus.REGISTERED, now));
 		}
 		return EventResponse.from(event, taken + 1);
+	}
+
+	/**
+	 * The student drops out of an event and their place is released. Allowed until the event starts, and for an event
+	 * the society cancelled, so it can be cleared from the dashboard. Allowed while the society is suspended too, since
+	 * freeing a place changes nothing the suspension protects. Cancelling twice is not an error.
+	 */
+	@Transactional
+	public EventResponse cancel(UUID userId, UUID societyId, UUID eventId) {
+		// The same lock as registering, so a freed place and a new registration are counted one at a time
+		Event event = events.findByIdAndSocietyId(eventId, societyId)
+				.orElseThrow(() -> new EventNotFoundException(eventId));
+		EventRegistration registration = registrations.findByEventIdAndUserId(eventId, userId)
+				.orElseThrow(NotRegisteredException::new);
+		if (registration.getStatus() == EventRegistrationStatus.REGISTERED) {
+			if (event.getStatus() != EventStatus.CANCELLED && !event.getStartsAt().isAfter(clock.instant())) {
+				throw new EventLockedException(eventId);
+			}
+			registration.cancel();
+			registrations.flush();
+		}
+		return EventResponse.from(event, registeredCount(event));
 	}
 
 	/** The events this student registered for that haven't ended, cancelled ones included, soonest first. */

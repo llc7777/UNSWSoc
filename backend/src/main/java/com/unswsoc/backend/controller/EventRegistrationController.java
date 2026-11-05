@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** H18CBANANA-22: students register for events, and see the ones they registered for. */
+/** Students register for events, and see the ones they registered for. */
 @RestController
 public class EventRegistrationController {
 
@@ -31,6 +31,13 @@ public class EventRegistrationController {
 	public EventResponse register(@AuthenticationPrincipal(expression = "userId()") UUID userId,
 			@PathVariable UUID societyId, @PathVariable UUID eventId) {
 		return registrations.register(userId, societyId, eventId);
+	}
+
+	@PostMapping("/societies/{societyId}/events/{eventId}/registration/cancel")
+	@Operation(summary = "Cancel the signed-in student's registration and release their place (until the event starts)")
+	public EventResponse cancel(@AuthenticationPrincipal(expression = "userId()") UUID userId,
+			@PathVariable UUID societyId, @PathVariable UUID eventId) {
+		return registrations.cancel(userId, societyId, eventId);
 	}
 
 	@GetMapping("/me/events")
