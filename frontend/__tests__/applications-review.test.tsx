@@ -74,6 +74,7 @@ function backend({
     const url = String(input);
     if (url === "/api/executive/societies") return json(mine);
     if (url === `${BASE}/applications`) return json(applications, listStatus);
+    if (url === `${BASE}/renewals`) return json([]);
     if (url === `${BASE}/members`) {
       if (decided && memberRefreshFailures-- > 0)
         return json({}, memberRefreshStatus);
@@ -315,6 +316,10 @@ test("a suspended society tells its executives why", async () => {
   expect(
     screen.getByText(/Reason from the admin: "Breach of the code of conduct"/),
   ).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Renewals" })).toBeNull();
+  expect(
+    fetchMock.mock.calls.some(([url]) => String(url) === `${BASE}/renewals`),
+  ).toBe(false);
 });
 
 test("an active society shows no suspension notice", async () => {
@@ -328,6 +333,16 @@ test("an active society shows no suspension notice", async () => {
     await screen.findByRole("heading", { name: "UNSW Robotics Society" }),
   ).toBeDefined();
   expect(screen.queryByText("This society is suspended")).toBeNull();
+  expect(
+    screen.getByRole("link", { name: "Event check-in" }).getAttribute("href"),
+  ).toBe(`/my-society/${SOCIETY}/events/check-in`);
+  fireEvent.click(screen.getByRole("button", { name: "Renewals" }));
+  expect(
+    await screen.findByText("No renewals awaiting approval."),
+  ).toBeDefined();
+  expect(
+    screen.getByRole("heading", { name: "Membership renewals" }),
+  ).toBeDefined();
 });
 
 async function revoke(name: string, reason?: string) {

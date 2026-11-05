@@ -1,6 +1,8 @@
 package com.unswsoc.backend.service;
 
+import com.unswsoc.backend.identity.StudentIdentifier;
 import com.unswsoc.backend.config.RequestIdFilter;
+import com.unswsoc.backend.config.AuthenticatedWallet;
 import com.unswsoc.backend.config.RoleAuthorities;
 import com.unswsoc.backend.config.SessionUser;
 import com.unswsoc.backend.entity.CredentialCheckAction;
@@ -134,9 +136,9 @@ public class AuthService {
 		}
 
 		String studentId = result.claims().studentId();
-		if (studentId == null || studentId.isBlank()) {
-			// VALID but the student ID was not disclosed: nothing to build an account on.
-			throw refuse(RefusalReason.UNVERIFIABLE, "STUDENT_ID_MISSING",
+		if (!StudentIdentifier.isValid(studentId)) {
+			// Refuse invalid claims before account, role, verification or authentication effects.
+			throw refuse(RefusalReason.UNVERIFIABLE, "STUDENT_ID_INVALID",
 					coordinator.clear(session.getId(), requestId) ? session : null);
 		}
 
@@ -156,6 +158,18 @@ public class AuthService {
 		session.removeAttribute(PENDING_REQUEST);
 		session.removeAttribute(PENDING_PRESENTATION);
 		Authentication auth = establishSession(new SessionUser(account.userId()), roles, req, res);
+		session.removeAttribute(AuthenticatedWallet.SESSION_ATTRIBUTE);
+		String walletKey = result.holderKeyThumbprint();
+		if (result.simulated()) {
+			// Explicit test-mode identity, never accepted by the real issuer.
+			walletKey = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+					java.nio.ByteBuffer.allocate(32).putLong(account.userId().getMostSignificantBits())
+							.putLong(account.userId().getLeastSignificantBits()).array());
+		}
+		if (walletKey != null) {
+			session.setAttribute(AuthenticatedWallet.SESSION_ATTRIBUTE,
+					new AuthenticatedWallet(account.userId(), walletKey, result.simulated()));
+		}
 		return Optional.of(new SignedIn(auth, account.created(), account.studentId(), verifiedAt));
 	}
 

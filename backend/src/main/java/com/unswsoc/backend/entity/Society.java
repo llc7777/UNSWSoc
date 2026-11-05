@@ -64,6 +64,15 @@ public class Society {
 	@Column(nullable = false, length = 20)
 	private SocietyStatus status;
 
+	@Column(name = "renewal_enabled", nullable = false)
+	private boolean renewalEnabled = true;
+
+	@Column(name = "renewal_window_days", nullable = false)
+	private int renewalWindowDays = 30;
+
+	@Column(name = "renewal_approval_required", nullable = false)
+	private boolean renewalApprovalRequired = true;
+
 	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "requested_by_id")
 	private User requestedBy;
@@ -111,6 +120,15 @@ public class Society {
 	public void approve(User admin) {
 		this.status = SocietyStatus.APPROVED;
 		this.reviewedBy = Objects.requireNonNull(admin, "admin is required");
+	}
+
+	public void updateRenewalPolicy(boolean enabled, int windowDays, boolean approvalRequired) {
+		if (windowDays < 1 || windowDays > 365) {
+			throw new IllegalArgumentException("Renewal window must be between 1 and 365 days");
+		}
+		renewalEnabled = enabled;
+		renewalWindowDays = windowDays;
+		renewalApprovalRequired = approvalRequired;
 	}
 
 	public List<SocietyLink> getLinks() {

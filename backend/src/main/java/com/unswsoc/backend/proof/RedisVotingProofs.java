@@ -28,13 +28,26 @@ public class RedisVotingProofs implements VotingProofs {
 	}
 
 	@Override
-	public void record(UUID voterId, UUID voteId, UUID verificationId) {
-		redis.opsForValue().set(key(voterId, voteId), verificationId.toString(), LIFETIME);
+	public void record(UUID voterId, UUID voteId, UUID verificationId, UUID credentialReference) {
+		redis.opsForValue().set(key(voterId, voteId), verificationId + ":" + credentialReference, LIFETIME);
 	}
 
 	@Override
-	public Optional<UUID> consume(UUID voterId, UUID voteId) {
-		return Optional.ofNullable(redis.opsForValue().getAndDelete(key(voterId, voteId))).map(UUID::fromString);
+	public Optional<UUID> consume(UUID voterId, UUID voteId, UUID currentCredentialReference) {
+		String value = redis.opsForValue().getAndDelete(key(voterId, voteId));
+		if (value == null || currentCredentialReference == null) {
+			return Optional.empty();
+		}
+		String[] parts = value.split(":", -1);
+		// Old unbound entries also require a fresh proof after this deployment.
+		if (parts.length != 2 || !currentCredentialReference.toString().equals(parts[1])) {
+			return Optional.empty();
+		}
+		try {
+			return Optional.of(UUID.fromString(parts[0]));
+		} catch (IllegalArgumentException invalid) {
+			return Optional.empty();
+		}
 	}
 
 	private String key(UUID voterId, UUID voteId) {

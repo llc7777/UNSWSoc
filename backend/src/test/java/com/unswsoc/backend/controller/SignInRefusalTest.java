@@ -95,6 +95,20 @@ class SignInRefusalTest {
 	}
 
 	@Test
+	void membershipCredentialApiRequiresAuthenticationAndCsrfAndDoesNotCacheStatus() throws Exception {
+		mvc.perform(get("/me/membership-credentials")).andExpect(status().isUnauthorized());
+		var session = new RedisTestBrowser(mvc, sessions);
+		String requestId = start(session);
+		wallet.present(requestId, SimulatedOutcome.VALID, randomZid());
+		result(session, requestId).andExpect(status().isOk());
+		session.perform(get("/me/membership-credentials")).andExpect(status().isOk())
+				.andExpect(header().string("Cache-Control", "no-store"));
+		String path = "/me/membership-credentials/" + java.util.UUID.randomUUID() + "/offer";
+		session.perform(post(path)).andExpect(status().isForbidden());
+		session.perform(post(path).with(csrf())).andExpect(status().isNotFound());
+	}
+
+	@Test
 	void validCredentialSignsInAndCannotBeReplayed() throws Exception {
 		// Unique per run: the database outlives a single test run.
 		String zid = randomZid();

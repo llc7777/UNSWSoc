@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import com.unswsoc.backend.dto.CreateSocietyRequest;
 import com.unswsoc.backend.entity.Membership;
+import com.unswsoc.backend.entity.MembershipIssuanceJob;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.RoleAssignment;
 import com.unswsoc.backend.entity.RoleName;
@@ -18,6 +19,7 @@ import com.unswsoc.backend.exception.DuplicateSocietyException;
 import com.unswsoc.backend.exception.SocietyAlreadyReviewedException;
 import com.unswsoc.backend.exception.SocietyNotFoundException;
 import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.MembershipIssuanceJobRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
@@ -34,16 +36,18 @@ public class SocietyService {
 	private final RoleAssignmentRepository roleAssignments;
 	private final RoleRepository roles;
 	private final MembershipRepository memberships;
+	private final MembershipIssuanceJobRepository issuanceJobs;
 	private final Clock clock;
 
 	public SocietyService(SocietyRepository societies, UserRepository users,
 			RoleAssignmentRepository roleAssignments, RoleRepository roles, MembershipRepository memberships,
-			Clock clock) {
+			MembershipIssuanceJobRepository issuanceJobs, Clock clock) {
 		this.societies = societies;
 		this.users = users;
 		this.roleAssignments = roleAssignments;
 		this.roles = roles;
 		this.memberships = memberships;
+		this.issuanceJobs = issuanceJobs;
 		this.clock = clock;
 	}
 
@@ -100,9 +104,13 @@ public class SocietyService {
 	private void makeFirstPresident(Society society, User requester) {
 		Instant now = clock.instant();
 		Instant expiresAt = MembershipReviewService.endOfYear(now);
-		memberships.findByUserIdAndSocietyId(requester.getId(), society.getId()).ifPresentOrElse(
-				membership -> membership.renew(now, expiresAt),
-				() -> memberships.save(new Membership(requester, society, MembershipStatus.ACTIVE, now, expiresAt)));
+		Membership membership = memberships.findByUserIdAndSocietyId(requester.getId(), society.getId())
+				.map(existing -> {
+					existing.renew(now, expiresAt);
+					return existing;
+				})
+				.orElseGet(() -> memberships.save(new Membership(requester, society, MembershipStatus.ACTIVE, now, expiresAt)));
+		issuanceJobs.save(MembershipIssuanceJob.forSocietyApproval(society, membership, now));
 		if (!roleAssignments.existsByUserIdAndRoleNameAndSocietyId(requester.getId(), RoleName.EXECUTIVE,
 				society.getId())) {
 			roleAssignments.save(new RoleAssignment(requester, roles.getReferenceById(RoleName.EXECUTIVE), society,

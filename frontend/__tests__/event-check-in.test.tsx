@@ -73,7 +73,7 @@ function backend(handler: Handler = () => undefined, events = [event]) {
     const path = String(input);
     const response = await handler(path, init);
     if (response) return response;
-    if (path === base) return json(events);
+    if (path === `${base}/check-in`) return json(events);
     if (path === "/api/auth/csrf") return json({});
     if (path.endsWith("/attendance")) return json([]);
     if (path.endsWith("/members"))
@@ -354,7 +354,9 @@ test("a provider outage is retryable on the same request without implying admiss
 });
 
 test.each([401, 403])("HTTP %s prevents opening a check-in", async (status) => {
-  backend((path) => (path === base ? json({}, status) : undefined));
+  backend((path) =>
+    path === `${base}/check-in` ? json({}, status) : undefined,
+  );
   await show();
   expect(
     screen.getByText(
