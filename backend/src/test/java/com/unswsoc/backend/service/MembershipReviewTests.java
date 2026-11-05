@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
+import com.unswsoc.backend.config.AccessPolicy;
 import com.unswsoc.backend.dto.ExecutiveSocietyResponse;
 import com.unswsoc.backend.entity.ApplicationStatus;
 import com.unswsoc.backend.entity.Membership;
@@ -52,7 +53,7 @@ import jakarta.persistence.EntityManager;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(MembershipReviewService.class)
+@Import({MembershipReviewService.class, AccessPolicy.class})
 class MembershipReviewTests {
 
 	private static final Instant NOW = Instant.parse("2026-10-12T02:00:00Z");

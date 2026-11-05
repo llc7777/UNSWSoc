@@ -7,6 +7,9 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.unswsoc.backend.service.CredentialCheckLog;
+import com.unswsoc.backend.entity.CredentialCheckResult;
+import com.unswsoc.backend.entity.CredentialCheckAction;
 import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.SocietyStatus;
@@ -47,12 +50,14 @@ public class VotingProofService {
 	private final UserRepository users;
 	private final CredentialVerificationResultRepository verifications;
 	private final TransactionOperations transactions;
+	private final CredentialCheckLog checkLog;
 	private final Clock clock;
 
 	public VotingProofService(MembershipProofProperties config, RedisMembershipProofStore store,
 			CredWorksMembershipProofClient provider, RedisVotingProofs proofs, BallotService ballots,
 			MembershipRepository memberships, UserRepository users,
-			CredentialVerificationResultRepository verifications, TransactionOperations transactions, Clock clock) {
+			CredentialVerificationResultRepository verifications, TransactionOperations transactions,
+			CredentialCheckLog checkLog, Clock clock) {
 		this.config = config;
 		this.store = store;
 		this.provider = provider;
@@ -62,6 +67,7 @@ public class VotingProofService {
 		this.users = users;
 		this.verifications = verifications;
 		this.transactions = transactions;
+		this.checkLog = checkLog;
 		this.clock = clock;
 	}
 
@@ -167,7 +173,22 @@ public class VotingProofService {
 			return response(request, clock.instant().isBefore(claim.expiresAt())
 					? MembershipProofResult.Status.UNAVAILABLE : MembershipProofResult.Status.EXPIRED, "CHECK_EXPIRED");
 		}
+		recordCheck(voter, society, result);
 		return result;
+	}
+
+	/**
+	 * One log entry per finished check: a recorded proof, or a refusal by the poll that finished the request.
+	 * Pending, unavailable and expired answers are not a verdict on a credential, so they are not logged.
+	 */
+	private void recordCheck(UUID voter, UUID society, MembershipProofResult result) {
+		if (result.status() == MembershipProofResult.Status.VERIFIED) {
+			checkLog.record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.PASSED,
+					CredentialCheckLog.VERIFIED, voter, society, null);
+		} else if (result.status() == MembershipProofResult.Status.REFUSED) {
+			checkLog.record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.REFUSED,
+					result.reasonCode(), voter, society, null);
+		}
 	}
 
 	/** Test mode only: answers for the voter's own membership, like the simulated wallet. */

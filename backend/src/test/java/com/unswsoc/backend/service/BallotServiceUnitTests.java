@@ -90,6 +90,7 @@ class BallotServiceUnitTests {
 		when(option.getVote()).thenReturn(vote);
 		when(options.findById(OPTION)).thenReturn(Optional.of(option));
 		when(membership.statusAt(any())).thenReturn(MembershipStatus.ACTIVE);
+		when(membership.isCurrentAt(any())).thenReturn(true);
 		when(membership.getJoinedAt()).thenReturn(CUTOFF.minusSeconds(86_400));
 		when(membership.getEffectiveCredentialReference()).thenReturn(CREDENTIAL);
 		when(memberships.findByUserIdAndSocietyId(USER, SOCIETY)).thenReturn(Optional.of(membership));
@@ -161,7 +162,7 @@ class BallotServiceUnitTests {
 		});
 
 		assertThat(service.cast(USER, SOCIETY, VOTE, OPTION).castAt()).isNull();
-		verify(membership).statusAt(released);
+		verify(membership).isCurrentAt(released);
 		verify(participations).saveAndFlush(any());
 		verify(ballots).saveAndFlush(any());
 	}

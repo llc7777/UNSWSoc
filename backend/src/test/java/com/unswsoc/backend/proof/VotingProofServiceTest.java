@@ -18,6 +18,9 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.unswsoc.backend.entity.CredentialCheckResult;
+import com.unswsoc.backend.entity.CredentialCheckAction;
+import com.unswsoc.backend.service.CredentialCheckLog;
 import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
@@ -56,10 +59,11 @@ class VotingProofServiceTest {
 	private final BallotService ballots = mock(BallotService.class);
 	private final MembershipRepository memberships = mock(MembershipRepository.class);
 	private final UserRepository users = mock(UserRepository.class);
+	private final CredentialCheckLog checkLog = mock(CredentialCheckLog.class);
 	private final CredentialVerificationResultRepository verifications =
 			mock(CredentialVerificationResultRepository.class);
 	private final VotingProofService service = new VotingProofService(SIMULATED, store, provider, proofs, ballots,
-			memberships, users, verifications, TransactionOperations.withoutTransaction(),
+			memberships, users, verifications, TransactionOperations.withoutTransaction(), checkLog,
 			Clock.fixed(NOW, ZoneOffset.UTC));
 
 	private final UUID savedProof = UUID.randomUUID();
@@ -97,6 +101,8 @@ class VotingProofServiceTest {
 		when(member.getSociety()).thenReturn(club);
 		when(member.statusAt(any())).thenReturn(status);
 		when(member.getJoinedAt()).thenReturn(joinedAt);
+		// A mock doesn't run Membership.isCurrentAt, so say what the real rule gives for this status and start
+		when(member.isCurrentAt(any())).thenReturn(status == MembershipStatus.ACTIVE && !joinedAt.isAfter(NOW));
 		when(member.getExpiresAt()).thenReturn(NOW.plusSeconds(30 * 86_400));
 		when(memberships.findByEffectiveCredentialReference(MEMBERSHIP)).thenReturn(Optional.of(member));
 		return club;
@@ -111,6 +117,8 @@ class VotingProofServiceTest {
 
 		assertThat(result.status()).isEqualTo(MembershipProofResult.Status.VERIFIED);
 		verify(proofs).record(VOTER, VOTE, savedProof, MEMBERSHIP);
+		verify(checkLog).record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.PASSED,
+				CredentialCheckLog.VERIFIED, VOTER, SOCIETY, null);
 	}
 
 	@Test
@@ -214,7 +222,7 @@ class VotingProofServiceTest {
 	@Test
 	void realModeCannotSimulate() {
 		VotingProofService real = new VotingProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider,
-				proofs, ballots, memberships, users, verifications, TransactionOperations.withoutTransaction(),
+				proofs, ballots, memberships, users, verifications, TransactionOperations.withoutTransaction(), checkLog,
 				Clock.fixed(NOW, ZoneOffset.UTC));
 
 		assertThatThrownBy(() -> real.simulate(VOTER, SOCIETY, VOTE, REQUEST, MembershipProofService.Outcome.VALID))

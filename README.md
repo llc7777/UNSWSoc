@@ -925,19 +925,49 @@ test is named after its case, for example `wrong society: the membership does no
 
 | Case | Sign-in | Membership proof | Check-in | Voting |
 |---|---|---|---|---|
-| Expired | `SignInRefusalTest`, `RefusalCodesTest` | `MembershipProofCredentialFailureTest`, `MembershipProofServiceTest` | not built yet (#23) | not built yet (#27) |
-| Revoked | `SignInRefusalTest`, `RefusalCodesTest` | `MembershipProofCredentialFailureTest`, `MembershipProofServiceTest` | not built yet (#23) | not built yet (#27) |
-| Wrong society | not applicable (an identity credential is not tied to a society) | `MembershipProofCredentialFailureTest` | not built yet (#23) | not built yet (#27) |
-| Untrusted issuer | `SignInRefusalTest`, `CredWorksVcPlatformClientTest` | `MembershipProofCredentialFailureTest`, `CredWorksMembershipProofClientTest` | not built yet (#23) | not built yet (#27) |
-| Tampered | `SignInRefusalTest` | `MembershipProofCredentialFailureTest`, `CredWorksMembershipProofClientTest` | not built yet (#23) | not built yet (#27) |
-| Replayed | `SignInRefusalTest`, `AuthServiceTest`, `RedisSignInCoordinatorTest` | `MembershipProofCredentialFailureTest`, `RedisMembershipProofStoreTest` | not built yet (#23) | not built yet (#27) |
-| Timed out | `SignInRefusalTest`, `CredWorksVcPlatformClientTest` | `MembershipProofCredentialFailureTest`, `RedisMembershipProofStoreTest` | not built yet (#23) | not built yet (#27) |
+| Expired | `SignInRefusalTest`, `RefusalCodesTest` | `MembershipProofCredentialFailureTest`, `MembershipProofServiceTest` | `EventCheckInCredentialFailureTest`, `EventCheckInIntegrationTests` | `VotingProofCredentialFailureTest`, `VotingProofServiceTest` |
+| Revoked | `SignInRefusalTest`, `RefusalCodesTest` | `MembershipProofCredentialFailureTest`, `MembershipProofServiceTest` | `EventCheckInCredentialFailureTest`, `EventCheckInIntegrationTests` | `VotingProofCredentialFailureTest`, `VotingProofServiceTest` |
+| Wrong society | not applicable (an identity credential is not tied to a society) | `MembershipProofCredentialFailureTest` | `EventCheckInCredentialFailureTest`, `EventCheckInIntegrationTests` | `VotingProofCredentialFailureTest`, `VotingProofServiceTest` |
+| Untrusted issuer | `SignInRefusalTest`, `CredWorksVcPlatformClientTest` | `MembershipProofCredentialFailureTest`, `CredWorksMembershipProofClientTest` | `EventCheckInCredentialFailureTest` | `VotingProofCredentialFailureTest` |
+| Tampered | `SignInRefusalTest` | `MembershipProofCredentialFailureTest`, `CredWorksMembershipProofClientTest` | `EventCheckInCredentialFailureTest`, `EventCheckInIntegrationTests` | `VotingProofCredentialFailureTest` |
+| Replayed | `SignInRefusalTest`, `AuthServiceTest`, `RedisSignInCoordinatorTest` | `MembershipProofCredentialFailureTest`, `RedisMembershipProofStoreTest` | `EventCheckInCredentialFailureTest`, `EventCheckInIntegrationTests`, `EventCheckInServiceTest` | `VotingProofCredentialFailureTest`, `BallotServiceTests` |
+| Timed out | `SignInRefusalTest`, `CredWorksVcPlatformClientTest` | `MembershipProofCredentialFailureTest`, `RedisMembershipProofStoreTest` | `EventCheckInCredentialFailureTest`, `EventCheckInServiceTest` | `VotingProofCredentialFailureTest` |
 
-Check-in and voting are not implemented, so they cannot be tested yet. When #23 and #27 land, each should add its own
-rows to this table and call the same membership proof, so a failed credential there is refused the same way.
+Check-in (#23) and voting (#27) are built, and each has its own failure test next to this table:
+`EventCheckInCredentialFailureTest` and `VotingProofCredentialFailureTest`. Both mock the wallet provider, so they prove
+the portal refuses or expires the check before anything is admitted or recorded. They do not exercise a real wallet.
+The end-to-end wallet flow is checked separately, once the issuer and verifier configuration is approved.
+
+Voting adds three more refusals that sit next to the credential check, tested in `BallotServiceTests` and
+`VotingProofServiceTest`: a ballot with no wallet proof, a proof that belongs to another vote, and a credential that
+belongs to another member.
 
 To read the results, open a merge request's **Tests** tab (GitLab builds it from the JUnit files the CI job
 uploads) or `backend/build/reports/tests/test/index.html` after a local run.
+
+## Credential check log (H18CBANANA-34)
+
+Every finished credential check is appended to `credential_check_log`: when, what for, which society or event, the
+result (`PASSED` or `REFUSED`) and a reason code. No claim values, student IDs or tokens are stored, and a database
+trigger blocks UPDATE, DELETE and TRUNCATE. Admins read it at `GET /admin/credential-checks` with filters; executives
+read only their own society at `GET /executive/societies/{societyId}/credential-checks`.
+
+| Action | Recorded by | When |
+|---|---|---|
+| `SIGN_IN` | `AuthService` | the sign-in poll that finishes the request |
+| `MEMBERSHIP_ELIGIBILITY` | `MembershipProofService` | the poll that finishes an executive's membership check |
+| `EVENT_CHECK_IN` | `EventCheckInService` | the poll that finishes a door check: admitted or already checked in is `PASSED`, a refusal is `REFUSED` |
+| `VOTING_ELIGIBILITY` | `VotingProofService` | the voter's wallet check finishing: a recorded proof is `PASSED`, a refusal is `REFUSED` |
+
+- `user_id` is the signed-in portal user whose request ran the check: the person signing in, the executive running a
+  membership or door check, or the voter. The credential holder at the door is not logged; the attendance record
+  holds that. `event_id` is set for check-in only, so a vote is identified by society, user and time.
+- Each finished check is logged once, by the poll that finishes it. Polling again for a completed door decision is
+  answered from the stored result and not logged again. A fresh membership re-verification is a new check and is
+  logged, because current state is rechecked, not cached.
+- Pending, unavailable and expired answers are not logged, because they say nothing about the credential. A failed
+  log write is reported as an error line and never blocks the check.
+- Revocations are not credential checks and are not in this log yet.
 
 ## GitLab CI
 
