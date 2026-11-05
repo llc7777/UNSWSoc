@@ -65,6 +65,12 @@ logging:
     level: "%5p [%X{requestId:-}]"
 
 unswsoc:
+  membership-issuance:
+    enabled: ${MEMBERSHIP_ISSUANCE_ENABLED:false}
+    management-url: ${MEMBERSHIP_ISSUANCE_MANAGEMENT_URL:}
+    management-token: ${MEMBERSHIP_ISSUANCE_MANAGEMENT_TOKEN:}
+    configuration-id: ${MEMBERSHIP_CONFIGURATION_ID:}
+    issuer-origin: ${MEMBERSHIP_ISSUER_ORIGIN:}
   membership-proof:
     mode: ${MEMBERSHIP_PROOF_MODE:disabled}
     management-url: ${MEMBERSHIP_PROOF_MANAGEMENT_URL:}

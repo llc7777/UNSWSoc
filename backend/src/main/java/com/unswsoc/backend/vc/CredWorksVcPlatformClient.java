@@ -158,7 +158,8 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 			return PresentationResult.refused(PresentationStatus.INVALID, "STUDENT_ID_INVALID", false);
 		}
 		// Only the pinned issuer can reach account lookup. A second issuer must never share this namespace.
-		return PresentationResult.valid(new VerifiedClaims(trust.institutionId(), studentId), false);
+		return new PresentationResult(PresentationStatus.VALID,
+				new VerifiedClaims(trust.institutionId(), studentId), null, false, body.evidence().holderKeyThumbprint());
 	}
 
 	private boolean trustedEvidence(VcRequestStore.Request session, EvidenceBody evidence) {

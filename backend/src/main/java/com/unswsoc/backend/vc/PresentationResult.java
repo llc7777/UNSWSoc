@@ -10,12 +10,21 @@ public record PresentationResult(
 		PresentationStatus status,
 		VerifiedClaims claims,
 		String reasonCode,
-		boolean simulated) {
+		boolean simulated,
+		String holderKeyThumbprint) {
+
+	public PresentationResult(PresentationStatus status, VerifiedClaims claims, String reasonCode, boolean simulated) {
+		this(status, claims, reasonCode, simulated, null);
+	}
 
 	public PresentationResult {
 		Objects.requireNonNull(status, "status");
 		if ((status == PresentationStatus.VALID) != (claims != null)) {
 			throw new IllegalArgumentException("claims must be present exactly when the status is VALID");
+		}
+		if (holderKeyThumbprint != null && (status != PresentationStatus.VALID
+				|| !CredWorksTrust.thumbprint(holderKeyThumbprint))) {
+			throw new IllegalArgumentException("A holder binding requires a verified presentation");
 		}
 	}
 
@@ -33,5 +42,10 @@ public record PresentationResult(
 
 	public boolean isValid() {
 		return status == PresentationStatus.VALID;
+	}
+
+	@Override
+	public String toString() {
+		return "PresentationResult[status=" + status + ", simulated=" + simulated + "]";
 	}
 }

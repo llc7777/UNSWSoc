@@ -714,9 +714,9 @@ process; multiple replicas require shared admission state or equivalent gateway 
 
 `MembershipCredentialIssuer` is the backend boundary for starting a membership
 credential offer and reading its issuance status. It complements `VcPlatformClient`,
-which verifies presentations. This first slice defines the contract and simulator;
-approval now creates the local membership and a durable issuance preparation job.
-No real issuance request or public wallet endpoint is introduced here.
+which verifies presentations. Approval creates the local membership and a durable
+issuance preparation job. A separate owner-only delivery flow authorizes the
+receiving wallet and starts an offer through the explicitly configured issuer.
 
 Build `MembershipIssuanceRequest` from an authorized approved membership, its
 society, an operator-approved credential configuration and an independently
@@ -728,7 +728,7 @@ CredWorks offer creation also requires an exact configuration ID, recipient JWK
 thumbprint, credential validity and an offer deadline no more than ten minutes away.
 
 Generate an operation ID on the server once per deliberate issuance attempt and
-reuse the identical request on retries. The simulator returns the same offer for
+persist its request before dispatch. The simulator returns the same offer for
 concurrent or later duplicates and rejects changed input under the same ID. Failed
 or expired operations are not silently replaced. Polling is repeatable and returns
 `PENDING`, `ISSUED`, `FAILED` or `EXPIRED`. An offer is not a credential, and `ISSUED`
@@ -742,10 +742,11 @@ keeps at most 1,000 operations in memory, including retry history, and refuses n
 operations at capacity rather than losing duplicate protection. Restarting resets
 test state. This is not durable production idempotency.
 
-Real mode uses `UnavailableMembershipCredentialIssuer` until the real adapter is
-implemented. It always throws rather than issuing simulated success. The next slice
-must authorize and bind the holder, persist issuance attempts and correlations,
-map the approved membership definition, and reconcile uncertain remote outcomes.
+Real mode uses `UnavailableMembershipCredentialIssuer` while membership issuance is
+disabled. Enabling it selects the protected CredWorks issuer adapter and requires
+the separate issuer configuration described below. Missing configuration prevents
+startup rather than issuing simulated success. The delivery service authorizes and
+binds the holder, persists issuance attempts and reconciles uncertain outcomes.
 The runtime offer endpoint does not document an idempotency key, so local retry
 behaviour alone cannot guarantee duplicate-free real issuance. Keep approval and
 issuance status separate: an issuer outage must not undo an approved membership.
@@ -784,13 +785,40 @@ state and dates only, not wallet links, credentials, zIDs or holder keys. Flyway
 creates or upgrades this table before Hibernate validation. Do not manually apply
 the superseded standalone SQL file. Existing approvals are not automatically backfilled.
 
-There is deliberately no dispatcher or public queue/status endpoint yet. Before
-dispatching, the next slice must independently authorize the holder and configured
-schema, recheck that the membership is still active and matches this exact term,
-persist the immutable outgoing request, and track ambiguous remote outcomes. Old
-queued terms must never issue a credential for a renewed or revoked membership.
-The real adapter, authorized wallet handoff and recovery worker require further
-commits. This story is not complete until real issuance is wired and verified.
+`MembershipCredentialService` dispatches only after checking the authenticated
+wallet holder and current membership term, then committing an immutable attempt
+and a sending marker. It preserves uncertain outcomes instead of blindly repeating
+an offer POST. Owner-only `/me/membership-credentials` endpoints list local status,
+start an offer and refresh its status; the dashboard provides the wallet handoff.
+Old queued terms cannot issue a credential for a renewed or revoked membership.
+Real wallet receipt and compatibility remain acceptance work, so the story stays open.
+
+The unmerged `V12__membership_issuance_attempts.sql` migration creates the durable
+issuance-attempt store after the founder migration. Its version must be rechecked
+against `dev` before merge too. It also freezes each attempt's credential reference
+and source term, so a successful receipt can seed renewal only for that exact
+membership reference and term. The renewal integration must preserve its rotating
+reference implementation and persist the trusted link under the membership lock.
+See [the integration contract](docs/membership-issuance.md#renewal-integration).
+
+### Configure the membership issuer separately
+
+With `VC_MODE=credworks`, leave `MEMBERSHIP_ISSUANCE_ENABLED=false` until the
+operator approves the membership definition, adoption and issuer runtime. To enable
+real issuance, set all of the following in the private `.env`:
+
+- `MEMBERSHIP_ISSUANCE_MANAGEMENT_URL` and `MEMBERSHIP_ISSUANCE_MANAGEMENT_TOKEN`:
+  the generic membership issuer's protected management connection.
+- `MEMBERSHIP_CONFIGURATION_ID`: its approved membership credential configuration.
+- `MEMBERSHIP_ISSUER_ORIGIN`: the pinned HTTPS public origin used in wallet offers.
+- `MEMBERSHIP_ISSUANCE_ENABLED=true`.
+
+Education sign-in continues to use `VC_MANAGEMENT_URL` and `VC_MANAGEMENT_TOKEN`.
+Issuance never falls back to those credentials. If the operator explicitly approves
+one runtime and token for both roles, set both groups explicitly to the same values.
+Separate runtime origins and tokens are supported without changing sign-in trust.
+The public issuer origin can differ from its private management URL. Do not expose
+the private connection, tokens, raw credentials or capabilities in tickets or logs.
 
 ## Project structure
 
@@ -831,10 +859,9 @@ as permission to issue. Checking does not update the job, membership or approval
 
 This result is a point-in-time membership check, not holder authorization, a job
 claim, an issuance result or a reservation. It must not be cached as permission
-for later dispatch. A future dispatcher must use it at dispatch time and coordinate
-concurrent renewal/revocation with its claim and send workflow. There is still no
-dispatcher or public eligibility/status endpoint, and no real issuer call is made.
-The eligibility check itself does not change stored state.
+for later dispatch. The delivery service rechecks eligibility before dispatch and
+coordinates its immutable attempt with the sending marker. The eligibility check
+itself does not change stored state or make an issuer call.
 
 ## Time and date policy
 

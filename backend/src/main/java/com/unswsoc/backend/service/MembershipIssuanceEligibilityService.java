@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Revalidates queued approval intent using current database values. No issuer call or state change.
- * A future dispatcher must check again at dispatch and coordinate concurrent lifecycle changes;
+ * Dispatch must check again while coordinating concurrent lifecycle changes;
  * an eligible result must never be cached or treated as a durable authorization.
  */
 @Service

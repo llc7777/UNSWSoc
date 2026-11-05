@@ -8,8 +8,14 @@ import com.unswsoc.backend.entity.MembershipIssuanceJob;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 
 public interface MembershipIssuanceJobRepository extends JpaRepository<MembershipIssuanceJob, UUID> {
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<MembershipIssuanceJob> findLockedById(UUID id);
+
+	List<MembershipIssuanceJob> findAllByMembershipUserIdOrderByQueuedAtDesc(UUID userId);
 
 	Optional<MembershipIssuanceJob> findByApplicationId(UUID applicationId);
 

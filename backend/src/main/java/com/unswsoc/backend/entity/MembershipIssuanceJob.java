@@ -22,7 +22,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.Check;
 
-/** Durable approval intent, not a credential or a wallet offer. The ID is the future operation ID. */
+/** Durable approval intent, not a credential or a wallet offer. Each outgoing attempt has its own operation ID. */
 @Entity
 @Table(name = "membership_issuance_jobs", uniqueConstraints = {
 		@UniqueConstraint(name = "uk_issuance_job_application", columnNames = "application_id"),

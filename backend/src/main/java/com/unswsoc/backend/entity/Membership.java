@@ -86,6 +86,11 @@ public class Membership {
 		validateDates();
 	}
 
+	/** The credential claim reference. Renewal replaces this with a rotating reference. */
+	public UUID getEffectiveCredentialReference() {
+		return id;
+	}
+
 	/**
 	 * Ends the membership, whether or not its term has run out, and records who did it and why. The reason is
 	 * kept for the executives; it is trimmed and must say something.
