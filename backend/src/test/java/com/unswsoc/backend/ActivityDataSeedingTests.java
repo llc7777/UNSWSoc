@@ -392,7 +392,8 @@ class ActivityDataSeedingTests {
 		assertEquals(Set.of("id", "event_id", "user_id", "verification_result_id", "checked_in_at"),
 				columns("attendance_records"));
 		assertEquals(Set.of("id", "slug", "society_id", "title", "description", "opens_at", "closes_at",
-				"eligibility_cutoff", "status"), columns("votes"));
+				"eligibility_cutoff", "status", "eligible_voters", "eligible_counted_at", "eligible_count_unknown"),
+				columns("votes"));
 		assertEquals(Set.of("id", "vote_id", "label", "position"), columns("vote_options"));
 		assertEquals(Set.of("id", "vote_id", "option_id"), columns("vote_ballots"));
 		assertEquals(Set.of("id", "vote_id", "user_id", "verification_result_id"),
