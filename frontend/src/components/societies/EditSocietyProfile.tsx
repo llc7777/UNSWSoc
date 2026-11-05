@@ -10,6 +10,7 @@ import {
 } from "@/components/shared/InputField";
 import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusIcon } from "@/components/shared/StatusIcons";
+import { RenewalPolicyEditor } from "@/components/membership/RenewalPolicyEditor";
 import { ApiError, apiFetch } from "@/lib/api";
 import { categories, categoryLabel } from "@/lib/categories";
 import { isSocietyLinkUrl } from "@/lib/society-links";
@@ -305,6 +306,7 @@ function ProfileForm({
           </div>
         </fieldset>
       </form>
+      <RenewalPolicyEditor key={society.id} societyId={society.id} />
     </div>
   );
 }

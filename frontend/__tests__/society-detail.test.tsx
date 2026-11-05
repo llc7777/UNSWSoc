@@ -209,11 +209,11 @@ test("an expired member can apply to renew", async () => {
 
   expect(
     await screen.findByText(
-      "Your membership expired on 31 Dec 2026. Apply again to renew it.",
+      "Your membership expired on 31 Dec 2026. Apply again to rejoin this society.",
     ),
   ).toBeDefined();
   expect(screen.getByText("Expired")).toBeDefined();
-  const renew = screen.getByRole("button", { name: "Apply to renew" });
+  const renew = screen.getByRole("button", { name: "Apply to rejoin" });
   await vi.waitFor(() => expect(renew.hasAttribute("disabled")).toBe(false));
 });
 
@@ -350,7 +350,7 @@ test("an open page shows the membership as expired once it ends", async () => {
   ).toBeDefined();
   expect(
     await screen.findByText(
-      "Your membership expired on 31 Dec 2026. Apply again to renew it.",
+      "Your membership expired on 31 Dec 2026. Apply again to rejoin this society.",
       {},
       { timeout: 3000 },
     ),

@@ -1,5 +1,7 @@
 package com.unswsoc.backend.vc;
 
+import com.unswsoc.backend.identity.StudentIdentifier;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -86,7 +88,7 @@ public class RedisVcRequestStore implements VcRequestStore {
 			if redis.call('HEXISTS', KEYS[2], 'outcome') == 1 then return -1 end
 			-- An unanswered poll keeps ownership while the first wallet answer is recorded.
 			if ARGV[2] == 'VALID' and redis.call('HGET', KEYS[1], 'profile') == 'STUDENT_SIGN_IN'
-			  and ARGV[3] == '' then return -2 end
+			  and ARGV[4] ~= 'true' then return -2 end
 			local student = ''
 			if ARGV[2] == 'VALID' and redis.call('HGET', KEYS[1], 'profile') == 'STUDENT_SIGN_IN' then
 			  student = ARGV[3]
@@ -151,10 +153,12 @@ public class RedisVcRequestStore implements VcRequestStore {
 
 	@Override
 	public void answer(String requestId, SimulatedOutcome outcome, String studentId, Instant now) {
+		boolean validStudentId = StudentIdentifier.isValid(studentId);
+		// Lua checks the immutable profile before writing, without normalizing or encoding an invalid identifier.
 		Long result = redis.execute(ANSWER, keys(requestId), Long.toString(now.toEpochMilli()), outcome.name(),
-				studentId == null ? "" : studentId.trim());
+				validStudentId ? studentId : "", Boolean.toString(validStudentId));
 		if (Long.valueOf(-2).equals(result)) {
-			throw new IllegalArgumentException("A valid sign-in presentation needs a student ID");
+			throw new IllegalArgumentException("A valid sign-in presentation needs a valid student identifier");
 		}
 		if (Long.valueOf(-1).equals(result)) {
 			throw new IllegalStateException("Simulated request was already answered, is busy, or has expired");

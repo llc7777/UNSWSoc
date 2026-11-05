@@ -79,14 +79,17 @@ public class BallotService {
 		// Locks the vote row, so an executive's edit and the first ballot can't both go through
 		Vote vote = votes.findByIdAndSocietyId(voteId, societyId)
 				.orElseThrow(() -> new VoteNotFoundException(voteId));
-		// Read the time only once we hold the lock: waiting for it can carry us past the close
+		// Keep the credential reference stable until the ballot commits, including during a renewal.
+		Membership membership = memberships.findLockedByUserIdAndSocietyId(userId, societyId)
+				.orElseThrow(() -> new BallotRefusedException(BallotRefusal.NOT_A_MEMBER));
+		// Waiting for these locks can carry us past the close or membership expiry.
 		Instant now = clock.instant();
-		requireEligible(vote, userId, societyId, now);
+		requireEligible(vote, userId, membership, now);
 		VoteOption option = options.findById(optionId)
 				.filter(found -> found.getVote().getId().equals(voteId))
 				.orElseThrow(() -> new InvalidVoteException("That option isn't part of this vote"));
 		// Taking the proof means it can't back a second ballot
-		CredentialVerificationResult proof = proofs.consume(userId, voteId)
+		CredentialVerificationResult proof = proofs.consume(userId, voteId, membership.getEffectiveCredentialReference())
 				.flatMap(verifications::findById)
 				.orElseThrow(() -> new VotingProofRequiredException(voteId));
 
@@ -101,7 +104,7 @@ public class BallotService {
 			}
 			// The ballot wasn't saved, so give the proof back: the voter can confirm again without the wallet
 			try {
-				proofs.record(userId, voteId, proof.getId());
+				proofs.record(userId, voteId, proof.getId(), membership.getEffectiveCredentialReference());
 			} catch (RuntimeException restoreFailure) {
 				// The save failure is the real problem; keep it and attach this one
 				failure.addSuppressed(restoreFailure);
@@ -145,6 +148,10 @@ public class BallotService {
 	private void requireEligible(Vote vote, UUID userId, UUID societyId, Instant now) {
 		Membership membership = memberships.findByUserIdAndSocietyId(userId, societyId)
 				.orElseThrow(() -> new BallotRefusedException(BallotRefusal.NOT_A_MEMBER));
+		requireEligible(vote, userId, membership, now);
+	}
+
+	private void requireEligible(Vote vote, UUID userId, Membership membership, Instant now) {
 		Optional<BallotRefusal> notCurrent = whyNotCurrent(membership, now);
 		if (notCurrent.isPresent()) {
 			throw new BallotRefusedException(notCurrent.get());
@@ -152,7 +159,7 @@ public class BallotService {
 		if (!isOpen(vote, now)) {
 			throw new BallotRefusedException(BallotRefusal.VOTE_NOT_OPEN);
 		}
-		// joinedAt is the start of the current term: renewal resets it (see the MR notes)
+		// Continuous renewal preserves joinedAt; rejoining after a lapse starts a new term.
 		if (membership.getJoinedAt().isAfter(vote.getEligibilityCutoff())) {
 			throw new BallotRefusedException(BallotRefusal.JOINED_AFTER_CUTOFF);
 		}

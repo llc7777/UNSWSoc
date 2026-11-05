@@ -10,6 +10,8 @@ import com.unswsoc.backend.proof.MembershipProofService;
 import com.unswsoc.backend.proof.RedisMembershipProofStore;
 import com.unswsoc.backend.repository.AttendanceRecordRepository;
 import com.unswsoc.backend.repository.EventRepository;
+import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.service.CredentialCheckLog;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -34,12 +36,14 @@ public class EventCheckInService {
     private final EventCheckInAdmission admission;
     private final EventRepository events;
     private final AttendanceRecordRepository attendance;
+    private final MembershipRepository memberships;
     private final CredentialCheckLog checkLog;
     private final Clock clock;
 
     public EventCheckInService(MembershipProofProperties config, RedisEventCheckInStore store,
             CredWorksMembershipProofClient provider, EventCheckInAccess access, EventCheckInAdmission admission,
-            EventRepository events, AttendanceRecordRepository attendance, CredentialCheckLog checkLog, Clock clock) {
+            EventRepository events, AttendanceRecordRepository attendance, MembershipRepository memberships,
+            CredentialCheckLog checkLog, Clock clock) {
         this.config = config;
         this.store = store;
         this.provider = provider;
@@ -47,6 +51,7 @@ public class EventCheckInService {
         this.admission = admission;
         this.events = events;
         this.attendance = attendance;
+        this.memberships = memberships;
         this.checkLog = checkLog;
         this.clock = clock;
     }
@@ -180,8 +185,13 @@ public class EventCheckInService {
         if (!config.simulated()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Simulated event check-in is disabled");
         }
+        // The test picker supplies the stable local row ID; a wallet discloses its current credential reference.
+        // Capture that reference when answered so a later renewal cannot silently refresh an earlier proof.
+        UUID reference = outcome == MembershipProofService.Outcome.VALID
+                ? memberships.findById(membership).map(Membership::getEffectiveCredentialReference).orElse(membership)
+                : membership;
         store.answer(owner, event, request, EventCheckInAccess.binding(config, society, event), clock.instant(),
-                outcome.name(), membership);
+                outcome.name(), reference);
         return result(owner, society, event, request);
     }
 

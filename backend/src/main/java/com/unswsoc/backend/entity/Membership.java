@@ -55,6 +55,18 @@ public class Membership {
 	@Column(name = "expires_at")
 	private Instant expiresAt;
 
+	@Column(name = "credential_reference")
+	private UUID credentialReference;
+
+	@Column(name = "current_issuance_id", length = 200)
+	private String currentIssuanceId;
+
+	@Column(name = "credential_activated_at")
+	private Instant credentialActivatedAt;
+
+	@Column(name = "credential_generation", nullable = false)
+	private long credentialGeneration;
+
 	/** Set when an executive revokes the membership, with who and why. Cleared if it is approved again. */
 	@Column(name = "revoked_at")
 	private Instant revokedAt;
@@ -83,8 +95,46 @@ public class Membership {
 		this.revocationReason = null;
 		this.joinedAt = Objects.requireNonNull(joinedAt, "joinedAt is required");
 		this.expiresAt = expiresAt;
+		// Rejoining must never revive a credential from an earlier membership term.
+		this.credentialReference = UUID.randomUUID();
+		this.currentIssuanceId = null;
+		this.credentialActivatedAt = joinedAt;
+		this.credentialGeneration++;
 		validateDates();
 	}
+
+	public UUID getEffectiveCredentialReference() {
+		return credentialReference == null ? id : credentialReference;
+	}
+
+	/** Called only by trusted initial issuance integration after its issued claims have been matched. */
+	public void linkInitialIssuance(String issuanceId, Instant activatedAt) {
+		if (currentIssuanceId != null || issuanceId == null || issuanceId.isBlank()) {
+			throw new IllegalStateException("An unlinked membership and trusted issuance reference are required");
+		}
+		this.currentIssuanceId = issuanceId;
+		this.credentialActivatedAt = Objects.requireNonNull(activatedAt, "activatedAt is required");
+	}
+
+	/** Activates a confirmed replacement authorized before expiry, preserving continuous membership. */
+	public void activateRenewal(Instant newExpiry, UUID newCredentialReference, String issuanceId, Instant activationTime) {
+		Objects.requireNonNull(newExpiry, "newExpiry is required");
+		Objects.requireNonNull(newCredentialReference, "credential reference is required");
+		Objects.requireNonNull(activationTime, "activationTime is required");
+		if (status == MembershipStatus.REVOKED || expiresAt == null || !newExpiry.isAfter(expiresAt)
+				|| !newExpiry.isAfter(activationTime) || newCredentialReference.equals(getEffectiveCredentialReference())
+				|| issuanceId == null || issuanceId.isBlank() || issuanceId.equals(currentIssuanceId)) {
+			throw new IllegalStateException("A current replacement credential and a longer term are required");
+		}
+		status = MembershipStatus.ACTIVE;
+		expiresAt = newExpiry;
+		credentialReference = newCredentialReference;
+		currentIssuanceId = issuanceId;
+		credentialActivatedAt = activationTime;
+		credentialGeneration++;
+		validateDates();
+	}
+
 
 	/**
 	 * Ends the membership, whether or not its term has run out, and records who did it and why. The reason is
