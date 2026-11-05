@@ -148,7 +148,7 @@ export function AttendanceExport({
             { header: "Verification" },
           ]}
           rows={data.attendees.map((attendee, index) => ({
-            id: `${attendee.studentId}-${index}`,
+            id: `${attendee.checkedInAt}-${index}`,
             cells: [
               attendee.displayName,
               <span key="time" className="whitespace-nowrap">

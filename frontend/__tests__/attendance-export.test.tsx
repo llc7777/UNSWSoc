@@ -29,12 +29,10 @@ const ROBOTICS_NIGHT = {
   attendees: [
     {
       displayName: "Alex N.",
-      studentId: "z5000001",
       checkedInAt: "2026-10-16T07:04:00Z",
     },
     {
       displayName: "Sam K.",
-      studentId: "z5000002",
       checkedInAt: "2026-10-16T06:55:00Z",
     },
   ],
@@ -92,10 +90,7 @@ test("lists each verified attendee with their check-in time, and the total", asy
 });
 
 test("Export spreadsheet downloads the .xlsx with the event's name", async () => {
-  backend(
-    json(ROBOTICS_NIGHT),
-    new Response("xlsx bytes", { status: 200 }),
-  );
+  backend(json(ROBOTICS_NIGHT), new Response("xlsx bytes", { status: 200 }));
   const createObjectURL = vi.fn(() => "blob:attendance");
   const revokeObjectURL = vi.fn();
   vi.stubGlobal(

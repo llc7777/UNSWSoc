@@ -313,10 +313,9 @@ export type EventAttendanceResponse = {
 
 // Attendance export for Arc grant applications
 
-/** One verified attendee: only the fields Arc requires */
+/** One verified attendee on the export page. zIDs are only in the downloaded spreadsheet. */
 export type AttendanceExportRow = {
   displayName: string;
-  studentId: string;
   checkedInAt: string;
 };
 

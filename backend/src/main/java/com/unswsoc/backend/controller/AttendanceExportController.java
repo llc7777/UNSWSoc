@@ -2,10 +2,14 @@ package com.unswsoc.backend.controller;
 
 import java.util.UUID;
 
+import com.unswsoc.backend.config.RequestIdFilter;
 import com.unswsoc.backend.dto.AttendanceExport;
+import com.unswsoc.backend.dto.AttendanceExportPage;
 import com.unswsoc.backend.service.AttendanceExportService;
 import com.unswsoc.backend.service.AttendanceSpreadsheet;
 import io.swagger.v3.oas.annotations.Operation;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -21,6 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class AttendanceExportController {
 
+	private static final Logger log = LoggerFactory.getLogger(AttendanceExportController.class);
+
 	private final AttendanceExportService exports;
 
 	public AttendanceExportController(AttendanceExportService exports) {
@@ -29,12 +35,12 @@ public class AttendanceExportController {
 
 	@GetMapping("/societies/{societyId}/events/{eventId}/attendance/export")
 	@PreAuthorize("@access.requireExecutiveOf(#societyId)")
-	@Operation(summary = "Verified attendees of an ended event, with the total (this society's executives only)")
-	public ResponseEntity<AttendanceExport> export(@AuthenticationPrincipal(expression = "userId()") UUID userId,
+	@Operation(summary = "Names and check-in times of an ended event's verified attendees (this society's executives only)")
+	public ResponseEntity<AttendanceExportPage> export(@AuthenticationPrincipal(expression = "userId()") UUID userId,
 			@PathVariable UUID societyId, @PathVariable UUID eventId) {
-		// Names and zIDs, so no copies are kept by browsers or proxies
+		// Attendees' names, so no copies are kept by browsers or proxies
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-				.body(exports.export(userId, societyId, eventId));
+				.body(AttendanceExportPage.from(exports.export(userId, societyId, eventId)));
 	}
 
 	@GetMapping("/societies/{societyId}/events/{eventId}/attendance/export.xlsx")
@@ -43,6 +49,9 @@ public class AttendanceExportController {
 	public ResponseEntity<byte[]> spreadsheet(@AuthenticationPrincipal(expression = "userId()") UUID userId,
 			@PathVariable UUID societyId, @PathVariable UUID eventId) {
 		AttendanceExport export = exports.export(userId, societyId, eventId);
+		// A file of names and zIDs leaves the portal: record who took it, never what is in it
+		log.info("event=attendance_export userId={} societyId={} eventId={} rows={} requestId={}",
+				userId, societyId, eventId, export.total(), RequestIdFilter.current());
 		return ResponseEntity.ok()
 				.cacheControl(CacheControl.noStore())
 				.contentType(MediaType.parseMediaType(AttendanceSpreadsheet.CONTENT_TYPE))

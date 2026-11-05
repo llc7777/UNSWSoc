@@ -42,8 +42,11 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.session.SessionRepository;
@@ -52,6 +55,7 @@ import org.springframework.test.web.servlet.MockMvc;
 /** The attendance export through HTTP, signed in for real: this society's executives only, ended events only. */
 @SpringBootTest(properties = "app.seed.enabled=false")
 @AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
 class AttendanceExportControllerTests {
 
 	@Autowired MockMvc mvc;
@@ -68,6 +72,7 @@ class AttendanceExportControllerTests {
 	private RedisTestBrowser browser;
 	private User user;
 	private Society society;
+	private String attendeeZid;
 
 	@BeforeEach
 	void signedInStudent() throws Exception {
@@ -97,9 +102,9 @@ class AttendanceExportControllerTests {
 	private Event endedEventWithOneVerifiedAttendee() {
 		Instant starts = Instant.now().minus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
 		Event ended = event(starts, starts.plus(3, ChronoUnit.HOURS));
-		String zid = "z" + ThreadLocalRandom.current().nextInt(1_000_000, 9_999_999);
+		attendeeZid = "z" + ThreadLocalRandom.current().nextInt(1_000_000, 9_999_999);
 		User attendee = new User("Alex N.", "ax-" + UUID.randomUUID() + "@example.test", UserStatus.ACTIVE);
-		attendee.linkStudentId(zid);
+		attendee.linkStudentId(attendeeZid);
 		users.save(attendee);
 		Instant at = starts.plus(10, ChronoUnit.MINUTES);
 		var proof = verifications.save(new CredentialVerificationResult(attendee, null,
@@ -113,7 +118,7 @@ class AttendanceExportControllerTests {
 	}
 
 	@Test
-	void anExecutiveSeesTheVerifiedAttendanceAndDownloadsItAsASpreadsheet() throws Exception {
+	void anExecutiveSeesTheVerifiedAttendanceAndDownloadsItAsASpreadsheet(CapturedOutput output) throws Exception {
 		makeExecutive();
 		Event ended = endedEventWithOneVerifiedAttendee();
 
@@ -121,9 +126,13 @@ class AttendanceExportControllerTests {
 				.andExpect(header().string("Cache-Control", "no-store"))
 				.andExpect(jsonPath("$.eventTitle").value("Build Night"))
 				.andExpect(jsonPath("$.total").value(1))
-				.andExpect(jsonPath("$.attendees[0].displayName").value("Alex N."));
+				.andExpect(jsonPath("$.attendees[0].displayName").value("Alex N."))
+				// zIDs are only in the spreadsheet, not the page
+				.andExpect(jsonPath("$.attendees[0].studentId").doesNotExist());
 
-		byte[] file = browser.perform(get(url(ended) + ".xlsx")).andExpect(status().isOk())
+		// The page's apiFetch always asks for JSON; the spreadsheet still comes back
+		byte[] file = browser.perform(get(url(ended) + ".xlsx").accept(MediaType.APPLICATION_JSON))
+				.andExpect(status().isOk())
 				.andExpect(header().string("Content-Type",
 						"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
 				.andExpect(header().string("Content-Disposition",
@@ -135,7 +144,15 @@ class AttendanceExportControllerTests {
 			assertThat(sheet.getRow(1).getCell(0).getStringCellValue()).isEqualTo("Alex N.");
 			assertThat(sheet.getRow(1).getCell(3).getStringCellValue()).isEqualTo("Credential-verified");
 			assertThat((int) sheet.getRow(3).getCell(1).getNumericCellValue()).isEqualTo(1);
+			assertThat(sheet.getRow(1).getCell(1).getStringCellValue()).isEqualTo(attendeeZid);
 		}
+
+		// Who exported which event, and how many rows, but nothing about the attendees themselves
+		assertThat(output.getOut())
+				.contains("event=attendance_export userId=" + user.getId() + " societyId=" + society.getId()
+						+ " eventId=" + ended.getId() + " rows=1")
+				.doesNotContain(attendeeZid)
+				.doesNotContain("Alex N.");
 	}
 
 	@Test
