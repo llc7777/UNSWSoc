@@ -14,6 +14,7 @@ import { ApiResponseError, apiFetch, readJson } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatSydneyDate } from "@/lib/dates";
 import { isMeResponse, useAuth } from "@/lib/auth";
+import { useCredentialRequest } from "@/lib/useCredentialRequest";
 import type {
   ApiErrorBody,
   SignInResultResponse,
@@ -48,15 +49,6 @@ const CLAIM_LABELS: Record<string, string> = {
   student_id: "Student identifier",
   institution_id: "Institution",
 };
-
-type Screen =
-  | { kind: "starting" }
-  // deadline is the browser time at which the backend's expiresAt is reached
-  | { kind: "signing-in"; request: SignInStartResponse; deadline: number }
-  | { kind: "account-ready"; studentId: string; verifiedAt: Date }
-  | { kind: "refused"; message: string; code?: string; simulated: boolean }
-  | { kind: "expired" }
-  | { kind: "error" };
 
 type PollResult =
   | { kind: "pending" }
@@ -99,9 +91,12 @@ function isSignInResult(value: unknown): value is SignInResultResponse {
   );
 }
 
-async function startRequest() {
-  await apiFetch("/auth/csrf");
-  const response = await apiFetch("/auth/signin/start", { method: "POST" });
+async function startRequest(signal: AbortSignal) {
+  await apiFetch("/auth/csrf", { signal });
+  const response = await apiFetch("/auth/signin/start", {
+    method: "POST",
+    signal,
+  });
   const receivedAt = Date.now();
   const request = await readJson(response, "/auth/signin/start", isSignInStart);
   return {
@@ -120,7 +115,10 @@ function clockOffset(response: Response, receivedAt: number) {
 }
 
 // Plain fetch so the refusal code in the 401 body can be read
-async function pollResult(requestId: string): Promise<PollResult> {
+async function pollResult(
+  requestId: string,
+  signal: AbortSignal,
+): Promise<PollResult> {
   const response = await fetch("/api/auth/signin/result", {
     method: "POST",
     headers: {
@@ -130,7 +128,7 @@ async function pollResult(requestId: string): Promise<PollResult> {
     },
     body: JSON.stringify({ requestId }),
     credentials: "same-origin",
-    signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
+    signal,
   });
   if (response.status === 202) {
     return { kind: "pending" };
@@ -178,11 +176,48 @@ function formatTime(msLeft: number) {
 export function SignInFlow() {
   const router = useRouter();
   const { me, refresh } = useAuth();
-  const [screen, setScreen] = useState<Screen>({ kind: "starting" });
-  // Bumped by every "Start again" so the start effect runs again
-  const [attempt, setAttempt] = useState(0);
   // Set when the request arrives and on every tick, never during render
   const [now, setNow] = useState(0);
+  // The browser time the backend's expiresAt is reached, for the countdown
+  const [deadline, setDeadline] = useState(0);
+
+  // Starting, checking for the wallet's answer and giving up at the deadline are the shared credential request
+  // lifecycle; what's particular to sign-in is how it starts and reads, and what each answer shows.
+  const { state, restart } = useCredentialRequest<
+    SignInStartResponse,
+    PollResult
+  >({
+    start: async (signal) => {
+      const started = await startRequest(signal);
+      setNow(Date.now());
+      setDeadline(started.deadline);
+      return started;
+    },
+    read: (request, signal) => pollResult(request.requestId, signal),
+    isFinal: (poll) => poll.kind !== "pending",
+    // A 200 the page can't read means the request is already used up, so checking again can't help:
+    // end on the error screen, where the student can start over. Anything else is retried.
+    isFinalError: (error) => error instanceof ApiResponseError,
+    intervalMs: TICK_MS,
+    // A check that stalls is dropped, so it can't hold up the next one or the expired screen
+    checkTimeoutMs: POLL_TIMEOUT_MS,
+    // The backend should have answered by the deadline; the grace covers clock rounding
+    graceMs: DEADLINE_GRACE_MS,
+    checkWhenVisible: true,
+    onTick: () => setNow(Date.now()),
+  });
+
+  // A returning student goes straight to the dashboard. A first sign-in shows what was stored
+  // first, and refresh() runs on "Go to my dashboard", since a signed-in `me` redirects at once.
+  const signedInDirectly =
+    state.phase === "settled" &&
+    state.answer.kind === "signed-in" &&
+    !state.answer.result.firstSignIn;
+  useEffect(() => {
+    if (!signedInDirectly) return;
+    // refresh() never throws: if /auth/me fails, the dashboard's shell shows the retry screen
+    void refresh().then(() => router.replace("/dashboard"));
+  }, [signedInDirectly, refresh, router]);
 
   useEffect(() => {
     if (me !== null) {
@@ -190,144 +225,20 @@ export function SignInFlow() {
     }
   }, [me, router]);
 
-  // Start a request with the backend
-  useEffect(() => {
-    let cancelled = false;
-    startRequest()
-      .then(({ request, deadline }) => {
-        if (!cancelled) {
-          setNow(Date.now());
-          setScreen({ kind: "signing-in", request, deadline });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setScreen({ kind: "error" });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [attempt]);
-
-  // Tick the countdown and poll for the wallet's answer
-  useEffect(() => {
-    if (screen.kind !== "signing-in") {
-      return;
-    }
-    const { requestId, simulated } = screen.request;
-    const { deadline } = screen;
-    let cancelled = false;
-    let busy = false;
-    let finished = false;
-
-    // Called when a check has no final answer. Past the deadline (plus grace for clock
-    // rounding) the backend should have answered, so stop and show the expired screen.
-    function giveUpIfPastDeadline() {
-      if (!cancelled && Date.now() >= deadline + DEADLINE_GRACE_MS) {
-        finished = true;
-        clearInterval(timer);
-        setScreen({ kind: "expired" });
-      }
-    }
-
-    // H18CBANANA-56: one request in flight at a time. Keep checking through the deadline
-    // and let the backend decide the outcome, so a wallet answer near expiry still counts.
-    async function tick() {
-      setNow(Date.now());
-      if (busy || finished) {
-        return;
-      }
-      busy = true;
-      let poll: PollResult;
-      try {
-        poll = await pollResult(requestId);
-      } catch (error) {
-        // A 200 the page can't read means the request is already used up, so checking
-        // again can't help: end on the error screen, where the student can start over
-        if (error instanceof ApiResponseError) {
-          finished = true;
-          if (!cancelled) {
-            setScreen({ kind: "error" });
-          }
-          return;
-        }
-        // A dropped or timed-out poll is retried on the next tick until the deadline
-        // has passed, then ends on the expired screen
-        giveUpIfPastDeadline();
-        return;
-      } finally {
-        busy = false;
-      }
-      if (cancelled) {
-        return;
-      }
-      if (poll.kind === "pending") {
-        giveUpIfPastDeadline();
-        return;
-      }
-
-      // A final answer uses up the request: no more checks from the timer or from the
-      // tab becoming visible, and nothing after this point can show "expired".
-      finished = true;
-      clearInterval(timer);
-      if (poll.kind === "refused") {
-        setScreen({
-          kind: "refused",
-          message: (poll.code && REFUSALS[poll.code]) || DEFAULT_REFUSAL,
-          code: poll.code,
-          simulated,
-        });
-        return;
-      }
-      if (poll.result.firstSignIn) {
-        // Show what was stored first. refresh() runs on "Go to my dashboard",
-        // since a signed-in `me` redirects straight to the dashboard.
-        setScreen({
-          kind: "account-ready",
-          studentId: poll.result.studentId,
-          verifiedAt: new Date(poll.result.verifiedAt),
-        });
-        return;
-      }
-      // refresh() never throws: if /auth/me fails, the dashboard's shell shows the retry screen
-      await refresh();
-      router.replace("/dashboard");
-    }
-
-    const timer = setInterval(tick, TICK_MS);
-    // Background tabs throttle timers, so check straight away when the user comes back
-    function onVisible() {
-      if (document.visibilityState === "visible") {
-        void tick();
-      }
-    }
-    document.addEventListener("visibilitychange", onVisible);
-
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [screen, refresh, router]);
-
-  function startAgain() {
-    setScreen({ kind: "starting" });
-    setAttempt((count) => count + 1);
-  }
+  const startAgain = restart;
 
   async function goToDashboard() {
     await refresh();
     router.replace("/dashboard");
   }
 
-  if (screen.kind === "starting") {
+  if (state.phase === "starting") {
     return (
       <StatusPanel icon="loading" title="Preparing your sign-in request..." />
     );
   }
 
-  if (screen.kind === "expired") {
+  if (state.phase === "expired") {
     return (
       <StatusPanel
         icon="warning"
@@ -338,7 +249,8 @@ export function SignInFlow() {
     );
   }
 
-  if (screen.kind === "error") {
+  // A start that failed, or a sign-in result the page couldn't read: either way, start over
+  if (state.phase === "start-failed" || state.phase === "failed") {
     return (
       <StatusPanel
         icon="error"
@@ -349,28 +261,34 @@ export function SignInFlow() {
     );
   }
 
-  if (screen.kind === "refused") {
+  if (state.phase === "settled" && state.answer.kind === "refused") {
+    const { code } = state.answer;
     return (
       <RefusedPanel
-        code={screen.code}
-        message={screen.message}
-        simulated={screen.simulated}
+        code={code}
+        message={(code && REFUSALS[code]) || DEFAULT_REFUSAL}
+        simulated={state.request.simulated}
         onAction={startAgain}
       />
     );
   }
 
-  if (screen.kind === "account-ready") {
+  if (
+    state.phase === "settled" &&
+    state.answer.kind === "signed-in" &&
+    state.answer.result.firstSignIn
+  ) {
     return (
       <AccountReady
-        studentId={screen.studentId}
-        verifiedAt={screen.verifiedAt}
+        studentId={state.answer.result.studentId}
+        verifiedAt={new Date(state.answer.result.verifiedAt)}
         onContinue={goToDashboard}
       />
     );
   }
 
-  return <SigningIn request={screen.request} msLeft={screen.deadline - now} />;
+  // Waiting for the wallet, or signed in and on the way to the dashboard
+  return <SigningIn request={state.request} msLeft={deadline - now} />;
 }
 
 function SigningIn({
