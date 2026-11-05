@@ -102,6 +102,7 @@ export type SocietyResponse = {
   description: string;
   status: SocietyStatus;
   rejectionReason: string | null;
+  suspensionReason: string | null;
   createdAt: string;
 };
 
@@ -158,6 +159,8 @@ export type MyMembershipResponse = {
   status: MembershipStatus;
   joinedAt: string;
   expiresAt: string | null;
+  /** When an executive revoked it. The reason is only ever shown to the society's executives. */
+  revokedAt: string | null;
 };
 
 // Executive review (H18CBANANA-11)
@@ -176,6 +179,9 @@ export type MemberResponse = {
   joinedAt: string;
   expiresAt: string | null;
   status: MembershipStatus;
+  /** Set once the membership is revoked, with the reason the executive gave (H18CBANANA-25) */
+  revokedAt: string | null;
+  revocationReason: string | null;
 };
 
 /** One item in GET /societies/{societyId}/executives; `you` marks the signed-in user's own role */
@@ -239,6 +245,8 @@ export type ExecutiveSocietyResponse = {
   societyId: string;
   name: string;
   pendingApplications: number;
+  status: SocietyStatus;
+  suspensionReason: string | null;
 };
 
 /** GET .../votes/{voteId}/results (H18CBANANA-28). Totals only, never who chose what. */

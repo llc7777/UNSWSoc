@@ -18,10 +18,14 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.unswsoc.backend.entity.CredentialCheckResult;
+import com.unswsoc.backend.entity.CredentialCheckAction;
+import com.unswsoc.backend.service.CredentialCheckLog;
 import com.unswsoc.backend.entity.CredentialVerificationResult;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
 import com.unswsoc.backend.entity.Society;
+import com.unswsoc.backend.entity.SocietyStatus;
 import com.unswsoc.backend.entity.User;
 import com.unswsoc.backend.entity.UserStatus;
 import com.unswsoc.backend.entity.Vote;
@@ -55,10 +59,11 @@ class VotingProofServiceTest {
 	private final BallotService ballots = mock(BallotService.class);
 	private final MembershipRepository memberships = mock(MembershipRepository.class);
 	private final UserRepository users = mock(UserRepository.class);
+	private final CredentialCheckLog checkLog = mock(CredentialCheckLog.class);
 	private final CredentialVerificationResultRepository verifications =
 			mock(CredentialVerificationResultRepository.class);
 	private final VotingProofService service = new VotingProofService(SIMULATED, store, provider, proofs, ballots,
-			memberships, users, verifications, TransactionOperations.withoutTransaction(),
+			memberships, users, verifications, TransactionOperations.withoutTransaction(), checkLog,
 			Clock.fixed(NOW, ZoneOffset.UTC));
 
 	private final UUID savedProof = UUID.randomUUID();
@@ -84,19 +89,23 @@ class VotingProofServiceTest {
 		when(store.claim(eq(VOTER), eq(VOTE), eq(REQUEST), any(), any())).thenReturn(answered(outcome));
 	}
 
-	private void membership(UUID holder, UUID society, MembershipStatus status, Instant joinedAt) {
+	private Society membership(UUID holder, UUID society, MembershipStatus status, Instant joinedAt) {
 		User user = mock(User.class);
 		when(user.getId()).thenReturn(holder);
 		when(user.getStatus()).thenReturn(UserStatus.ACTIVE);
 		Society club = mock(Society.class);
 		when(club.getId()).thenReturn(society);
+		when(club.getStatus()).thenReturn(SocietyStatus.APPROVED);
 		Membership member = mock(Membership.class);
 		when(member.getUser()).thenReturn(user);
 		when(member.getSociety()).thenReturn(club);
 		when(member.statusAt(any())).thenReturn(status);
 		when(member.getJoinedAt()).thenReturn(joinedAt);
+		// A mock doesn't run Membership.isCurrentAt, so say what the real rule gives for this status and start
+		when(member.isCurrentAt(any())).thenReturn(status == MembershipStatus.ACTIVE && !joinedAt.isAfter(NOW));
 		when(member.getExpiresAt()).thenReturn(NOW.plusSeconds(30 * 86_400));
 		when(memberships.findById(MEMBERSHIP)).thenReturn(Optional.of(member));
+		return club;
 	}
 
 	@Test
@@ -108,6 +117,8 @@ class VotingProofServiceTest {
 
 		assertThat(result.status()).isEqualTo(MembershipProofResult.Status.VERIFIED);
 		verify(proofs).record(VOTER, VOTE, savedProof);
+		verify(checkLog).record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.PASSED,
+				CredentialCheckLog.VERIFIED, VOTER, SOCIETY, null);
 	}
 
 	@Test
@@ -128,6 +139,16 @@ class VotingProofServiceTest {
 		walletAnswers("VALID");
 
 		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("SOCIETY_MISMATCH");
+		verify(proofs, never()).record(any(), any(), any());
+	}
+
+	@Test
+	void membershipOfASuspendedSocietyIsRefused() {
+		Society club = membership(VOTER, SOCIETY, MembershipStatus.ACTIVE, NOW.minusSeconds(30 * 86_400));
+		when(club.getStatus()).thenReturn(SocietyStatus.SUSPENDED);
+		walletAnswers("VALID");
+
+		assertThat(service.result(VOTER, SOCIETY, VOTE, REQUEST).reasonCode()).isEqualTo("SOCIETY_SUSPENDED");
 		verify(proofs, never()).record(any(), any(), any());
 	}
 
@@ -201,7 +222,7 @@ class VotingProofServiceTest {
 	@Test
 	void realModeCannotSimulate() {
 		VotingProofService real = new VotingProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider,
-				proofs, ballots, memberships, users, verifications, TransactionOperations.withoutTransaction(),
+				proofs, ballots, memberships, users, verifications, TransactionOperations.withoutTransaction(), checkLog,
 				Clock.fixed(NOW, ZoneOffset.UTC));
 
 		assertThatThrownBy(() -> real.simulate(VOTER, SOCIETY, VOTE, REQUEST, MembershipProofService.Outcome.VALID))

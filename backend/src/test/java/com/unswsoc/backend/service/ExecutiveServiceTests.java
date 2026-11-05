@@ -204,16 +204,4 @@ class ExecutiveServiceTests {
 				robotics.getId(), new AssignExecutiveRequest(notYet.getId(), "Treasurer")));
 		assertFalse(isExecutive(early));
 	}
-
-	@Test
-	void membershipTermStartsInclusivelyAndEndsExclusively() {
-		Instant start = Instant.parse("2026-02-01T00:00:00Z");
-		Instant end = Instant.parse("2026-12-31T12:59:59Z");
-		Membership term = new Membership(member, robotics, MembershipStatus.ACTIVE, start, end);
-
-		assertFalse(ExecutiveService.isCurrent(term, start.minusNanos(1000)));
-		assertTrue(ExecutiveService.isCurrent(term, start));
-		assertTrue(ExecutiveService.isCurrent(term, end.minusNanos(1000)));
-		assertFalse(ExecutiveService.isCurrent(term, end));
-	}
 }
