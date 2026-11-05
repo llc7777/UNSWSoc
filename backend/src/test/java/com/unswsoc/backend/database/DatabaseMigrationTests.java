@@ -104,7 +104,8 @@ class DatabaseMigrationTests {
 			}
 			LegacySchemaAdoption.migrate(upgrade, false);
 			assertDoesNotThrow(upgrade::validate);
-			assertEquals("13", upgrade.info().current().getVersion().toString());
+			// Fully migrated, whichever migration is now the latest; V13 itself is checked on the next line
+			assertEquals(0, upgrade.info().pending().length);
 			assertEquals(1, count(connection, "SELECT count(*) FROM flyway_schema_history WHERE version='13' AND success "
 					+ "AND installed_rank > (SELECT installed_rank FROM flyway_schema_history WHERE version='" + appliedVersion + "')"));
 			assertEquals(usersBefore, userRowsFingerprint(connection));
