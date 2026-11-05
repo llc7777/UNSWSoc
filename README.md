@@ -852,16 +852,22 @@ test is named after its case, for example `wrong society: the membership does no
 
 | Case | Sign-in | Membership proof | Check-in | Voting |
 |---|---|---|---|---|
-| Expired | `SignInRefusalTest`, `RefusalCodesTest` | `MembershipProofCredentialFailureTest`, `MembershipProofServiceTest` | not built yet (#23) | not built yet (#27) |
-| Revoked | `SignInRefusalTest`, `RefusalCodesTest` | `MembershipProofCredentialFailureTest`, `MembershipProofServiceTest` | not built yet (#23) | not built yet (#27) |
-| Wrong society | not applicable (an identity credential is not tied to a society) | `MembershipProofCredentialFailureTest` | not built yet (#23) | not built yet (#27) |
-| Untrusted issuer | `SignInRefusalTest`, `CredWorksVcPlatformClientTest` | `MembershipProofCredentialFailureTest`, `CredWorksMembershipProofClientTest` | not built yet (#23) | not built yet (#27) |
-| Tampered | `SignInRefusalTest` | `MembershipProofCredentialFailureTest`, `CredWorksMembershipProofClientTest` | not built yet (#23) | not built yet (#27) |
-| Replayed | `SignInRefusalTest`, `AuthServiceTest`, `RedisSignInCoordinatorTest` | `MembershipProofCredentialFailureTest`, `RedisMembershipProofStoreTest` | not built yet (#23) | not built yet (#27) |
-| Timed out | `SignInRefusalTest`, `CredWorksVcPlatformClientTest` | `MembershipProofCredentialFailureTest`, `RedisMembershipProofStoreTest` | not built yet (#23) | not built yet (#27) |
+| Expired | `SignInRefusalTest`, `RefusalCodesTest` | `MembershipProofCredentialFailureTest`, `MembershipProofServiceTest` | `EventCheckInCredentialFailureTest`, `EventCheckInIntegrationTests` | `VotingProofCredentialFailureTest`, `VotingProofServiceTest` |
+| Revoked | `SignInRefusalTest`, `RefusalCodesTest` | `MembershipProofCredentialFailureTest`, `MembershipProofServiceTest` | `EventCheckInCredentialFailureTest`, `EventCheckInIntegrationTests` | `VotingProofCredentialFailureTest`, `VotingProofServiceTest` |
+| Wrong society | not applicable (an identity credential is not tied to a society) | `MembershipProofCredentialFailureTest` | `EventCheckInCredentialFailureTest`, `EventCheckInIntegrationTests` | `VotingProofCredentialFailureTest`, `VotingProofServiceTest` |
+| Untrusted issuer | `SignInRefusalTest`, `CredWorksVcPlatformClientTest` | `MembershipProofCredentialFailureTest`, `CredWorksMembershipProofClientTest` | `EventCheckInCredentialFailureTest` | `VotingProofCredentialFailureTest` |
+| Tampered | `SignInRefusalTest` | `MembershipProofCredentialFailureTest`, `CredWorksMembershipProofClientTest` | `EventCheckInCredentialFailureTest`, `EventCheckInIntegrationTests` | `VotingProofCredentialFailureTest` |
+| Replayed | `SignInRefusalTest`, `AuthServiceTest`, `RedisSignInCoordinatorTest` | `MembershipProofCredentialFailureTest`, `RedisMembershipProofStoreTest` | `EventCheckInCredentialFailureTest`, `EventCheckInIntegrationTests`, `EventCheckInServiceTest` | `VotingProofCredentialFailureTest`, `BallotServiceTests` |
+| Timed out | `SignInRefusalTest`, `CredWorksVcPlatformClientTest` | `MembershipProofCredentialFailureTest`, `RedisMembershipProofStoreTest` | `EventCheckInCredentialFailureTest`, `EventCheckInServiceTest` | `VotingProofCredentialFailureTest` |
 
-Check-in and voting are not implemented, so they cannot be tested yet. When #23 and #27 land, each should add its own
-rows to this table and call the same membership proof, so a failed credential there is refused the same way.
+Check-in (#23) and voting (#27) are built, and each has its own failure test next to this table:
+`EventCheckInCredentialFailureTest` and `VotingProofCredentialFailureTest`. Both mock the wallet provider, so they prove
+the portal refuses or expires the check before anything is admitted or recorded. They do not exercise a real wallet.
+The end-to-end wallet flow is checked separately, once the issuer and verifier configuration is approved.
+
+Voting adds three more refusals that sit next to the credential check, tested in `BallotServiceTests` and
+`VotingProofServiceTest`: a ballot with no wallet proof, a proof that belongs to another vote, and a credential that
+belongs to another member.
 
 To read the results, open a merge request's **Tests** tab (GitLab builds it from the JUnit files the CI job
 uploads) or `backend/build/reports/tests/test/index.html` after a local run.
