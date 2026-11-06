@@ -1,5 +1,8 @@
 package com.unswsoc.backend.controller;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+
 import java.util.List;
 import java.util.UUID;
 
@@ -18,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+@Tag(name = "Society administration", description = "Portal administrator review, suspension and reactivation.")
 @RestController
 @RequestMapping("/admin/societies")
 public class AdminSocietyController {
@@ -31,26 +35,40 @@ public class AdminSocietyController {
 	}
 
 	@GetMapping
-	@Operation(summary = "List approved and suspended societies, by name")
+	@Operation(summary = "List approved and suspended societies",
+			description = "Portal administrators only; sorted by society name.")
 	public List<SocietyResponse> manageable(@AuthenticationPrincipal(expression = "userId()") UUID adminId) {
 		return suspensions.manageable(adminId).stream().map(SocietyResponse::from).toList();
 	}
 
 	@GetMapping("/pending")
-	@Operation(summary = "List pending society requests, oldest first")
+	@Operation(summary = "List pending society requests",
+			description = "Portal administrators only; sorted oldest first.")
 	public List<SocietyResponse> pending(@AuthenticationPrincipal(expression = "userId()") UUID adminId) {
 		return societies.pending(adminId).stream().map(SocietyResponse::from).toList();
 	}
 
 	@PostMapping("/{societyId}/approve")
-	@Operation(summary = "Approve a pending society request")
+	@Operation(summary = "Approve a pending society request",
+			description = "Portal administrators only. Approval also provisions the requester's founder membership and executive role.",
+			responses = {
+				@ApiResponse(responseCode = "200", description = "Request completed successfully.", useReturnTypeSchema = true),
+				@ApiResponse(responseCode = "404", description = "The society does not exist or is not available for this operation."),
+				@ApiResponse(responseCode = "409", description = "The society request has already been reviewed.")
+			})
 	public SocietyResponse approve(
 			@AuthenticationPrincipal(expression = "userId()") UUID adminId, @PathVariable UUID societyId) {
 		return SocietyResponse.from(societies.approve(adminId, societyId));
 	}
 
 	@PostMapping("/{societyId}/reject")
-	@Operation(summary = "Reject a pending society request with a reason")
+	@Operation(summary = "Reject a pending society request",
+			description = "Portal administrators only; a nonblank rejection reason is required.",
+			responses = {
+				@ApiResponse(responseCode = "200", description = "Request completed successfully.", useReturnTypeSchema = true),
+				@ApiResponse(responseCode = "404", description = "The society does not exist or is not available for this operation."),
+				@ApiResponse(responseCode = "409", description = "The society request has already been reviewed.")
+			})
 	public SocietyResponse reject(
 			@AuthenticationPrincipal(expression = "userId()") UUID adminId,
 			@PathVariable UUID societyId,
@@ -59,7 +77,13 @@ public class AdminSocietyController {
 	}
 
 	@PostMapping("/{societyId}/suspend")
-	@Operation(summary = "Suspend an approved society with a reason its executives can see")
+	@Operation(summary = "Suspend an approved society",
+			description = "Portal administrators only. A reason is required and is visible to the society's executives.",
+			responses = {
+				@ApiResponse(responseCode = "200", description = "Request completed successfully.", useReturnTypeSchema = true),
+				@ApiResponse(responseCode = "404", description = "The society does not exist or is not available for this operation."),
+				@ApiResponse(responseCode = "409", description = "Only an approved society can be suspended.")
+			})
 	public SocietyResponse suspend(
 			@AuthenticationPrincipal(expression = "userId()") UUID adminId,
 			@PathVariable UUID societyId,
@@ -68,7 +92,13 @@ public class AdminSocietyController {
 	}
 
 	@PostMapping("/{societyId}/reactivate")
-	@Operation(summary = "Reactivate a suspended society")
+	@Operation(summary = "Reactivate a suspended society",
+			description = "Portal administrators only.",
+			responses = {
+				@ApiResponse(responseCode = "200", description = "Request completed successfully.", useReturnTypeSchema = true),
+				@ApiResponse(responseCode = "404", description = "The society does not exist or is not available for this operation."),
+				@ApiResponse(responseCode = "409", description = "Only a suspended society can be reactivated.")
+			})
 	public SocietyResponse reactivate(
 			@AuthenticationPrincipal(expression = "userId()") UUID adminId, @PathVariable UUID societyId) {
 		return SocietyResponse.from(suspensions.reactivate(adminId, societyId));

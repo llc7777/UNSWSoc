@@ -2,6 +2,7 @@ package com.unswsoc.backend.controller;
 
 import com.unswsoc.backend.config.RequestIdFilter;
 import com.unswsoc.backend.dto.ApiError;
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>Only the status is used: exception messages can carry ids or request details, so none are returned.
  */
 @RestController
+@Hidden
 public class ApiErrorController implements ErrorController {
 
 	@RequestMapping("${server.error.path:/error}")
