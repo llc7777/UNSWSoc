@@ -373,6 +373,12 @@ until the integrated flow passes acceptance within the chosen application-level 
 
 springdoc-openapi discovers existing Spring MVC controllers automatically. Development
 Swagger and JSON documentation use the URLs above; production profiles disable them.
+Operations are grouped by feature and describe request schemas, validation bounds,
+success variants, domain errors, session authentication and CSRF requirements.
+The security-owned logout endpoint and XLSX downloads are documented explicitly.
+See the [API guide](docs/api.md) for authentication, the common error contract,
+status codes and workflow examples. The generated OpenAPI document is the complete
+endpoint reference; regression tests compare it with the actual controller mappings.
 Mock seeding requires both the explicit dev profile and enabled flag. Only the mock
 startup supplies that flag; persistent mode always disables it. Production blocks it.
 

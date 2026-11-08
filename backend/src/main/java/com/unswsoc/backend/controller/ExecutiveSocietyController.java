@@ -6,10 +6,12 @@ import java.util.UUID;
 import com.unswsoc.backend.dto.ExecutiveSocietyResponse;
 import com.unswsoc.backend.service.MembershipReviewService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+@Tag(name = "Executive societies", description = "The signed-in executive's own society management overview.")
 @RestController
 public class ExecutiveSocietyController {
 
@@ -20,7 +22,9 @@ public class ExecutiveSocietyController {
 	}
 
 	@GetMapping("/executive/societies")
-	@Operation(summary = "List the societies the signed-in user is an executive of, with pending application counts")
+	@Operation(summary = "List my executive societies",
+			description = "Returns only societies assigned to the caller, with pending application counts, society status "
+					+ "and any suspension reason.")
 	public List<ExecutiveSocietyResponse> mine(@AuthenticationPrincipal(expression = "userId()") UUID userId) {
 		return reviews.executiveSocieties(userId);
 	}

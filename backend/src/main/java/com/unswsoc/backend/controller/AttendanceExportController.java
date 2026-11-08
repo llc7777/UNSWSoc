@@ -1,5 +1,11 @@
 package com.unswsoc.backend.controller;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.headers.Header;
+
 import java.util.UUID;
 
 import com.unswsoc.backend.config.RequestIdFilter;
@@ -22,6 +28,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 /** An ended event's verified attendance for an Arc grant application. This society's executives only. */
+@Tag(name = "Attendance exports", description = "Society-scoped executive export of ended events' verified attendance.")
 @RestController
 public class AttendanceExportController {
 
@@ -35,7 +42,13 @@ public class AttendanceExportController {
 
 	@GetMapping("/societies/{societyId}/events/{eventId}/attendance/export")
 	@PreAuthorize("@access.requireExecutiveOf(#societyId)")
-	@Operation(summary = "Names and check-in times of an ended event's verified attendees (this society's executives only)")
+	@Operation(summary = "Read an ended event's verified attendance",
+			description = "Only this society's executives. Contains attendee display names and check-in times; the response is not cached.",
+			responses = {
+				@ApiResponse(responseCode = "200", description = "Request completed successfully.", useReturnTypeSchema = true),
+				@ApiResponse(responseCode = "404", description = "The society or event does not exist in the requested scope."),
+				@ApiResponse(responseCode = "409", description = "The event is cancelled or has not ended.")
+			})
 	public ResponseEntity<AttendanceExportPage> export(@AuthenticationPrincipal(expression = "userId()") UUID userId,
 			@PathVariable UUID societyId, @PathVariable UUID eventId) {
 		// Attendees' names, so no copies are kept by browsers or proxies
@@ -45,7 +58,19 @@ public class AttendanceExportController {
 
 	@GetMapping("/societies/{societyId}/events/{eventId}/attendance/export.xlsx")
 	@PreAuthorize("@access.requireExecutiveOf(#societyId)")
-	@Operation(summary = "The same attendance as an Excel spreadsheet (this society's executives only)")
+	@Operation(summary = "Download an ended event's attendance spreadsheet",
+			description = "Only this society's executives. Downloads an XLSX attachment containing names and student identifiers; responses "
+					+ "must not be cached.",
+			responses = {
+				@ApiResponse(responseCode = "200", description = "Attendance workbook attachment.",
+						content = @Content(mediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+								schema = @Schema(type = "string", format = "binary")),
+						headers = @Header(name = "Content-Disposition",
+								description = "Attachment with the event attendance workbook filename",
+								schema = @Schema(type = "string"))),
+				@ApiResponse(responseCode = "404", description = "The society or event does not exist in the requested scope."),
+				@ApiResponse(responseCode = "409", description = "The event is cancelled or has not ended.")
+			})
 	public ResponseEntity<byte[]> spreadsheet(@AuthenticationPrincipal(expression = "userId()") UUID userId,
 			@PathVariable UUID societyId, @PathVariable UUID eventId) {
 		AttendanceExport export = exports.export(userId, societyId, eventId);

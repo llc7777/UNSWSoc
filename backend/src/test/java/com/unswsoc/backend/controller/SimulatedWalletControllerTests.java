@@ -2,6 +2,7 @@ package com.unswsoc.backend.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.unswsoc.backend.vc.PresentationProfile;
@@ -56,7 +57,13 @@ class SimulatedWalletControllerTests {
 
 	@Test
 	void unknownRequestIsNotFound() throws Exception {
-		present("not-a-request", "{\"outcome\":\"VALID\",\"studentId\":\"z1234567\"}").andExpect(status().isNotFound());
+		present("not-a-request", "{\"outcome\":\"VALID\",\"studentId\":\"z1234567\"}")
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.status").value(404))
+				.andExpect(jsonPath("$.code").value("NOT_FOUND"))
+				.andExpect(jsonPath("$.message").value("Credential request not found"))
+				.andExpect(jsonPath("$.requestId").isNotEmpty())
+				.andExpect(jsonPath("$.detail").doesNotExist());
 	}
 
 	@Test
@@ -64,7 +71,13 @@ class SimulatedWalletControllerTests {
 		String requestId = startSignIn();
 		present(requestId, "{\"outcome\":\"EXPIRED\"}").andExpect(status().isNoContent());
 
-		present(requestId, "{\"outcome\":\"VALID\",\"studentId\":\"z1234567\"}").andExpect(status().isConflict());
+		present(requestId, "{\"outcome\":\"VALID\",\"studentId\":\"z1234567\"}")
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.status").value(409))
+				.andExpect(jsonPath("$.code").value("CONFLICT"))
+				.andExpect(jsonPath("$.message").value("Credential request has expired or was already answered"))
+				.andExpect(jsonPath("$.requestId").isNotEmpty())
+				.andExpect(jsonPath("$.detail").doesNotExist());
 	}
 
 	@Test
@@ -103,8 +116,27 @@ class SimulatedWalletControllerTests {
 	void validSignInNeedsAnExactBoundedIdentifier() throws Exception {
 		String requestId = startSignIn();
 
-		present(requestId, "{\"outcome\":\"VALID\"}").andExpect(status().isBadRequest());
+		present(requestId, "{\"outcome\":\"VALID\"}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.status").value(400))
+				.andExpect(jsonPath("$.code").value("BAD_REQUEST"))
+				.andExpect(jsonPath("$.message").value("A valid student identifier is required for a successful sign-in"))
+				.andExpect(jsonPath("$.requestId").isNotEmpty())
+				.andExpect(jsonPath("$.detail").doesNotExist());
 		present(requestId, "{\"outcome\":\"VALID\",\"studentId\":\" leading\"}").andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void walletErrorsNeverExposeInternalExceptionMessages() {
+		String secret = "secret credential payload and student identifier";
+		var controller = new SimulatedWalletController(wallet);
+
+		assertThat(controller.unknownRequest(new java.util.NoSuchElementException(secret)).getBody().message())
+				.isEqualTo("Credential request not found").doesNotContain(secret);
+		assertThat(controller.alreadyAnsweredOrExpired(new IllegalStateException(secret)).getBody().message())
+				.isEqualTo("Credential request has expired or was already answered").doesNotContain(secret);
+		assertThat(controller.missingStudentId(new IllegalArgumentException(secret)).getBody().message())
+				.isEqualTo("A valid student identifier is required for a successful sign-in").doesNotContain(secret);
 	}
 
 	private String startSignIn() {

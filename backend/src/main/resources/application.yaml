@@ -60,6 +60,10 @@ app:
   seed:
     enabled: ${APP_SEED_ENABLED:false}
 
+springdoc:
+  # Domain errors are documented per operation instead of copied from every advice method.
+  override-with-generic-response: false
+
 logging:
   pattern:
     level: "%5p [%X{requestId:-}]"

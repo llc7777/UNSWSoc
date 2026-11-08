@@ -1,17 +1,35 @@
 package com.unswsoc.backend.exception;
 
 import com.unswsoc.backend.dto.ApiError;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
  * Do NOT add a catch-all @ExceptionHandler(Exception.class) here. AccessDeniedException from
  * @PreAuthorize must propagate to ExceptionTranslationFilter, which hands it to JsonAuthHandlers.
  */
 @RestControllerAdvice
-public class GlobalExceptionHandler {
+public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+
+	@Override
+	protected ResponseEntity<Object> handleExceptionInternal(Exception exception, Object body, HttpHeaders headers,
+			HttpStatusCode statusCode, WebRequest request) {
+		HttpStatus status = HttpStatus.resolve(statusCode.value());
+		ApiError error = ApiError.of(statusCode.value(), status == null ? "HTTP_ERROR" : status.name(),
+				status == null ? "Request failed" : status.getReasonPhrase());
+		HttpHeaders responseHeaders = new HttpHeaders();
+		responseHeaders.putAll(headers);
+		responseHeaders.setContentType(MediaType.APPLICATION_JSON);
+		// Preserve Allow/Accept/Retry-After without returning rejected values or exception details.
+		return super.handleExceptionInternal(exception, error, responseHeaders, statusCode, request);
+	}
 
 	@ExceptionHandler(SignInUnavailableException.class)
 	ResponseEntity<ApiError> unavailable(SignInUnavailableException e) {

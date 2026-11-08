@@ -149,7 +149,7 @@ class CredentialCheckLogTest {
 	}
 
 	@Test
-	void newestEntriesComeFirstAndPagesAreCapped() throws Exception {
+	void newestEntriesComeFirstAndOversizedPagesAreRejected() throws Exception {
 		assign(RoleName.ADMIN, null);
 		UUID society = society().getId();
 		for (String reason : new String[] {"FIRST", "SECOND", "THIRD"}) {
@@ -160,8 +160,14 @@ class CredentialCheckLogTest {
 				.andExpect(jsonPath("$.content.length()").value(2))
 				.andExpect(jsonPath("$.content[0].reason").value("THIRD"))
 				.andExpect(jsonPath("$.totalPages").value(2));
-		search("/admin/credential-checks?societyId=" + society + "&size=100000")
-				.andExpect(jsonPath("$.size").value(200));
+		search("/admin/credential-checks?societyId=" + society + "&size=200")
+				.andExpect(jsonPath("$.size").value(200))
+				.andExpect(jsonPath("$.content.length()").value(3));
+		browser.perform(get("/admin/credential-checks?societyId=" + society + "&size=100000"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.status").value(400))
+				.andExpect(jsonPath("$.code").value("BAD_REQUEST"))
+				.andExpect(jsonPath("$.requestId").isNotEmpty());
 	}
 
 	@Test
