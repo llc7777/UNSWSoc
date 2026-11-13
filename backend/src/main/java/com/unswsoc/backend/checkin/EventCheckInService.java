@@ -149,11 +149,13 @@ public class EventCheckInService {
                 case EXPIRED -> response(request, EventCheckInResult.Status.EXPIRED, proof.reason());
                 default -> response(request, EventCheckInResult.Status.UNAVAILABLE, proof.reason());
             };
-            if (result.status() == EventCheckInResult.Status.REFUSED) {
+            if (result.status() == EventCheckInResult.Status.REFUSED || result.status() == EventCheckInResult.Status.EXPIRED) {
                 if (!store.finish(owner, event, request, claim.fence(), binding, clock.instant(), result)) {
                     return response(request, EventCheckInResult.Status.UNAVAILABLE, "CHECK_EXPIRED");
                 }
-                recordRefused(owner, society, event, result.reasonCode());
+                if (result.status() == EventCheckInResult.Status.REFUSED) {
+                    recordRefused(owner, society, event, result.reasonCode());
+                }
             } else {
                 release(owner, event, request, claim);
             }

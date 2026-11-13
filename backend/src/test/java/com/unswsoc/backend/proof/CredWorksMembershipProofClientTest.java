@@ -1,6 +1,12 @@
 package com.unswsoc.backend.proof;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.any;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -26,6 +32,44 @@ class CredWorksMembershipProofClientTest {
     static final MembershipProofProperties CONFIG = new MembershipProofProperties("credworks", "https://verifier.test",
             "private-token", "society-membership", "membership_proof", "urn:test:membership", "1",
             "SocietyMembershipCredential", "did:web:issuer.test", "did:web:verifier.test", "i".repeat(43), "v".repeat(43));
+
+    @Test
+    void capacityDoesNotRetryCreationOrReplaceTheAdmissionRefusal() {
+        var admission = mock(MembershipSessionAdmission.class);
+        when(admission.reserve()).thenReturn("ticket");
+        var failure = new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS);
+        when(admission.providerCapacity("ticket")).thenReturn(failure);
+        var builder = RestClient.builder().baseUrl("http://verifier.test");
+        var server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("http://verifier.test/management/sessions"))
+                .andRespond(withStatus(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS)
+                        .body("{\"error\":{\"code\":\"SESSION_CAPACITY\"}}")
+                        .contentType(MediaType.APPLICATION_JSON));
+        var client = new CredWorksMembershipProofClient(CONFIG, builder.build(),
+                java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC), admission);
+        assertThatThrownBy(() -> client.start(REQUEST, NOW)).isSameAs(failure);
+        verify(admission).reserve();
+        verify(admission, never()).confirmed(any(), any());
+        server.verify();
+    }
+
+    @Test
+    void providerRestartAndRetentionLossRequireANewCeremonyWithoutInventingARefusal() {
+        for (var status : new org.springframework.http.HttpStatus[] {
+                org.springframework.http.HttpStatus.NOT_FOUND, org.springframework.http.HttpStatus.GONE}) {
+            var builder = RestClient.builder().baseUrl("http://verifier.test");
+            var server = MockRestServiceServer.bindTo(builder).build();
+            server.expect(requestTo("http://verifier.test/management/sessions/" + "s".repeat(43) + "/result"))
+                    .andRespond(withStatus(status).body("{\"error\":{\"code\":\"SESSION_EXPIRED\"}}")
+                            .contentType(MediaType.APPLICATION_JSON));
+            var client = new CredWorksMembershipProofClient(CONFIG, builder.build(),
+                    java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC));
+            var result = client.result(REQUEST, claim());
+            assertThat(result.status()).isEqualTo(MembershipProofResult.Status.EXPIRED);
+            assertThat(result.reason()).isEqualTo("PROVIDER_SESSION_LOST");
+            server.verify();
+        }
+    }
 
     @Test
     void genericCreateAndSameCapabilityResultRetryKeepTheirOwnScope() {
