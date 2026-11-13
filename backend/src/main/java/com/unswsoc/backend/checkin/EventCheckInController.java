@@ -3,6 +3,8 @@ package com.unswsoc.backend.checkin;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import com.unswsoc.backend.proof.MembershipProofRequest;
 import com.unswsoc.backend.proof.MembershipProofService;
@@ -66,8 +68,12 @@ public class EventCheckInController {
                 @ApiResponse(responseCode = "200", description = "Request completed successfully.", useReturnTypeSchema = true),
                 @ApiResponse(responseCode = "404", description = "The event does not exist in this society."),
                 @ApiResponse(responseCode = "409", description = "The event is not currently open for check-in."),
-                @ApiResponse(responseCode = "429", description = "A recent allocation is cooling down; retry the start operation later."),
-                @ApiResponse(responseCode = "503", description = "Verification is unconfigured, unavailable, or its allocation is busy.")
+                @ApiResponse(responseCode = "429", description = "Allocation cooldown or provider session capacity reached.",
+                        headers = @Header(name = "Retry-After", description = "Seconds to wait when supplied by admission control.",
+                                schema = @Schema(type = "integer", minimum = "1"))),
+                @ApiResponse(responseCode = "503", description = "Verification is unconfigured, unavailable, or its allocation is busy.",
+                        headers = @Header(name = "Retry-After", description = "Present for shared provider backoff; seconds to wait.",
+                                schema = @Schema(type = "integer", minimum = "1")))
             })
     public ResponseEntity<MembershipProofRequest> start(@AuthenticationPrincipal(expression = "userId()") UUID user,
             @PathVariable UUID societyId, @PathVariable UUID eventId) {
@@ -77,7 +83,9 @@ public class EventCheckInController {
     @PostMapping("/{eventId}/check-ins/{requestId}/result")
     @Operation(summary = "Poll my event check-in proof",
             description = "Only the requesting executive in this society and event. HTTP 200 carries a domain status, including PENDING, "
-                    + "ADMITTED, ALREADY_CHECKED_IN, REFUSED, EXPIRED or UNAVAILABLE. A successful proof records attendance once.",
+                    + "ADMITTED, ALREADY_CHECKED_IN, REFUSED, EXPIRED or UNAVAILABLE. A successful proof records attendance once. "
+                    + "UNAVAILABLE retries the same request; EXPIRED with PROVIDER_SESSION_LOST requires an explicit new check "
+                    + "after a provider restart and records no attendance.",
             responses = {
                 @ApiResponse(responseCode = "200", description = "Request completed successfully.", useReturnTypeSchema = true),
                 @ApiResponse(responseCode = "404", description = "The event or caller-bound check-in request does not exist.")

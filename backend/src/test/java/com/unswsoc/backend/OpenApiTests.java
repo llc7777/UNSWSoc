@@ -138,6 +138,20 @@ class OpenApiTests {
 	}
 
 	@Test
+	void documentsMembershipCapacityBackoffAndProviderRestartRecovery() throws Exception {
+		JsonNode document = document();
+		for (String path : List.of("/societies/{societyId}/membership-proofs",
+				"/societies/{societyId}/votes/{voteId}/proofs", "/societies/{societyId}/events/{eventId}/check-ins")) {
+			JsonNode start = operation(document, path, "post").path("responses");
+			for (String code : List.of("429", "503")) {
+				assertThat(start.path(code).at("/headers/Retry-After/schema/type").asText()).as(path + code).isEqualTo("integer");
+			}
+			assertThat(operation(document, path + "/{requestId}/result", "post").path("description").asText())
+					.as(path).contains("PROVIDER_SESSION_LOST");
+		}
+	}
+
+	@Test
 	void documentsCookieAuthenticationAndCsrfAsJointRequirements() throws Exception {
 		JsonNode document = document();
 		JsonNode schemes = document.at("/components/securitySchemes");
