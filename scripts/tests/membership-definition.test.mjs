@@ -23,7 +23,8 @@ test("prepares the three-claim registry request, checks it and preserves an exis
       [["membership_id", "string"], ["society_id", "string"], ["member", "boolean"]]);
     assert.deepEqual(request.definition.profiles[0].claim_paths,
       request.definition.claims.map(({ name }) => ["credentialSubject", name]));
-    assert.equal(statSync(file).mode & 0o777, 0o600);
+    // Windows uses ACLs rather than POSIX permission bits.
+    if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.equal(run("check", "--file", file, "--minimum-validity-seconds", "31536000").status, 0);
     const previous = readFileSync(file, "utf8");
     assert.equal(create(file).status, 1);

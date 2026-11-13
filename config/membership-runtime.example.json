@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "sourceRevision": "239edc2278835685da1c7bbae64a2cbd50885ed6",
+  "starterSha256": "REPLACE_WITH_AUTHENTICATED_STARTER_SHA256",
+  "issuerImageId": "sha256:REPLACE_WITH_ACTUAL_ISSUER_IMAGE_ID",
+  "verifierImageId": "sha256:REPLACE_WITH_ACTUAL_VERIFIER_IMAGE_ID",
+  "issuerOrigin": "https://membership-issuer.example.invalid",
+  "verifierOrigin": "https://membership-verifier.example.invalid",
+  "educationIssuerOrigin": "https://education-issuer.example.invalid",
+  "educationVerifierOrigin": "https://education-verifier.example.invalid",
+  "issuerConfigurationId": "approved_membership_issuer",
+  "verifierConfigurationId": "approved_membership_verifier",
+  "profile": "membership_check",
+  "definitionId": "https://membership-issuer.example.invalid/definitions/unswsoc-membership",
+  "definitionVersion": "1",
+  "credentialType": "SocietyMembershipCredential"
+}
