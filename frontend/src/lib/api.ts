@@ -5,6 +5,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code?: string,
+    readonly retryAfterSeconds?: number,
   ) {
     super(`Request failed with status ${status}`);
   }
@@ -80,7 +81,15 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
     ) {
       window.dispatchEvent(new Event(ACCOUNT_SUSPENDED_EVENT));
     }
-    throw new ApiError(response.status, code);
+    const retryAfter = response.headers.get("Retry-After");
+    const seconds = retryAfter === null ? NaN : Number(retryAfter);
+    throw new ApiError(
+      response.status,
+      code,
+      Number.isFinite(seconds) && seconds >= 0
+        ? Math.min(seconds, 86_400)
+        : undefined,
+    );
   }
   return response;
 }
