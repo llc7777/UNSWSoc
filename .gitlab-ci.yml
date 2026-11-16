@@ -22,7 +22,7 @@ membership-definition-check:
   stage: verify
   image: node:24-bookworm-slim
   script:
-    - node --test scripts/tests/membership-definition.test.mjs
+    - node --test scripts/tests/membership-*.test.mjs
 
 backend-check:
   stage: verify

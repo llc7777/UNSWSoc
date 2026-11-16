@@ -68,6 +68,21 @@ class VotingProofCredentialFailureTest {
 		verify(verifications, never()).save(any());
 	}
 
+	@Test
+	void providerRestartEndsTheProofWithoutCreatingVotingPermission() {
+		var claim = CredWorksMembershipProofClientTest.claim();
+		when(store.claim(any(), any(), any(), any(), any())).thenReturn(claim);
+		when(provider.result(VotingProofServiceTest.REQUEST, claim)).thenReturn(new CredWorksMembershipProofClient.Decision(
+				MembershipProofResult.Status.EXPIRED, "PROVIDER_SESSION_LOST", null, null));
+		var result = check(CredWorksMembershipProofClientTest.CONFIG);
+		assertThat(result.status()).isEqualTo(MembershipProofResult.Status.EXPIRED);
+		assertThat(result.reasonCode()).isEqualTo("PROVIDER_SESSION_LOST");
+		verify(store).release(eq(VotingProofServiceTest.VOTER), eq(VotingProofServiceTest.VOTE),
+				eq(VotingProofServiceTest.REQUEST), eq(claim.fence()), any(), eq(true));
+		nothingRecorded();
+		verifyNoInteractions(checkLog);
+	}
+
 	private void refusalLogged(String reason) {
 		verify(checkLog).record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.REFUSED, reason,
 				VotingProofServiceTest.VOTER, VotingProofServiceTest.SOCIETY, null);

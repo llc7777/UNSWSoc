@@ -2,6 +2,8 @@ package com.unswsoc.backend.proof;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.UUID;
 
@@ -37,8 +39,12 @@ public class VotingProofController {
 				@ApiResponse(responseCode = "200", description = "Request completed successfully.", useReturnTypeSchema = true),
 				@ApiResponse(responseCode = "404", description = "The society or vote does not exist in the requested scope."),
 				@ApiResponse(responseCode = "409", description = "The vote is closed, the society is not approved, or the caller has already voted."),
-				@ApiResponse(responseCode = "429", description = "A recent allocation is cooling down; retry the start operation later."),
-				@ApiResponse(responseCode = "503", description = "Verification is unconfigured, unavailable, or its allocation is busy.")
+				@ApiResponse(responseCode = "429", description = "Allocation cooldown or provider session capacity reached.",
+						headers = @Header(name = "Retry-After", description = "Seconds to wait when supplied by admission control.",
+								schema = @Schema(type = "integer", minimum = "1"))),
+				@ApiResponse(responseCode = "503", description = "Verification is unconfigured, unavailable, or its allocation is busy.",
+						headers = @Header(name = "Retry-After", description = "Present for shared provider backoff; seconds to wait.",
+								schema = @Schema(type = "integer", minimum = "1")))
 			})
 	public ResponseEntity<MembershipProofRequest> start(@AuthenticationPrincipal(expression = "userId()") UUID userId,
 			@PathVariable UUID societyId, @PathVariable UUID voteId) {
@@ -49,7 +55,8 @@ public class VotingProofController {
 	@PostMapping("/{requestId}/result")
 	@Operation(summary = "Poll my voting membership proof",
 			description = "Rechecks voting eligibility. HTTP 200 carries PENDING, VERIFIED, REFUSED, EXPIRED or UNAVAILABLE; a successful proof "
-					+ "authorizes a later ballot for this vote.",
+					+ "authorizes a later ballot for this vote. UNAVAILABLE retries the same request; EXPIRED with PROVIDER_SESSION_LOST "
+					+ "requires an explicit new proof after a provider restart. It does not cast a ballot.",
 			responses = {
 				@ApiResponse(responseCode = "200", description = "Request completed successfully.", useReturnTypeSchema = true),
 				@ApiResponse(responseCode = "404", description = "The vote or caller-bound proof request does not exist."),

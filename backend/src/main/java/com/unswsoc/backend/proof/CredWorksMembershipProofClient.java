@@ -26,11 +26,13 @@ public class CredWorksMembershipProofClient {
     private final MembershipProofProperties config;
     private final RestClient http;
     private final Clock clock;
+    private final MembershipSessionAdmission admission;
 
     @Autowired
-    public CredWorksMembershipProofClient(MembershipProofProperties config, Clock clock) {
+    public CredWorksMembershipProofClient(MembershipProofProperties config, Clock clock, MembershipSessionAdmission admission) {
         this.clock = clock;
         this.config = config;
+        this.admission = admission;
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(4)).build());
         factory.setReadTimeout(Duration.ofSeconds(4));
@@ -40,9 +42,15 @@ public class CredWorksMembershipProofClient {
     }
 
     CredWorksMembershipProofClient(MembershipProofProperties config, RestClient http, Clock clock) {
+        this(config, http, clock, null);
+    }
+
+    CredWorksMembershipProofClient(MembershipProofProperties config, RestClient http, Clock clock,
+            MembershipSessionAdmission admission) {
         this.clock = clock;
         this.config = config;
         this.http = http;
+        this.admission = admission;
     }
 
     public Created start(String requestId, Instant now) {
@@ -50,9 +58,13 @@ public class CredWorksMembershipProofClient {
     }
 
     public Created start(String requestId, Instant now, String purpose) {
+        String ticket = admission == null ? null : admission.reserve();
         ProviderResponse response = exchange(http.post().uri("/management/sessions").body(Map.of(
                 "configuration_id", config.configurationId(), "profile", config.profile(),
                 "interaction_id", requestId, "purpose", purpose)));
+        if (response.status() == 429 && "SESSION_CAPACITY".equals(errorCode(response.body())) && admission != null) {
+            throw admission.providerCapacity(ticket);
+        }
         if (response.status() < 200 || response.status() >= 300) {
             throw new IllegalArgumentException("Membership verifier could not create a session");
         }
@@ -72,6 +84,9 @@ public class CredWorksMembershipProofClient {
                 || !receivedAt.isBefore(expires) || expires.isAfter(receivedAt.plusSeconds(120))) {
             throw new IllegalArgumentException("Invalid membership verifier session");
         }
+        if (admission != null) {
+            admission.confirmed(ticket, expires);
+        }
         return new Created((String) body.get("session_id"), (String) body.get("correlation_capability"), uri, expires);
     }
 
@@ -84,6 +99,9 @@ public class CredWorksMembershipProofClient {
             }
             if (response.status() >= 500 || response.status() == 429 || response.status() == 408) {
                 return unavailable();
+            }
+            if (response.status() == 404 || response.status() == 410) {
+                return new Decision(MembershipProofResult.Status.EXPIRED, "PROVIDER_SESSION_LOST", null, null);
             }
             if (response.status() != 200) {
                 return refused("PROVIDER_REFUSED");

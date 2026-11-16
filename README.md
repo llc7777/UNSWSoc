@@ -44,6 +44,12 @@ background. Persistent mode is a local development mode with persistent data, no
 production deployment configuration. The old PowerShell and host-only startup
 workflows are retired.
 
+These commands start the portal stack only. For the separate Membership
+issuer/verifier, protected configuration, provenance and live acceptance, follow
+[Dedicated membership runtime](docs/membership-runtime.md). Neither command launches
+or resets an external credential runtime. Mock seeding does not enable a real
+issuer/verifier, and resetting fixtures invalidates their old membership IDs.
+
 | Service | Mock | Persistent |
 | --- | --- | --- |
 | Portal | http://localhost:5173 | http://localhost:5174 |
@@ -122,7 +128,7 @@ no separate host startup workflow is required.
 Tests cover the core relational model and seed guards, role scope, application
 constraints, fresh/legacy Flyway upgrades, shared credential state, expiration,
 concurrent consumption and browser sessions. The shell ownership checks exercise
-reset refusal without using a Docker daemon. See the [change and validation report](docs/redis-flyway-validation.md)
+reset refusal without using a Docker daemon. See the [verification record](docs/verification/H18CBANANA-74.md)
 for executed checks and remaining environment verification. Live EDU_VC integration is not claimed.
 
 ## Database migrations
@@ -790,9 +796,11 @@ the V10 identifier migration. Both versions are independently merged into dev.
 Never append new DDL to applied migrations. Hibernate validates the resulting
 schema without changing it.
 
-Executive roles !48, identifier compatibility !68, founder issuance !50 and wallet
-delivery !51 are independently merged into dev. Merge renewal !78 independently
-before the initial-to-renewal bridge in !81.
+Executive roles, identifier compatibility, founder issuance, wallet delivery,
+renewal and its initial-receipt bridge are present in this checkout. The current
+Flyway tip is V15; renewal remains V13. Preserve applied versions/checksums. See
+[runtime setup and evidence](docs/membership-runtime.md) for outstanding live-wallet
+and independent-teammate checks.
 
 The job starts at `WAITING_FOR_HOLDER`, not `PENDING` or `ISSUED`. Approval does not
 call the wallet service, require an Android device, or invent a recipient key. A
@@ -830,9 +838,9 @@ real issuance, set all of the following in the private `.env`:
 - `MEMBERSHIP_ISSUANCE_ENABLED=true`.
 
 Education sign-in continues to use `VC_MANAGEMENT_URL` and `VC_MANAGEMENT_TOKEN`.
-Issuance never falls back to those credentials. If the operator explicitly approves
-one runtime and token for both roles, set both groups explicitly to the same values.
-Separate runtime origins and tokens are supported without changing sign-in trust.
+Issuance never falls back to those credentials. H18CBANANA-74 requires dedicated
+Membership issuer/verifier origins, state and credentials separate from Education.
+Initial membership issuance and renewal use that same dedicated issuer.
 The public issuer origin can differ from its private management URL. Do not expose
 the private connection, tokens, raw credentials or capabilities in tickets or logs.
 
@@ -843,6 +851,8 @@ the [membership runtime handoff guide](docs/membership-runtime-handoff.md).
 
 The executive membership proof flow, API, separate verifier configuration and
 remaining real-wallet acceptance are documented in [Membership proof](docs/membership-proof.md).
+Shared capacity, expiry, backoff and restart-loss behaviour are documented in
+[Dedicated membership runtime](docs/membership-runtime.md#session-capacity-expiry-and-recovery).
 
 Executives can check attendees in under **My society > Event check-in**. The
 wallet proof, event eligibility, duplicate handling, attendance API and local demo

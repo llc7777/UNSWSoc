@@ -117,7 +117,8 @@ public class MembershipProofService {
             result = response(request, MembershipProofResult.Status.UNAVAILABLE, "PROVIDER_UNAVAILABLE");
         }
         boolean terminal = result.status() == MembershipProofResult.Status.VERIFIED
-                || result.status() == MembershipProofResult.Status.REFUSED;
+                || result.status() == MembershipProofResult.Status.REFUSED
+                || result.status() == MembershipProofResult.Status.EXPIRED;
         if (!store.release(owner, society, request, claim.fence(), clock.instant(), terminal)) {
             return response(request, clock.instant().isBefore(claim.expiresAt())
                     ? MembershipProofResult.Status.UNAVAILABLE : MembershipProofResult.Status.EXPIRED, "CHECK_EXPIRED");

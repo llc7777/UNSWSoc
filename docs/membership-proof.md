@@ -45,6 +45,11 @@ Result POSTs may be repeated with the same bearer token, session capability and
 empty body while valid. Older read-once runtimes cannot establish retry acceptance.
 HTTP 408 request deadlines, rate limits and provider outages keep the same request
 available for retry; they are not credential refusals.
+Provider `404`/`410` ends the request as `EXPIRED / PROVIDER_SESSION_LOST`, allowing
+an explicit fresh ceremony after restart. It grants no permission and records no
+credential refusal. `MEMBERSHIP_PROOF_MAX_OUTSTANDING` (default 80, maximum 100)
+includes retained and ambiguous allocations. Starts may return `429`/`503` with
+`Retry-After` during admission/backoff. See [the pinned session limits](membership-runtime.md#session-capacity-expiry-and-recovery).
 Do not link this proof result to issuance in another service while it is being used.
 
 ## API and lifecycle
@@ -78,7 +83,8 @@ joined date already reached and expiry not reached. A previous VERIFIED response
 is not cached as ongoing permission. A lost provider response is retried using the
 same protected session credentials, without allocating another remote request.
 
-The page polls one result at a time and asks the server after the displayed deadline
+The page polls one result at a time, backs off temporary failures from 2 to 30
+seconds, honors supplied `Retry-After`, and asks the server after the displayed deadline
 instead of inferring a result from its own clock. An outage never shows success.
 Automatic retries stop shortly after expiry; a manual status check is available.
 

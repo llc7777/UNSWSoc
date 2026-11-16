@@ -54,6 +54,17 @@ status before presenting success.
 A temporary sign-in provider outage returns `503` with `Retry-After`, retaining
 the browser's pending request so it can retry the same request ID.
 
+Membership, voting-proof and check-in starts share verifier admission control.
+Local capacity or provider `SESSION_CAPACITY` returns `429`; shared provider
+backoff returns `503`. Admission responses include `Retry-After` in seconds.
+Admission Redis null results, connection failures and timeouts return `503` with
+`Retry-After: 2`; an unconfirmed reservation cannot allocate a provider session.
+Temporary result failures return workflow `UNAVAILABLE`: retry the same request
+with backoff, without allocating a new session. A missing/expired provider session,
+including after provider restart, returns `EXPIRED / PROVIDER_SESSION_LOST` and
+requires an explicit fresh check. It creates no attendance or voting permission.
+Retention never extends evidence validity. See [the runtime contract](membership-runtime.md#session-capacity-expiry-and-recovery).
+
 HTTP errors use `application/json` and the common `ApiError` shape:
 
 ```json
@@ -84,7 +95,7 @@ the request schema describes required fields and limits.
 | `415` | Unsupported request Content-Type; JSON bodies normally require `application/json`. |
 | `422` | A documented business restriction, such as attempting to revoke your own membership. |
 | `428` | Ballot casting requires a valid wallet membership proof first. |
-| `429` | Request rate or proof-allocation cooldown limit. |
+| `429` | Request rate, proof-allocation cooldown or verifier session capacity limit. |
 | `503` | Required integration is unavailable/unconfigured or sign-in capacity is exhausted. |
 | `500` | Unexpected server failure; report the request ID. |
 
@@ -94,8 +105,8 @@ and role restrictions remain enforced by the security filters and services.
 
 Readiness is the deliberate error-body exception: `GET /internal/ready` returns
 `200 {"status":"ready"}` or `503 {"status":"starting"}`. It never exposes database
-or Redis connection details. Sign-in admission errors include `Retry-After` in seconds;
-do not assume that every other `429` or `503` response supplies that header.
+or Redis connection details. Sign-in and shared membership-provider admission
+errors include `Retry-After` in seconds; unrelated `429`/`503` responses may omit it.
 
 ## Endpoint groups
 

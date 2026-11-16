@@ -128,17 +128,14 @@ because no replacement reference exists yet.
 
 ## Migration and merge ordering
 
-The renewal schema is `V13__membership_renewal.sql`. Dev contains V7 ballot
-separation, V8 membership revocation and V9 society suspension, followed by the
-independently merged V10 identifier, V11 founder and V12 issuance-attempt migrations
-from !68, !50 and !51. MR !81 inherits this same V13 migration rather than
-introducing a competing version. The pending vote-results and event-management
-MRs use V14 and V15. V13 therefore remains the renewal allocation, after the
-currently applied dev tip and before those later feature migrations.
+The renewal schema is `V13__membership_renewal.sql`. This checkout contains V7
+ballot separation, V8 revocation, V9 suspension, V10 identifier, V11 founder and
+V12 issuance-attempt migrations, followed by V13 renewal and the merged V14
+vote-eligibility and V15 event-management migrations. The current tip is V15.
+H18CBANANA-74 changes no tables and allocates no duplicate migration version.
 
 Recheck dev, related MRs and the deployed migration history immediately before
-merge; V13 is an allocation based on the reviewed refs, not a permanent reservation
-against future work. Do not rename an already-applied shared migration, enable
+merge. Do not rename an already-applied shared migration, enable
 out-of-order execution, delete history or reset a persistent database to bypass a
 validation failure. An earlier local installation of this unmerged feature's V6
 needs a separately reviewed reconciliation before upgrade; the V7/V9/V12 upgrade checks
@@ -172,3 +169,7 @@ can rotate the local membership.
 Contract sources: [native renewal API](https://github.com/TDS-Digital-ID/credworks-integration/blob/239edc2278835685da1c7bbae64a2cbd50885ed6/docs/partner/api.md#post-managementissuerrenewals),
 [receipt-confirmed renewal](https://github.com/TDS-Digital-ID/credworks-integration/blob/239edc2278835685da1c7bbae64a2cbd50885ed6/docs/partner/operations.md#receipt-confirmed-renewal)
 and [pinned issuer implementation](https://github.com/TDS-Digital-ID/credworks-integration/blob/239edc2278835685da1c7bbae64a2cbd50885ed6/apps/partner-runtime/src/issuer.ts).
+
+Use [the dedicated runtime setup/checklist](membership-runtime.md) for starter
+provenance, separated configuration, provider session recovery, reset/persistent
+behaviour and independent teammate evidence.
