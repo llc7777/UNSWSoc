@@ -29,7 +29,7 @@ async function loadPending() {
   return (await response.json()) as SocietyResponse[];
 }
 
-/** H18CBANANA-8: an admin approves or rejects pending society requests. */
+/** An admin approves or rejects pending society requests. */
 export function SocietyReview() {
   const [pending, setPending] = useState<SocietyResponse[]>();
   const [loadFailed, setLoadFailed] = useState(false);

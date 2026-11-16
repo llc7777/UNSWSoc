@@ -7,7 +7,7 @@ type AccessDeniedProps = {
 };
 
 /**
- * The 403 screen from Storyboard 6 for a page the user's role cannot open: a status panel saying the role
+ * The 403 screen for a page the user's role cannot open: a status panel saying the role
  * cannot do this and that nothing changed. Renders just the panel, so the page keeps its own <main>.
  * A society executive being refused another society's applications is shown by ApplicationsReview itself.
  *

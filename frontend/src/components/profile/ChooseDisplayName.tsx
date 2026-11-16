@@ -29,7 +29,7 @@ export function displayNameError(name: string) {
 
 /**
  * Shown instead of any signed-in page until the student picks the name executives see
- * in place of their student number (H18CBANANA-53).
+ * In place of their student number.
  */
 export function ChooseDisplayName() {
   const { refresh } = useAuth();

@@ -27,7 +27,7 @@ export const TICK_MS = 1000;
 
 // RefusalReason codes from the backend (the contract with this map)
 const REFUSALS: Record<string, string> = {
-  // H18CBANANA-54: these codes cover more than expiry and revocation, so say which check failed
+  // These codes cover more than expiry and revocation, so say which check failed
   CREDENTIAL_EXPIRED:
     "Your credential isn't within its valid dates, or the proof from your wallet was too old or dated in the future. Check your wallet and your device's date and time, then try again.",
   CREDENTIAL_REVOKED:
@@ -98,7 +98,7 @@ async function startRequest(signal: AbortSignal) {
   };
 }
 
-// H18CBANANA-56: the browser's clock can differ from the backend's, so the countdown is
+// The browser's clock can differ from the backend's, so the countdown is
 // measured on backend time. The backend writes the Date header as it sends the response,
 // after any processing, so it is compared with when the response arrived, not when the
 // request was sent. The header is rounded down to the second, hence +500.
@@ -151,8 +151,8 @@ function formatTime(msLeft: number) {
 }
 
 /**
- * H18CBANANA-4 at /sign-in: QR code + requested claims -> polls the result until
- * signed in, refused (H18CBANANA-5) or expired. A first sign-in shows what the new
+ * Sign-in at /sign-in: QR code + requested claims -> polls the result until
+ * Signed in, refused or expired. A first sign-in shows what the new
  * account stores before going to the dashboard. The welcome screen is Landing.tsx at /.
  */
 export function SignInFlow() {
@@ -352,7 +352,7 @@ function SigningIn({
   );
 }
 
-// H18CBANANA-4: first sign-in. Both rows come from the database: the student identifier stored on the account
+// First sign-in. Both rows come from the database: the student identifier stored on the account
 // (User.forStudentId) and the time this sign-in's verification was saved. The enrolment claim
 // itself is not stored, and the sign-in profile has no name claim.
 function AccountReady({
@@ -423,7 +423,7 @@ function StatusPanel({
   );
 }
 
-// H18CBANANA-5: the refusal screens from Storyboard 2, built on the StatusPanel above
+// The refusal screens from built on the StatusPanel above
 function RefusedPanel({
   code,
   message,

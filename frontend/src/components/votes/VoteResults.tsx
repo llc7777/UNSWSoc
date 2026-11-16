@@ -16,7 +16,7 @@ function share(votes: number, total: number) {
   return total === 0 ? 0 : Math.round((votes / total) * 100);
 }
 
-/** H18CBANANA-28: the totals for a closed vote. Never shows who chose what. */
+/** The totals for a closed vote. Never shows who chose what. */
 export function VoteResults({
   societyId,
   voteId,

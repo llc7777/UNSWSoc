@@ -89,7 +89,7 @@ public class Event {
 		validate();
 	}
 
-	/** An executive changed the event's details (H18CBANANA-21). */
+	/** An executive changed the event's details. */
 	public void revise(String title, String location, Instant startsAt, Instant endsAt, int capacity,
 			EventEligibility eligibility, Instant changedAt) {
 		this.title = Objects.requireNonNull(title, "title is required");

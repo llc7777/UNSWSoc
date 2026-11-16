@@ -18,7 +18,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** Records that a member voted without storing their ballot choice (H18CBANANA-27). */
+/** Records that a member voted without storing their ballot choice. */
 @Entity
 @Table(name = "vote_participations", uniqueConstraints = @UniqueConstraint(
 		name = "uk_vote_participation_vote_user", columnNames = {"vote_id", "user_id"}))

@@ -1,4 +1,4 @@
-# Credential event check-in (H18CBANANA-23)
+# Credential event check-in
 
 An executive opens **My society > Event check-in**, chooses an event, and opens
 check-in mode. Each attendee scans a fresh presentation request with their wallet.

@@ -47,7 +47,7 @@ function castErrorMessage(error: unknown, vote: VoteResponse) {
   return "We couldn't record your vote. Try again.";
 }
 
-/** H18CBANANA-27: choose one option, show your membership credential, then cast a single ballot. */
+/** Choose one option, show your membership credential, then cast a single ballot. */
 export function CastBallot({
   societyId,
   vote,

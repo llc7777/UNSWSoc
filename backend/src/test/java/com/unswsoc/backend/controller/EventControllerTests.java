@@ -45,7 +45,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * H18CBANANA-21 through HTTP, signed in for real: only this society's executives can create, edit or cancel
+ * Society events through HTTP, signed in for real: only this society's executives can create, edit or cancel
  * its events, a refusal says why, and nothing is changed by one.
  */
 @SpringBootTest(properties = "app.seed.enabled=false")

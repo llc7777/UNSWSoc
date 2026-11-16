@@ -8,7 +8,7 @@ import com.unswsoc.backend.entity.EventStatus;
 
 /**
  * An event the student registered for, on their dashboard. changedAt says when an executive last edited or
- * cancelled it, so the dashboard can point out a change made after they registered (H18CBANANA-21).
+ * Cancelled it, so the dashboard can point out a change made after they registered.
  */
 public record MyEventResponse(
 		UUID eventId,

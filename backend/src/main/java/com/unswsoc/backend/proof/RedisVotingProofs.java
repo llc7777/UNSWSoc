@@ -10,7 +10,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * A verified voting proof waits in Redis for a few minutes, tied to one voter and one vote (H18CBANANA-27).
+ * A verified voting proof waits in Redis for a few minutes, tied to one voter and one vote.
  * Taking it deletes it in the same command, so two ballots can never share one proof.
  */
 @Component

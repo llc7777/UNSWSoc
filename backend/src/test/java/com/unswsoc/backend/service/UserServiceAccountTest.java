@@ -29,7 +29,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 
-/** Database-free checks of when findOrCreateAccount reports a new account (H18CBANANA-4). */
+/** Database-free checks of when findOrCreateAccount reports a new account. */
 class UserServiceAccountTest {
 
 	private static final String ZID = "z1234567";

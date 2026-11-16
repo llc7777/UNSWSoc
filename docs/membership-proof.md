@@ -1,4 +1,4 @@
-# Membership proof (H18CBANANA-20)
+# Membership proof
 
 An executive opens **My society > Manage > Verify membership** and starts a check.
 The page explains the three requested claims before showing the wallet QR/link:

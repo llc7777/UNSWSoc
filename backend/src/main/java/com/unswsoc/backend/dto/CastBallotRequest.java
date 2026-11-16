@@ -4,5 +4,5 @@ import java.util.UUID;
 
 import jakarta.validation.constraints.NotNull;
 
-/** POST /societies/{societyId}/votes/{voteId}/ballots (H18CBANANA-27). */
+/** POST /societies/{societyId}/votes/{voteId}/ballots. */
 public record CastBallotRequest(@NotNull UUID optionId) {}

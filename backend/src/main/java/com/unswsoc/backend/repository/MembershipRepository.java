@@ -68,7 +68,7 @@ public interface MembershipRepository extends JpaRepository<Membership, UUID> {
 	@EntityGraph(attributePaths = "society")
 	List<Membership> findAllByUserIdOrderByJoinedAtDesc(UUID userId);
 
-	// Marks every active membership whose expiry has passed as expired, in one statement (H18CBANANA-30)
+	// Marks every active membership whose expiry has passed as expired, in one statement
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
 	@Query("""
 			UPDATE Membership membership

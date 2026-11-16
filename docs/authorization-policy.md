@@ -1,4 +1,4 @@
-# Authorization policy boundaries (H18CBANANA-62)
+# Authorization policy boundaries
 
 This describes which layer owns each access decision today, which overlaps are deliberate defence in depth, and
 which duplicated predicates should be shared. It is a maintainability map, not a claim that role enforcement is

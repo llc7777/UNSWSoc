@@ -21,8 +21,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Removes memberships that ended more than the retention period ago, keeping only a count per society and year
- * (H18CBANANA-71). A student who comes back applies again and starts a new membership.
+ * Removes memberships that ended more than the retention period ago, keeping only a count per society and year.
+ * A student who comes back applies again and starts a new membership.
  *
  * <p>Off unless unswsoc.retention.ended-memberships.enabled=true. A membership counts as ended when it is EXPIRED
  * (its end date) or REVOKED (when it was revoked). Memberships of a suspended society are never touched, because a

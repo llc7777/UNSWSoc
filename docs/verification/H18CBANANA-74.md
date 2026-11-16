@@ -106,10 +106,8 @@ Keep this issue In Progress until those acceptance items and review are attached
 ## Review follow-up (17 November 2026)
 
 Merged the two outstanding `origin/dev` commits through `e5fba04`, preserving
-history. Dev already removes tracked local tooling instructions. The owner's
-private `AGENTS.md` contents were backed up and restored byte-for-byte after sync;
-neither those contents nor their local backup are tracked. `.gitignore` also covers
-lowercase `agents.md` for case-sensitive checkouts.
+history. The owner's private local files were backed up and restored byte-for-byte
+after sync; neither those files nor their local backup are tracked.
 
 All three admission scripts now reject a null Redis result or `DataAccessException`
 (including connection failures and query timeouts) with `503 / SERVICE_UNAVAILABLE`

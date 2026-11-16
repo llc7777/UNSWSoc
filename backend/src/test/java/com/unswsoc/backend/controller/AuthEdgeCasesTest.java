@@ -125,7 +125,7 @@ class AuthEdgeCasesTest {
 
 		User user = users.findByStudentId(zid).orElseThrow();
 		assignments.deleteAll(assignments.findAllByUserId(user.getId()));
-		// Sign-in saves a verification row (H18CBANANA-4) that also references the user
+		// Sign-in saves a verification row that also references the user
 		verifications.deleteAll(verifications.findAllByUserId(user.getId()));
 		users.delete(user);
 

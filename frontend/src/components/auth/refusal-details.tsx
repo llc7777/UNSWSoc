@@ -1,6 +1,6 @@
 import { StatusBadge } from "@/components/shared/StatusBadge";
 
-// Storyboard 2 (H18CBANANA-5) adds to the refusal panel in SignInFlow.tsx: a title per refusal, what was not
+// Adds to the refusal panel in SignInFlow.tsx: a title per refusal, what was not
 // created, and an icon that separates "your credential was refused" from "we could not check it".
 // The message text stays in SignInFlow.tsx's REFUSALS map.
 

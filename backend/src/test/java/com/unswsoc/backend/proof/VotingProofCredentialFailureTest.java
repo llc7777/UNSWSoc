@@ -29,7 +29,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.transaction.support.TransactionOperations;
 
 /**
- * Credential failures for the voting proof (H18CBANANA-27), the Voting column of #36's coverage table.
+ * Credential failures for the voting proof.
  * Every failure leaves no proof behind, so no ballot can be cast on it.
  */
 class VotingProofCredentialFailureTest {

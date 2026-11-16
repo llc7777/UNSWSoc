@@ -38,15 +38,15 @@ export type ApiErrorBody = {
   requestId: string;
 };
 
-// Auth (H18CBANANA-4, 5)
+// Auth
 
 /** GET /auth/me */
 export type MeResponse = {
   userId: string;
   roles: RoleName[];
-  // Added by the sessions story (H18CBANANA-6). A backend without it leaves them out.
+  // Optional: an older backend leaves them out.
   displayName?: string;
-  // H18CBANANA-53: true while the account still has the sign-in placeholder name
+  // True while the account still has the sign-in placeholder name
   displayNameRequired?: boolean;
   sessionTimeoutSeconds?: number;
 };
@@ -81,7 +81,7 @@ export type SignInPending = {
   status: "PENDING";
 };
 
-// Society requests (H18CBANANA-7, 8)
+// Society requests
 
 /** POST /societies/requests body */
 export type CreateSocietyRequest = {
@@ -106,7 +106,7 @@ export type SocietyResponse = {
   createdAt: string;
 };
 
-// Society directory (H18CBANANA-9)
+// Society directory
 
 /** One card in GET /societies */
 export type SocietySummaryResponse = {
@@ -141,7 +141,7 @@ export type UpdateSocietyProfileRequest = {
   links: SocietyLink[];
 };
 
-// Membership applications (H18CBANANA-10)
+// Membership applications
 
 /** One item in GET /me/applications, and the 201 response from POST /societies/{id}/applications */
 export type ApplicationResponse = {
@@ -152,7 +152,7 @@ export type ApplicationResponse = {
   appliedAt: string;
 };
 
-/** One item in GET /me/memberships: the signed-in student's membership, with its status as of now (H18CBANANA-52) */
+/** One item in GET /me/memberships: the signed-in student's membership, with its status as of now */
 export type MyMembershipResponse = {
   societyId: string;
   societyName: string;
@@ -163,7 +163,7 @@ export type MyMembershipResponse = {
   revokedAt: string | null;
 };
 
-// Executive review (H18CBANANA-11)
+// Executive review
 
 /** One item in GET /societies/{societyId}/applications: a pending application for the executive to review */
 export type PendingApplicationResponse = {
@@ -179,7 +179,7 @@ export type MemberResponse = {
   joinedAt: string;
   expiresAt: string | null;
   status: MembershipStatus;
-  /** Set once the membership is revoked, with the reason the executive gave (H18CBANANA-25) */
+  /** Set once the membership is revoked, with the reason the executive gave */
   revokedAt: string | null;
   revocationReason: string | null;
 };
@@ -233,7 +233,7 @@ export type VoteResponse = {
   ballotCount: number;
 };
 
-/** GET .../votes/{voteId}/ballot and the 201 from POST .../ballots (H18CBANANA-27). Never says which option. */
+/** GET .../votes/{voteId}/ballot and the 201 from POST .../ballots. Never says which option. */
 export type MyBallotResponse = {
   voteId: string;
   voted: boolean;
@@ -249,7 +249,7 @@ export type ExecutiveSocietyResponse = {
   suspensionReason: string | null;
 };
 
-/** GET .../votes/{voteId}/results (H18CBANANA-28). Totals only, never who chose what. */
+/** GET .../votes/{voteId}/results. Totals only, never who chose what. */
 export type VoteResultsResponse = {
   voteId: string;
   title: string;
@@ -270,7 +270,7 @@ export type VoteResultsResponse = {
   }[];
 };
 
-// Society events (H18CBANANA-21). Registering for one is H18CBANANA-22.
+// Society events.
 
 /** Who may register: the society's active members, or any current student */
 export type EventEligibility = "MEMBERS_ONLY" | "ALL_STUDENTS";
@@ -312,7 +312,7 @@ export type MyEventResponse = {
   registeredAt: string;
 };
 
-// Event check-in (H18CBANANA-23)
+// Event check-in
 
 /** One item in GET /societies/{societyId}/events (executives only). */
 export type SocietyEventResponse = {

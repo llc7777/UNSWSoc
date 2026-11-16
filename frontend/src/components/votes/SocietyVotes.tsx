@@ -31,7 +31,7 @@ const newestFirst = (a: VoteResponse, b: VoteResponse) =>
 const ballotsCast = (count: number) =>
   count === 1 ? "1 vote cast" : `${count} votes cast`;
 
-/** H18CBANANA-26: a society's executives create and edit votes for AGM elections and motions. */
+/** A society's executives create and edit votes for AGM elections and motions. */
 export function SocietyVotes({ societyId }: { societyId: string }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [editing, setEditing] = useState<Editing>({ mode: "none" });

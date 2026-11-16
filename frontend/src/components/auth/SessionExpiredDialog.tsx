@@ -20,7 +20,7 @@ const CHECK_MARGIN_MS = 2000;
 const RETRY_MS = 15_000;
 
 /**
- * Storyboard 6, inactivity timeout. Shows "Session expired" and sends the student back to the landing
+ * Inactivity timeout. Shows "Session expired" and sends the student back to the landing
  * page, in two ways:
  * - A request from the page finds the session expired (SESSION_EXPIRED), or
  * - The session's idle limit passes with no requests: the page then asks the server once, so the

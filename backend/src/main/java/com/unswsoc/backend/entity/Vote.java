@@ -61,7 +61,7 @@ public class Vote {
 	private VoteStatus status;
 
 	// Saved once the vote has closed, with when it was counted, so later membership changes can't move its
-	// turnout (H18CBANANA-28). Only ever set through VoteRepository.recordEligibleCount, which writes it once.
+	// Turnout. Only ever set through VoteRepository.recordEligibleCount, which writes it once.
 	@Column(name = "eligible_voters")
 	private Integer eligibleVoters;
 

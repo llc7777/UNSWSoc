@@ -29,7 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Credential failures for event check-in (H18CBANANA-23), the Check-in column of #36's coverage table.
+ * Credential failures for event check-in.
  * Every failure is refused or expired before admission, so no attendance can be recorded on it.
  */
 class EventCheckInCredentialFailureTest {

@@ -4,7 +4,7 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 
 export const metadata: Metadata = { title: "Signed out · UNSWSoc" };
 
-// Storyboard 6, "Session invalidated". The session is ended on the server before anyone lands here.
+// "Session invalidated". The session is ended on the server before anyone lands here.
 export default function SignedOutPage() {
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-8 py-12">

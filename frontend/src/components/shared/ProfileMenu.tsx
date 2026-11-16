@@ -27,7 +27,7 @@ function initials(name: string) {
 }
 
 /**
- * Profile menu from Storyboard 6: the avatar opens a menu with who is signed in, their role, how long an
+ * Profile menu from the avatar opens a menu with who is signed in, their role, how long an
  * idle session lasts, and Sign out. Pass it to Header's `menu`.
  *
  * @example

@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Counts only: never which member chose which option (H18CBANANA-28). The eligible count, turnout and when
+ * Counts only: never which member chose which option. The eligible count, turnout and when
  * the count was taken are null for a vote that closed before counts were saved.
  */
 public record VoteResultsResponse(

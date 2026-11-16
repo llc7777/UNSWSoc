@@ -35,7 +35,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Casting a ballot in a society vote, backed by a wallet proof of membership (H18CBANANA-27). */
+/** Casting a ballot in a society vote, backed by a wallet proof of membership. */
 @Service
 public class BallotService {
 

@@ -22,7 +22,7 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
 	boolean existsBySlug(String slug);
 
 	/**
-	 * Locks the row, so an edit, a cancel and a registration can't interleave. Check-in (H18CBANANA-23) locks the
+	 * Locks the row, so an edit, a cancel and a registration can't interleave. Check-in locks the
 	 * same row through findLockedById, so it waits for them too.
 	 */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)

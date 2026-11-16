@@ -32,7 +32,7 @@ public class EventCheckInController {
         this.service = service;
     }
 
-    // Its own path: GET /societies/{societyId}/events is the society's public event list (H18CBANANA-21)
+    // Its own path: GET /societies/{societyId}/events is the society's public event list
     @GetMapping("/check-in")
     @Operation(summary = "List my society's events for check-in",
             description = "Only current executives of this approved society. Includes each event's time window and whether check-in is "

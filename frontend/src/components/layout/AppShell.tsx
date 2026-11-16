@@ -93,7 +93,7 @@ export function AppShell({ children, allow }: AppShellProps) {
       />
       <div className="flex flex-1 flex-col">
         {me.displayNameRequired === true ? (
-          // H18CBANANA-53: a new account picks a name before using any page
+          // A new account picks a name before using any page
           <ChooseDisplayName />
         ) : allowed ? (
           children

@@ -3,7 +3,7 @@ import { SocietyDetail } from "@/components/societies/SocietyDetail";
 
 type Params = PageProps<"/societies/[id]">["params"];
 
-// H18CBANANA-9: one society's public page
+// One society's public page
 export default function SocietyPage({ params }: { params: Params }) {
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-8 py-8">

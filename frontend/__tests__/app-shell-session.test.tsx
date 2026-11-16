@@ -18,7 +18,7 @@ vi.mock("next/navigation", () => ({
 const fetchMock = vi.fn<typeof fetch>();
 let signedIn: boolean;
 let me: object;
-// H18CBANANA-57: lets a test make /auth/me fail in a specific way
+// Lets a test make /auth/me fail in a specific way
 let meOverride: (() => Response | Promise<Response>) | null;
 
 beforeEach(() => {
@@ -132,7 +132,7 @@ test("still works against a backend that does not send the name or session lengt
   expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeDefined();
 });
 
-// H18CBANANA-57: only a 401 signs the user out
+// Only a 401 signs the user out
 test("an unreachable backend offers a retry instead of signing out", async () => {
   meOverride = () => new Response(null, { status: 503 });
   renderShell();

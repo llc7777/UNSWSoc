@@ -22,7 +22,7 @@ public record MeResponse(UUID userId, String displayName, boolean displayNameReq
 		HttpSession session = request.getSession(false);
 		// The container's own idle limit (server.servlet.session.timeout), so this never disagrees with it
 		long timeout = session == null ? 0 : session.getMaxInactiveInterval();
-		// Still the sign-in placeholder, so the frontend asks for a name before anything else (H18CBANANA-53)
+		// Still the sign-in placeholder, so the frontend asks for a name before anything else
 		boolean required = User.PLACEHOLDER_DISPLAY_NAME.equals(displayName);
 		return new MeResponse(user.userId(), displayName, required,
 				RoleAuthorities.namesOf(authentication.getAuthorities()), timeout);

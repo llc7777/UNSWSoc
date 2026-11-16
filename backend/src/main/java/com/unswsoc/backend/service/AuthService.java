@@ -53,7 +53,7 @@ public class AuthService {
 	/**
 	 * A completed sign-in. firstSignIn is true when this sign-in created the account. studentId (the one
 	 * claim the account stores) and verifiedAt (the saved verification) are read back from the database
-	 * so the user sees what was stored (H18CBANANA-4).
+	 * So the user sees what was stored.
 	 */
 	public record SignedIn(
 			Authentication authentication, boolean firstSignIn, String studentId, Instant verifiedAt) {
@@ -188,7 +188,7 @@ public class AuthService {
 		if (session != null) {
 			session.invalidate();
 		}
-		// Reason codes and the request ID only (Storyboard 2). Never claims or student IDs.
+		// Reason codes and the request ID only. Never claims or student IDs.
 		log.warn("event=signin_refused reason={} vcCode={} requestId={}",
 				reason.code(), vcCode, RequestIdFilter.current());
 		return new SignInRefusedException(reason);

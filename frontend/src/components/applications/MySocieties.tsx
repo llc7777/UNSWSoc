@@ -25,7 +25,7 @@ const applicationsHref = (societyId: string) =>
   `/my-society/${societyId}/applications`;
 
 /**
- * The My Society tab. Someone who runs one society goes straight to its page (Storyboard 5);
+ * The My Society tab. Someone who runs one society goes straight to its page;
  * someone who runs several picks one here.
  */
 export function MySocieties() {

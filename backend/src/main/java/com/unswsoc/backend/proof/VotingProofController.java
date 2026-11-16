@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The voter's wallet proof of membership before a ballot (H18CBANANA-27). */
+/** The voter's wallet proof of membership before a ballot. */
 @Tag(name = "Voting verification", description = "A voter proves their own eligible membership before casting a ballot.")
 @RestController
 @RequestMapping("/societies/{societyId}/votes/{voteId}/proofs")

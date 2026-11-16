@@ -46,8 +46,8 @@ MEMBERSHIP_ISSUER_ORIGIN=https://<actual issuer hostname>
 ```
 
 Both Docker startup modes pass these settings through. Issuance never falls back
-to Education's management credentials. H18CBANANA-74 requires Membership runtime
-origins, state and tokens separate from Education. The public issuer origin may differ from
+to Education's management credentials. Membership needs its own runtime
+origins, state and tokens, separate from Education. The public issuer origin may differ from
 the private management URL. Membership proof has separate verifier settings in
 the [proof guide](membership-proof.md#modes-and-operator-configuration).
 

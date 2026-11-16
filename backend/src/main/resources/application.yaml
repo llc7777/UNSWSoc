@@ -95,7 +95,7 @@ unswsoc:
     initial-delay: ${MEMBERSHIP_EXPIRY_INITIAL_DELAY:PT1M}
     interval: ${MEMBERSHIP_EXPIRY_INTERVAL:PT1H}
   retention:
-    # Removes memberships that ended long ago, keeping only a count (H18CBANANA-71). Off unless enabled.
+    # Removes memberships that ended long ago, keeping only a count. Off unless enabled.
     ended-memberships:
       enabled: ${RETENTION_ENDED_MEMBERSHIPS_ENABLED:false}
       months: ${RETENTION_ENDED_MEMBERSHIPS_MONTHS:12}

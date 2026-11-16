@@ -16,9 +16,9 @@ const STATUS_BADGE = {
   REVOKED: "revoked",
 } as const satisfies Record<MembershipStatus, string>;
 
-/** The signed-in student's memberships with their current status (H18CBANANA-52). */
+/** The signed-in student's memberships with their current status. */
 export function MyMemberships() {
-  // Reloads on focus and at expiry; now moves with each load (H18CBANANA-67)
+  // Reloads on focus and at expiry; now moves with each load
   const { load, now, reload } = useMyMemberships();
 
   return (

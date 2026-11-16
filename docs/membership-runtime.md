@@ -1,4 +1,4 @@
-# Dedicated membership runtime (H18CBANANA-74)
+# Dedicated membership runtime
 
 Owner: Sangyeon Kim. Reviewer: Alfonso Kim. Allocation: 9 November 2026,
 19:00–20:00 AEDT team call, recorded in Jira on 12 November. The 10 November

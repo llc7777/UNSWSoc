@@ -748,7 +748,7 @@ process; multiple replicas require shared admission state or equivalent gateway 
 | `membership_issuance_jobs` | CHECK | `status IN ('WAITING_FOR_HOLDER')` |
 | `membership_issuance_jobs` | CHECK | `valid_until > valid_from AND queued_at >= valid_from AND queued_at < valid_until` |
 
-## Membership credential issuance contract (H18CBANANA-12)
+## Membership credential issuance contract
 
 `MembershipCredentialIssuer` is the backend boundary for starting a membership
 credential offer and reading its issuance status. It complements `VcPlatformClient`,
@@ -854,8 +854,8 @@ real issuance, set all of the following in the private `.env`:
 - `MEMBERSHIP_ISSUANCE_ENABLED=true`.
 
 Education sign-in continues to use `VC_MANAGEMENT_URL` and `VC_MANAGEMENT_TOKEN`.
-Issuance never falls back to those credentials. H18CBANANA-74 requires dedicated
-Membership issuer/verifier origins, state and credentials separate from Education.
+Issuance never falls back to those credentials. Membership needs dedicated
+issuer/verifier origins, state and credentials separate from Education.
 Initial membership issuance and renewal use that same dedicated issuer.
 The public issuer origin can differ from its private management URL. Do not expose
 the private connection, tokens, raw credentials or capabilities in tickets or logs.
@@ -947,7 +947,7 @@ MR without rewriting history. Do not push directly to either shared branch.
 The `merge-request-target` CI job rejects feature and fix MRs targeting `main`.
 A Maintainer must enable **Pipelines must succeed** for this to block merges.
 
-## Credential failure coverage (H18CBANANA-36)
+## Credential failure coverage
 
 The portal must refuse every kind of failed credential and never treat a failure as success. Each case below
 has an automated test that runs in `backend-check` on every merge request. In the report each parameterised
@@ -975,7 +975,7 @@ belongs to another member.
 To read the results, open a merge request's **Tests** tab (GitLab builds it from the JUnit files the CI job
 uploads) or `backend/build/reports/tests/test/index.html` after a local run.
 
-## Credential check log (H18CBANANA-34)
+## Credential check log
 
 Every finished credential check is appended to `credential_check_log`: when, what for, which society or event, the
 result (`PASSED` or `REFUSED`) and a reason code. No claim values, student IDs or tokens are stored, and a database
@@ -998,7 +998,7 @@ read only their own society at `GET /executive/societies/{societyId}/credential-
   log write is reported as an error line and never blocks the check.
 - Revocations are not credential checks and are not in this log yet.
 
-## Data retention (H18CBANANA-71)
+## Data retention
 
 The policy, the data inventory and the open decisions are in [docs/data-retention.md](docs/data-retention.md). What is
 implemented:

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// H18CBANANA-44: offline proposal preparation only. This never registers authority.
+// Offline proposal preparation only. This never registers authority.
 import { closeSync, openSync, readSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 

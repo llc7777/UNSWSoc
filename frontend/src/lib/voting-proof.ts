@@ -6,7 +6,7 @@ import {
   type SimulationOutcome,
 } from "./membership-proof";
 
-// The voter's own membership check before a ballot (H18CBANANA-27). Same shapes as the executive check.
+// The voter's own membership check before a ballot. Same shapes as the executive check.
 
 const STATUSES = ["PENDING", "VERIFIED", "REFUSED", "EXPIRED", "UNAVAILABLE"];
 
