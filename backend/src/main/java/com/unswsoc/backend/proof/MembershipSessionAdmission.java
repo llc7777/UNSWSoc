@@ -10,6 +10,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.http.HttpHeaders;
@@ -24,6 +25,7 @@ public class MembershipSessionAdmission {
     public static final int REQUEST_SECONDS = 120;
     public static final int RETENTION_SECONDS = 120;
     private static final long SLOT_MILLIS = (REQUEST_SECONDS + RETENTION_SECONDS) * 1_000L;
+    private static final long REDIS_RETRY_MILLIS = 2_000L;
 
     @SuppressWarnings("rawtypes")
     private static final DefaultRedisScript<List> RESERVE = new DefaultRedisScript<>("""
@@ -77,7 +79,7 @@ public class MembershipSessionAdmission {
 
     public String reserve() {
         String ticket = UUID.randomUUID().toString();
-        List<?> result = redis.execute(RESERVE, keys, Long.toString(clock.millis()), ticket,
+        List<?> result = execute(RESERVE, Long.toString(clock.millis()), ticket,
                 Integer.toString(capacity), Long.toString(SLOT_MILLIS));
         if (!"OK".equals(result.getFirst())) {
             throw unavailable("FULL".equals(result.getFirst()) ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.SERVICE_UNAVAILABLE,
@@ -88,13 +90,27 @@ public class MembershipSessionAdmission {
 
     public void confirmed(String ticket, Instant expiresAt) {
         // Completed remote sessions still occupy capacity until the original retention deadline.
-        redis.execute(CONFIRM, keys, ticket, Long.toString(expiresAt.plusSeconds(RETENTION_SECONDS).toEpochMilli()),
+        execute(CONFIRM, ticket, Long.toString(expiresAt.plusSeconds(RETENTION_SECONDS).toEpochMilli()),
                 Long.toString(clock.millis()));
     }
 
     public ResponseStatusException providerCapacity(String ticket) {
-        long delay = redis.execute(CAPACITY, keys, ticket, Long.toString(clock.millis()), Long.toString(SLOT_MILLIS));
+        long delay = execute(CAPACITY, ticket, Long.toString(clock.millis()), Long.toString(SLOT_MILLIS));
         return unavailable(HttpStatus.TOO_MANY_REQUESTS, delay);
+    }
+
+    private <T> T execute(DefaultRedisScript<T> script, Object... arguments) {
+        T result;
+        try {
+            result = redis.execute(script, keys, arguments);
+        } catch (DataAccessException failure) {
+            // An uncertain write must not fall back to a local admission decision.
+            throw unavailable(HttpStatus.SERVICE_UNAVAILABLE, REDIS_RETRY_MILLIS);
+        }
+        if (result == null) {
+            throw unavailable(HttpStatus.SERVICE_UNAVAILABLE, REDIS_RETRY_MILLIS);
+        }
+        return result;
     }
 
     private static ResponseStatusException unavailable(HttpStatus status, long delayMillis) {

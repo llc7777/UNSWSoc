@@ -83,6 +83,10 @@ or installations do not share this budget; provider capacity remains authoritati
   `429 SESSION_CAPACITY` starts shared backoff of 2, 4, 8, 16, then at most 30 seconds.
   Starts during backoff return `503` with `Retry-After`. Creation POSTs are not
   automatically repeated.
+- Admission Redis null results, connection failures and timeouts return `503` with
+  `Retry-After: 2`, including reservation confirmation and capacity bookkeeping.
+  Failure handling does not release reservations or substitute process-local state.
+  A failed reservation never sends a provider session-creation POST.
 - Temporary result failures (`408`, `429`, `5xx`, network loss) return workflow
   `UNAVAILABLE`, keeping the same request/capability. The browser reads one result
   at a time with 2–30-second backoff and honors supplied `Retry-After`. Pending

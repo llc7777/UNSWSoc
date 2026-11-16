@@ -34,6 +34,23 @@ class CredWorksMembershipProofClientTest {
             "SocietyMembershipCredential", "did:web:issuer.test", "did:web:verifier.test", "i".repeat(43), "v".repeat(43));
 
     @Test
+    void unavailableAdmissionDoesNotAllocateAProviderSession() {
+        var redis = mock(org.springframework.data.redis.core.StringRedisTemplate.class);
+        var clock = java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC);
+        var admission = new MembershipSessionAdmission(redis, CONFIG, clock, "unswsoc:test:unavailable", 80);
+        var builder = RestClient.builder().baseUrl("http://verifier.test");
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new CredWorksMembershipProofClient(CONFIG, builder.build(), clock, admission);
+
+        assertThatThrownBy(() -> client.start(REQUEST, NOW))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class, failure -> {
+                    assertThat(failure.getStatusCode().value()).isEqualTo(503);
+                    assertThat(failure.getHeaders().getFirst("Retry-After")).isEqualTo("2");
+                });
+        server.verify();
+    }
+
+    @Test
     void capacityDoesNotRetryCreationOrReplaceTheAdmissionRefusal() {
         var admission = mock(MembershipSessionAdmission.class);
         when(admission.reserve()).thenReturn("ticket");

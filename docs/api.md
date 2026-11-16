@@ -57,6 +57,8 @@ the browser's pending request so it can retry the same request ID.
 Membership, voting-proof and check-in starts share verifier admission control.
 Local capacity or provider `SESSION_CAPACITY` returns `429`; shared provider
 backoff returns `503`. Admission responses include `Retry-After` in seconds.
+Admission Redis null results, connection failures and timeouts return `503` with
+`Retry-After: 2`; an unconfirmed reservation cannot allocate a provider session.
 Temporary result failures return workflow `UNAVAILABLE`: retry the same request
 with backoff, without allocating a new session. A missing/expired provider session,
 including after provider restart, returns `EXPIRED / PROVIDER_SESSION_LOST` and

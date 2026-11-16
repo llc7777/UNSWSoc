@@ -102,3 +102,43 @@ The private starter, real origins, original #66 document and independent teammat
 evidence were requested but were not supplied during this execution. No endpoint,
 registration, wallet receipt, external runtime startup or teammate result was invented.
 Keep this issue In Progress until those acceptance items and review are attached.
+
+## Review follow-up (17 November 2026)
+
+Merged the two outstanding `origin/dev` commits through `e5fba04`, preserving
+history. Dev already removes tracked local tooling instructions. The owner's
+private `AGENTS.md` contents were backed up and restored byte-for-byte after sync;
+neither those contents nor their local backup are tracked. `.gitignore` also covers
+lowercase `agents.md` for case-sensitive checkouts.
+
+All three admission scripts now reject a null Redis result or `DataAccessException`
+(including connection failures and query timeouts) with `503 / SERVICE_UNAVAILABLE`
+and `Retry-After: 2`. Failure handling does not release reservations or fall back
+to process-local capacity. A reservation failure prevents the provider creation POST.
+
+Before the fix, the ten new regression cases failed: nine HTTP checks covering
+reservation/confirmation/capacity against null/connection/timeout outcomes, plus
+one check that admission failure makes no provider request. The HTTP cases use the
+application's real `GlobalExceptionHandler` and `RequestIdFilter` with a test-only
+controller, checking status, retry header, safe JSON and no internal error disclosure.
+They do not claim a full deployed-portal Redis-outage exercise.
+
+After the fix, local verification passed:
+
+| Command | Result |
+| --- | --- |
+| `bash scripts/docker-tests.sh` | 989 tests across 90 suites; failures/errors/skips all 0. Checkstyle and `clean check build` passed with PostgreSQL 18 and Redis 8. |
+| `npm test -- --run --maxWorkers=2` in `frontend` | 388 tests across 45 files passed. |
+| `npm run lint` and `npm run build` in `frontend` | Both passed with `CI=true`. |
+| `node --test scripts/tests/membership-*.test.mjs` in `node:24-bookworm-slim` | 17 passed. |
+| `bash scripts/check-mr-target.sh` | Passed with the current feature branch targeting `dev`. |
+| `bash scripts/tests/docker-ownership.sh` and `bash scripts/tests/docker-test-exit.sh` | Both passed. |
+
+Ignored local logs: `.local-tools/task74-followup-before.log` records the ten
+expected pre-fix failures; `task74-followup-backend.log`,
+`task74-followup-frontend-{lint,tests,build}.log` and `task74-followup-operator-tests.log`
+record final successful runs. JUnit/HTML results were copied to `backend/build`
+before the isolated verification containers and volume were removed.
+
+GitLab CI itself has not been rerun: these changes have not been pushed. The local
+verification commands mirror its backend, frontend, helper and MR-target checks.
