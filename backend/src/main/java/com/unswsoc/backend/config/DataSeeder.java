@@ -27,6 +27,7 @@ import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import com.unswsoc.backend.service.MembershipHistory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -52,12 +53,14 @@ public class DataSeeder implements ApplicationRunner {
 	private final MembershipApplicationRepository applications;
 	private final CredentialVerificationResultRepository verifications;
 	private final ActivityDataSeeder activityDataSeeder;
+	private final MembershipHistory history;
 	private final Clock clock;
 
 	public DataSeeder(UserRepository users, SocietyRepository societies,
 			MembershipRepository memberships, RoleRepository roles,
 			RoleAssignmentRepository roleAssignments, MembershipApplicationRepository applications,
-			CredentialVerificationResultRepository verifications, ActivityDataSeeder activityDataSeeder, Clock clock) {
+			CredentialVerificationResultRepository verifications, ActivityDataSeeder activityDataSeeder,
+			MembershipHistory history, Clock clock) {
 		this.users = users;
 		this.societies = societies;
 		this.memberships = memberships;
@@ -66,6 +69,7 @@ public class DataSeeder implements ApplicationRunner {
 		this.applications = applications;
 		this.verifications = verifications;
 		this.activityDataSeeder = activityDataSeeder;
+		this.history = history;
 		this.clock = clock;
 	}
 
@@ -126,8 +130,12 @@ public class DataSeeder implements ApplicationRunner {
 	private Membership seedMembership(User user, Society society, Instant expiryTime) {
 		// Existing lifecycle states remain authoritative across repeated seed runs.
 		return memberships.findByUserIdAndSocietyId(user.getId(), society.getId())
-				.orElseGet(() -> memberships.save(new Membership(user, society,
-						MembershipStatus.ACTIVE, SEED_TIME, expiryTime)));
+				.orElseGet(() -> {
+					Membership created = memberships.save(new Membership(user, society,
+							MembershipStatus.ACTIVE, SEED_TIME, expiryTime));
+					history.joined(created);
+					return created;
+				});
 	}
 
 	private void seedPersonaRoles(User alice, User bob, User emma, User alex, User sam, User priya,

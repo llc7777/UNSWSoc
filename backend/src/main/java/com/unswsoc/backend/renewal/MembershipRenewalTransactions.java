@@ -11,6 +11,7 @@ import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import com.unswsoc.backend.service.MembershipHistory;
 import com.unswsoc.backend.service.MembershipInitialIssuanceService;
 import java.time.Clock;
 import java.time.Instant;
@@ -35,11 +36,13 @@ public class MembershipRenewalTransactions {
     private final RoleAssignmentRepository roles;
     private final MembershipRenewalProvider provider;
     private final MembershipInitialIssuanceService initialIssuance;
+    private final MembershipHistory history;
     private final Clock clock;
 
     public MembershipRenewalTransactions(MembershipRenewalRepository renewals, MembershipRepository memberships,
             SocietyRepository societies, UserRepository users, RoleAssignmentRepository roles,
-            MembershipRenewalProvider provider, MembershipInitialIssuanceService initialIssuance, Clock clock) {
+            MembershipRenewalProvider provider, MembershipInitialIssuanceService initialIssuance,
+            MembershipHistory history, Clock clock) {
         this.renewals = renewals;
         this.memberships = memberships;
         this.societies = societies;
@@ -47,6 +50,7 @@ public class MembershipRenewalTransactions {
         this.roles = roles;
         this.provider = provider;
         this.initialIssuance = initialIssuance;
+        this.history = history;
         this.clock = clock;
     }
 
@@ -283,7 +287,9 @@ public class MembershipRenewalTransactions {
                     renewal.mark(RenewalStatus.EXPIRED, "REPLACEMENT_EXPIRED");
                     break;
                 }
-                context.member().activateRenewal(renewal.getValidUntil(), renewal.getReplacementReference(), issuance, micros(now));
+                Instant activated = micros(now);
+                context.member().activateRenewal(renewal.getValidUntil(), renewal.getReplacementReference(), issuance, activated);
+                history.renewed(context.member(), activated);
                 renewal.mark(RenewalStatus.ISSUED, null);
                 memberships.flush();
             }

@@ -37,17 +37,19 @@ public class SocietyService {
 	private final RoleRepository roles;
 	private final MembershipRepository memberships;
 	private final MembershipIssuanceJobRepository issuanceJobs;
+	private final MembershipHistory history;
 	private final Clock clock;
 
 	public SocietyService(SocietyRepository societies, UserRepository users,
 			RoleAssignmentRepository roleAssignments, RoleRepository roles, MembershipRepository memberships,
-			MembershipIssuanceJobRepository issuanceJobs, Clock clock) {
+			MembershipIssuanceJobRepository issuanceJobs, MembershipHistory history, Clock clock) {
 		this.societies = societies;
 		this.users = users;
 		this.roleAssignments = roleAssignments;
 		this.roles = roles;
 		this.memberships = memberships;
 		this.issuanceJobs = issuanceJobs;
+		this.history = history;
 		this.clock = clock;
 	}
 
@@ -110,6 +112,7 @@ public class SocietyService {
 					return existing;
 				})
 				.orElseGet(() -> memberships.save(new Membership(requester, society, MembershipStatus.ACTIVE, now, expiresAt)));
+		history.joined(membership);
 		issuanceJobs.save(MembershipIssuanceJob.forSocietyApproval(society, membership, now));
 		if (!roleAssignments.existsByUserIdAndRoleNameAndSocietyId(requester.getId(), RoleName.EXECUTIVE,
 				society.getId())) {
