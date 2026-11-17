@@ -5,7 +5,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 
-/** walletUri is rendered as the QR code; requestedClaims is listed beside it (H18CBANANA-35). */
+/** walletUri is rendered as the QR code; requestedClaims is listed beside it. */
 public record SignInStartResponse(
 		String requestId, URI walletUri, Instant expiresAt, List<String> requestedClaims, boolean simulated) {
 

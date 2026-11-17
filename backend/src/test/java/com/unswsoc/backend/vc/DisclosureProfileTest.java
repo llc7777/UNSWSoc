@@ -10,11 +10,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
-/**
- * Each action asks the wallet for a fixed set of claims. CredWorks then requests only those
- * claims as an SD-JWT presentation, so the wallet discloses nothing else. These lists are also
- * what the frontend shows the student before the QR code.
- */
+/** Each action asks the wallet for only its own fixed set of claims. */
 class DisclosureProfileTest {
 
 	/** Personal details no action needs, so no request may ever ask for them. */

@@ -6,11 +6,7 @@ import java.util.List;
 import com.unswsoc.backend.entity.RoleName;
 import com.unswsoc.backend.entity.UserStatus;
 
-/**
- * Everything the portal stores about the signed-in student: their account row, their roles, and how many
- * records of each kind point at them. Records are counted straight from the database, so the list stays
- * accurate as features add rows.
- */
+/** What the portal stores about the signed-in student: their account, roles and a count of each record kind. */
 public record MyDataResponse(Account account, List<Role> roles, List<Records> records) {
 
 	/** email is null when the account only has the internal placeholder address from sign-in. */

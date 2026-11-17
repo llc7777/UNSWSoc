@@ -2,10 +2,7 @@ package com.unswsoc.backend.vc;
 
 import java.util.List;
 
-/**
- * What a presentation request asks the wallet to disclose. Each profile maps to a CredWorks
- * verifier profile, and its claim list is what the UI shows before the QR code (H18CBANANA-35).
- */
+/** The claims a presentation request asks for, shown to the student before the QR code. */
 public enum PresentationProfile {
 	STUDENT_SIGN_IN("education_sign_in", List.of("enrolled", "institution_id", "student_id")),
 	STUDENT_ELIGIBILITY("education_eligibility", List.of("enrolled", "institution_id"));
