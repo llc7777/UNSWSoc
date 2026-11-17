@@ -62,7 +62,6 @@ class MyDataControllerTests {
 				.andExpect(jsonPath("$.account.studentIdentifier").value(zid))
 				.andExpect(jsonPath("$.account.displayName").value(User.PLACEHOLDER_DISPLAY_NAME))
 				.andExpect(jsonPath("$.account.status").value("ACTIVE"))
-				// Sign-in only stores an undeliverable placeholder address, which is not the student's email
 				.andExpect(jsonPath("$.account.email").doesNotExist())
 				.andExpect(jsonPath("$.roles[?(@.role == 'EXECUTIVE')].societyName").value(contains("Data Society")))
 				.andExpect(jsonPath("$.records", hasSize(9)))

@@ -18,9 +18,6 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class MyDataService {
 
-	/** Sign-in gives new accounts a random undeliverable address; it is not the student's email. */
-	private static final String PLACEHOLDER_EMAIL_DOMAIN = "@unsw.invalid";
-
 	private final EntityManager entities;
 
 	public MyDataService(EntityManager entities) {
@@ -33,7 +30,7 @@ public class MyDataService {
 		if (user == null) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found");
 		}
-		String email = user.getEmail().endsWith(PLACEHOLDER_EMAIL_DOMAIN) ? null : user.getEmail();
+		String email = user.hasPlaceholderEmail() ? null : user.getEmail();
 		var account = new MyDataResponse.Account(user.getDisplayName(), user.getStudentId(), email,
 				user.getStatus(), user.getCreatedAt());
 		List<MyDataResponse.Records> records = Arrays.stream(Kind.values())
