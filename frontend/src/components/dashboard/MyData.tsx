@@ -18,6 +18,11 @@ type Load =
   | { state: "error" }
   | { state: "ready"; data: MyDataResponse };
 
+const ACCOUNT_STATUSES: Record<string, string> = {
+  ACTIVE: "Active",
+  SUSPENDED: "Suspended",
+};
+
 const ROLE_NAMES: Record<string, string> = {
   STUDENT: "Student",
   EXECUTIVE: "Executive",
@@ -93,6 +98,10 @@ function MyDataBody({ load }: { load: Load }) {
           value={account.studentIdentifier ?? "Not stored"}
         />
         <DetailRow label="Email" value={account.email ?? "Not collected"} />
+        <DetailRow
+          label="Account status"
+          value={ACCOUNT_STATUSES[account.status] ?? account.status}
+        />
         <DetailRow
           label="Account created"
           value={formatSydneyDate(account.createdAt)}

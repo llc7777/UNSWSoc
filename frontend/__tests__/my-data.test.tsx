@@ -50,6 +50,7 @@ test("shows the stored account details, roles and every kind of record", async (
   expect(await screen.findByText("z0000003")).toBeDefined();
   expect(screen.getByText("Emma")).toBeDefined();
   expect(screen.getByText("Not collected")).toBeDefined();
+  expect(screen.getByText("Active")).toBeDefined();
   expect(
     screen.getByText("Executive, Chess Society (President); Student"),
   ).toBeDefined();
@@ -61,7 +62,7 @@ test("shows the stored account details, roles and every kind of record", async (
     within(row).queryByText("Votes you took part in"),
   )!;
   expect(within(votes).getByText("2")).toBeDefined();
-  expect(within(votes).getByText(/That you voted, not how/)).toBeDefined();
+  expect(within(votes).getByText(/not how you voted/)).toBeDefined();
   expect(screen.getByText(/how you voted, and any credential details/));
 });
 

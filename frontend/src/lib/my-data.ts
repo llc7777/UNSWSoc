@@ -42,39 +42,39 @@ export const RECORD_DETAILS: Record<
 > = {
   MEMBERSHIPS: {
     label: "Memberships",
-    kept: "Society, status, start and end dates, and a reference to your membership credential.",
+    kept: "Society, status, start and end dates, a reference to your membership credential, and who revoked it and why, if it was revoked.",
   },
   MEMBERSHIP_APPLICATIONS: {
     label: "Membership applications",
-    kept: "Society, status, and when you applied and were reviewed.",
+    kept: "Society, status, when you applied, and who reviewed it and when.",
   },
   MEMBERSHIP_RENEWALS: {
     label: "Membership renewals",
-    kept: "Each renewal request, its outcome and the new validity dates.",
+    kept: "Each request, its outcome and reason, who reviewed it, the new validity dates, and short-lived wallet offer details used to finish or recover the renewal.",
   },
   SOCIETY_REQUESTS: {
     label: "Society requests",
-    kept: "Societies you asked to start, and the review outcome.",
+    kept: "Societies you asked to start, who reviewed them, and any rejection or suspension reason.",
   },
   EVENT_REGISTRATIONS: {
     label: "Event registrations",
-    kept: "Events you registered for, and when.",
+    kept: "Events you registered for, when, and whether you cancelled.",
   },
   EVENT_ATTENDANCE: {
     label: "Event attendance",
-    kept: "Events you were checked in to, and when.",
+    kept: "Events you were checked in to, when, and a link to that credential check.",
   },
   VOTE_PARTICIPATIONS: {
     label: "Votes you took part in",
-    kept: "That you voted, not how. Ballots are stored separately with no link to you.",
+    kept: "That you voted and a link to that credential check, not how you voted. Ballots are stored separately with no link to you.",
   },
   CREDENTIAL_RESULTS: {
     label: "Credential check results",
-    kept: "The purpose, result and time of each check. Never the credential itself.",
+    kept: "The purpose, result and time of each check, and the application it was for. Never the credential itself.",
   },
   CREDENTIAL_CHECK_LOG: {
     label: "Credential check log",
-    kept: "The action, result and time, kept to settle disputes. No claims or tokens.",
+    kept: "The action, result, reason code and time, with the society, event and request it was for. Kept to settle disputes. No claims or tokens.",
   },
 };
 
