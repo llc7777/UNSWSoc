@@ -7,8 +7,10 @@ import { QRCodeSVG } from "qrcode.react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { PageHeading } from "@/components/shared/PageHeading";
+import { RequestedClaims } from "@/components/shared/RequestedClaims";
 import { ApiError, apiFetch } from "@/lib/api";
 import {
+  MEMBERSHIP_CLAIMS,
   readMembershipProof,
   startMembershipProof,
   type MembershipProofRequest,
@@ -179,18 +181,10 @@ export function MembershipProof({ societyId }: { societyId: string }) {
           label: "Manage your society",
         }}
       />
-      <section className="flex flex-col gap-3">
-        <h2 className="text-title-3">Information requested</h2>
-        <ul className="list-disc pl-6 text-body">
-          <li>Membership reference</li>
-          <li>Society reference</li>
-          <li>Current membership status</li>
-        </ul>
-        <p className="text-callout text-secondary-text">
-          This check does not request a name, student number or other wallet
-          details.
-        </p>
-      </section>
+      <RequestedClaims
+        claims={request?.requestedClaims ?? MEMBERSHIP_CLAIMS}
+        purpose="To confirm the student is a current member of this society. It does not ask for their name or student number."
+      />
       {error && <AlertBanner variant="warning" title={error} />}
       {!request && (
         <Button className="self-start" disabled={starting} onClick={start}>

@@ -6,11 +6,13 @@ import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
+import { RequestedClaims } from "@/components/shared/RequestedClaims";
 import { ApiError } from "@/lib/api";
-import type {
-  MembershipProofRequest,
-  MembershipProofResult,
-  SimulationOutcome,
+import {
+  MEMBERSHIP_CLAIMS,
+  type MembershipProofRequest,
+  type MembershipProofResult,
+  type SimulationOutcome,
 } from "@/lib/membership-proof";
 import { readVotingProof, startVotingProof } from "@/lib/voting-proof";
 
@@ -193,8 +195,13 @@ export function VotingProofStep({
     >
       <p className="text-callout">
         Show your membership credential from your wallet to confirm you can
-        vote. It shares only your membership, society and current status.
+        vote.
       </p>
+      <RequestedClaims
+        claims={request?.requestedClaims ?? MEMBERSHIP_CLAIMS}
+        purpose="To confirm you are a current member who can vote in this ballot. Your ballot is stored separately from who voted."
+        onGrey
+      />
       {problem !== undefined ? (
         <>
           <AlertBanner variant="warning" title={problem} />

@@ -8,6 +8,7 @@ import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { SelectField } from "@/components/shared/InputField";
 import { PageHeading } from "@/components/shared/PageHeading";
+import { RequestedClaims } from "@/components/shared/RequestedClaims";
 import { Table } from "@/components/shared/Table";
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatSydneyDate } from "@/lib/dates";
@@ -20,7 +21,10 @@ import {
   type EventCheckInRequest,
   type EventCheckInResult,
 } from "@/lib/event-check-in";
-import type { SimulationOutcome } from "@/lib/membership-proof";
+import {
+  MEMBERSHIP_CLAIMS,
+  type SimulationOutcome,
+} from "@/lib/membership-proof";
 import type {
   EventAttendanceResponse,
   SocietyEventResponse,
@@ -347,11 +351,10 @@ function EventSession({
                   : "Not running — check-in closed outside the event schedule"}
         </p>
       </section>
-      <p className="text-callout text-secondary-text">
-        The wallet shares a membership reference, society reference and current
-        membership status. Attendance shows the member&apos;s existing portal
-        display name.
-      </p>
+      <RequestedClaims
+        claims={request?.requestedClaims ?? MEMBERSHIP_CLAIMS}
+        purpose="To confirm the attendee is a current member of this society. Attendance shows their existing portal display name."
+      />
       {error && <AlertBanner variant="warning" title={error} />}
       {blocked && !error && (
         <AlertBanner
