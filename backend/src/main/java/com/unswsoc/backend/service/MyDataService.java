@@ -2,7 +2,6 @@ package com.unswsoc.backend.service;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import com.unswsoc.backend.dto.MyDataResponse;
@@ -21,18 +20,6 @@ public class MyDataService {
 
 	/** Sign-in gives new accounts a random undeliverable address; it is not the student's email. */
 	private static final String PLACEHOLDER_EMAIL_DOMAIN = "@unsw.invalid";
-
-	/** One count per kind of record that points at the account. */
-	private static final Map<Kind, String> COUNTS = Map.of(
-			Kind.MEMBERSHIPS, "select count(m) from Membership m where m.user.id = :user",
-			Kind.MEMBERSHIP_APPLICATIONS, "select count(a) from MembershipApplication a where a.applicant.id = :user",
-			Kind.MEMBERSHIP_RENEWALS, "select count(r) from MembershipRenewal r where r.membership.user.id = :user",
-			Kind.SOCIETY_REQUESTS, "select count(s) from Society s where s.requestedBy.id = :user",
-			Kind.EVENT_REGISTRATIONS, "select count(r) from EventRegistration r where r.user.id = :user",
-			Kind.EVENT_ATTENDANCE, "select count(a) from AttendanceRecord a where a.user.id = :user",
-			Kind.VOTE_PARTICIPATIONS, "select count(p) from VoteParticipation p where p.user.id = :user",
-			Kind.CREDENTIAL_RESULTS, "select count(v) from CredentialVerificationResult v where v.user.id = :user",
-			Kind.CREDENTIAL_CHECK_LOG, "select count(c) from CredentialCheck c where c.userId = :user");
 
 	private final EntityManager entities;
 
@@ -56,7 +43,22 @@ public class MyDataService {
 	}
 
 	private long count(Kind kind, UUID userId) {
-		return entities.createQuery(COUNTS.get(kind), Long.class).setParameter("user", userId).getSingleResult();
+		return entities.createQuery(countQuery(kind), Long.class).setParameter("user", userId).getSingleResult();
+	}
+
+	/** A switch, not a map, so adding a kind without its query fails to compile. */
+	private static String countQuery(Kind kind) {
+		return switch (kind) {
+			case MEMBERSHIPS -> "select count(m) from Membership m where m.user.id = :user";
+			case MEMBERSHIP_APPLICATIONS -> "select count(a) from MembershipApplication a where a.applicant.id = :user";
+			case MEMBERSHIP_RENEWALS -> "select count(r) from MembershipRenewal r where r.membership.user.id = :user";
+			case SOCIETY_REQUESTS -> "select count(s) from Society s where s.requestedBy.id = :user";
+			case EVENT_REGISTRATIONS -> "select count(r) from EventRegistration r where r.user.id = :user";
+			case EVENT_ATTENDANCE -> "select count(a) from AttendanceRecord a where a.user.id = :user";
+			case VOTE_PARTICIPATIONS -> "select count(p) from VoteParticipation p where p.user.id = :user";
+			case CREDENTIAL_RESULTS -> "select count(v) from CredentialVerificationResult v where v.user.id = :user";
+			case CREDENTIAL_CHECK_LOG -> "select count(c) from CredentialCheck c where c.userId = :user";
+		};
 	}
 
 	private List<MyDataResponse.Role> roles(UUID userId) {
