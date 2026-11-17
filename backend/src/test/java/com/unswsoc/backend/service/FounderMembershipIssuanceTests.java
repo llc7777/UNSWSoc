@@ -37,7 +37,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({SocietyService.class, MembershipIssuanceEligibilityService.class})
+@Import({SocietyService.class, MembershipIssuanceEligibilityService.class, MembershipHistory.class})
 class FounderMembershipIssuanceTests {
 
 	private static final Instant NOW = Instant.parse("2026-10-29T08:00:00Z");

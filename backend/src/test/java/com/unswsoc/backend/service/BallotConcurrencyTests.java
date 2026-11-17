@@ -56,7 +56,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import(BallotService.class)
+@Import({BallotService.class, MembershipHistory.class})
 class BallotConcurrencyTests {
 
 	@TestConfiguration

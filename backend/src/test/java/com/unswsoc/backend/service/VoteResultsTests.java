@@ -52,7 +52,7 @@ import org.springframework.context.annotation.Primary;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(VoteResultsService.class)
+@Import({VoteResultsService.class, MembershipHistory.class})
 class VoteResultsTests {
 
 	private static final Instant NOW = Instant.parse("2026-10-12T02:00:00Z");

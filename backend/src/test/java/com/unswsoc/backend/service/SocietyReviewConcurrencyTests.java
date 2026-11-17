@@ -43,7 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import(SocietyService.class)
+@Import({SocietyService.class, MembershipHistory.class})
 class SocietyReviewConcurrencyTests {
 
 	@TestConfiguration
