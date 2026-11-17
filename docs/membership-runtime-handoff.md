@@ -85,7 +85,10 @@ identities, then have the operator approve/register the immutable definition,
 issuer adoption and exact verifier grant. Keep the returned configuration,
 definition/version/type/profile, issuer/verifier DIDs and key thumbprints together.
 Use separate protected management settings for Education, membership issuance
-and membership proof; sharing values is an explicit operator decision.
+and membership proof. H18CBANANA-74 requires Membership to run separately from
+Education. Initial issuance and renewal share the dedicated issuer; proof uses
+the dedicated verifier. Follow [runtime setup](membership-runtime.md) to record
+authenticated starter provenance, actual image IDs and allocated origins.
 
 No credentials, publication IDs, keys or trust pins are supplied by this helper.
 Keep real settings in protected local files and set the application values only
@@ -99,5 +102,5 @@ and [operator setup](https://github.com/TDS-Digital-ID/credworks-integration/blo
 Run the two focused helper checks with:
 
 ```sh
-node --test scripts/tests/membership-definition.test.mjs
+node --test scripts/tests/membership-definition.test.mjs scripts/tests/membership-runtime.test.mjs
 ```

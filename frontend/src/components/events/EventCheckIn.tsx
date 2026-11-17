@@ -1,5 +1,7 @@
 "use client";
 
+import { createProviderBackoff } from "@/lib/provider-backoff";
+
 import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
@@ -267,8 +269,10 @@ function EventSession({
     // A wrong device clock must not hide a fresh wallet request or stop its first poll.
     const deadline = performance.now() + 180_000;
     let pendingSimulation = simulation;
+    const retryDelay = createProviderBackoff();
     async function poll() {
       let again = true;
+      let delay = 2_000;
       try {
         const submitted = pendingSimulation;
         pendingSimulation = undefined;
@@ -281,6 +285,7 @@ function EventSession({
         );
         if (controller.signal.aborted) return;
         setResult(answer);
+        delay = retryDelay(answer.status === "UNAVAILABLE");
         setError(undefined);
         again = answer.status === "PENDING" || answer.status === "UNAVAILABLE";
         if (
@@ -294,6 +299,7 @@ function EventSession({
         if (controller.signal.aborted) return;
         setResult(undefined);
         setError(problem(failure));
+        delay = retryDelay(true, failure);
         if (denied(failure)) setBlocked(true);
         if (
           failure instanceof ApiError &&
@@ -302,7 +308,11 @@ function EventSession({
           again = false;
       }
       if (!controller.signal.aborted && again) {
-        if (performance.now() < deadline) timer = setTimeout(poll, 2_000);
+        if (performance.now() < deadline)
+          timer = setTimeout(
+            poll,
+            Math.min(delay, Math.max(0, deadline - performance.now())),
+          );
         else setPaused(true);
       }
     }

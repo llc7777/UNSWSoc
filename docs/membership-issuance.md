@@ -1,5 +1,9 @@
 # Membership credential delivery (#12)
 
+Dedicated issuer/verifier setup, starter provenance and current evidence gaps are
+tracked in [Membership runtime](membership-runtime.md). Keep Education and
+Membership origins, management credentials and runtime state separate.
+
 Approval commits the active membership and its issuance job together. Wallet delivery runs separately, so a runtime outage never reverses approval. Both approved applications and approved society founders use the same delivery flow.
 
 Open **Membership credentials** from the dashboard. The owner explicitly requests an offer, then opens it in the wallet used to sign in, or scans its QR. **Check status** asks the issuer for the exact issuance reference. An offer is not an issued credential. An issuer-confirmed credential still needs to be checked in the real wallet before accepting the story.
@@ -42,8 +46,8 @@ MEMBERSHIP_ISSUER_ORIGIN=https://<actual issuer hostname>
 ```
 
 Both Docker startup modes pass these settings through. Issuance never falls back
-to Education's management credentials. If the operator approves a shared runtime,
-set both connection groups explicitly. The public issuer origin may differ from
+to Education's management credentials. H18CBANANA-74 requires Membership runtime
+origins, state and tokens separate from Education. The public issuer origin may differ from
 the private management URL. Membership proof has separate verifier settings in
 the [proof guide](membership-proof.md#modes-and-operator-configuration).
 

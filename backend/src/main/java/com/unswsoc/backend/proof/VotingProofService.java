@@ -166,7 +166,8 @@ public class VotingProofService {
 			}
 		}
 		boolean terminal = result.status() == MembershipProofResult.Status.VERIFIED
-				|| result.status() == MembershipProofResult.Status.REFUSED;
+				|| result.status() == MembershipProofResult.Status.REFUSED
+				|| result.status() == MembershipProofResult.Status.EXPIRED;
 		boolean released = store.release(voter, voteId, request, claim.fence(), clock.instant(), terminal);
 		// A recorded proof stands even if the request was finished elsewhere in the meantime
 		if (!released && result.status() != MembershipProofResult.Status.VERIFIED) {

@@ -75,6 +75,19 @@ class EventCheckInServiceTest {
     }
 
     @Test
+    void providerRestartEndsTheCheckWithoutAdmittingOrLoggingACredentialRefusal() {
+        when(provider.result(request, claim)).thenReturn(new CredWorksMembershipProofClient.Decision(
+                MembershipProofResult.Status.EXPIRED, "PROVIDER_SESSION_LOST", null, null));
+        when(store.finish(eq(owner), eq(eventId), eq(request), eq(claim.fence()), any(), any(), any())).thenReturn(true);
+        var result = service.result(owner, society, eventId, request);
+        assertThat(result.status()).isEqualTo(EventCheckInResult.Status.EXPIRED);
+        assertThat(result.reasonCode()).isEqualTo("PROVIDER_SESSION_LOST");
+        assertThat(result.checkedInAt()).isNull();
+        verify(store).finish(eq(owner), eq(eventId), eq(request), eq(claim.fence()), any(), any(), eq(result));
+        verifyNoInteractions(admission, records, checkLog);
+    }
+
+    @Test
     void transientDatabaseFailureLeavesTheSameProofAvailableForRetry() {
         when(admission.admit(owner, society, eventId, request, claim, verified))
                 .thenThrow(new TransientDataAccessResourceException("temporary database failure"));

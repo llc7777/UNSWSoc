@@ -1,5 +1,7 @@
 "use client";
 
+import { createProviderBackoff } from "@/lib/provider-backoff";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
@@ -114,8 +116,10 @@ function RenewalFlow({ details }: { details: RenewalEligibility }) {
     pollController.current = controller;
     let timer: ReturnType<typeof setTimeout>;
     const deadline = performance.now() + 180_000;
+    const retryDelay = createProviderBackoff();
     async function poll() {
       let again = true;
+      let delay = 2_000;
       try {
         const value = await renewalAction(
           societyId,
@@ -125,10 +129,12 @@ function RenewalFlow({ details }: { details: RenewalEligibility }) {
         );
         if (controller.signal.aborted) return;
         update(value);
+        delay = retryDelay(value.status === "UNAVAILABLE");
         again = value.status === "OFFERED" || value.status === "UNAVAILABLE";
       } catch (failure) {
         if (controller.signal.aborted) return;
         setError(renewalProblem(failure));
+        delay = retryDelay(true, failure);
         if (failure instanceof ApiError && [401, 403].includes(failure.status))
           setBlocked(true);
         if (
@@ -138,7 +144,11 @@ function RenewalFlow({ details }: { details: RenewalEligibility }) {
           again = false;
       }
       if (!controller.signal.aborted && again) {
-        if (performance.now() < deadline) timer = setTimeout(poll, 2_000);
+        if (performance.now() < deadline)
+          timer = setTimeout(
+            poll,
+            Math.min(delay, Math.max(0, deadline - performance.now())),
+          );
         else setPaused(true);
       }
     }

@@ -1,5 +1,7 @@
 "use client";
 
+import { createProviderBackoff } from "@/lib/provider-backoff";
+
 import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
@@ -106,8 +108,10 @@ export function VotingProofStep({
     const deadline = Date.parse(request.expiresAt);
     // Whether the last ask failed to reach the server, so the end says why
     let unreachable = false;
+    const retryDelay = createProviderBackoff();
 
     async function poll() {
+      let delay = 2_000;
       try {
         const answer = await readVotingProof(
           societyId,
@@ -116,12 +120,13 @@ export function VotingProofStep({
           controller.signal,
         );
         if (controller.signal.aborted) return;
-        unreachable = false;
+        unreachable = answer.status === "UNAVAILABLE";
+        delay = retryDelay(unreachable);
         if (answer.status === "VERIFIED") {
           onVerifiedRef.current();
           return;
         }
-        if (answer.status !== "PENDING") {
+        if (answer.status !== "PENDING" && answer.status !== "UNAVAILABLE") {
           setProblem(refusal(answer));
           return;
         }
@@ -136,9 +141,14 @@ export function VotingProofStep({
           return;
         }
         unreachable = true;
+        delay = retryDelay(true, failure);
       }
       // Ask once more just after the deadline, in case the wallet answered at the last moment
-      if (Date.now() < deadline + 15_000) timer = setTimeout(poll, 2_000);
+      if (Date.now() < deadline + 15_000)
+        timer = setTimeout(
+          poll,
+          Math.min(delay, Math.max(0, deadline + 15_000 - Date.now())),
+        );
       else
         setProblem(
           unreachable

@@ -1,5 +1,7 @@
 "use client";
 
+import { createProviderBackoff } from "@/lib/provider-backoff";
+
 import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
@@ -112,9 +114,11 @@ export function MembershipProof({ societyId }: { societyId: string }) {
     let timer: ReturnType<typeof setTimeout>;
     const deadline = Date.parse(request.expiresAt);
     let pendingSimulation = simulation;
+    const retryDelay = createProviderBackoff();
 
     async function poll() {
       let keepPolling = true;
+      let delay = 2_000;
       try {
         const submitted = pendingSimulation;
         pendingSimulation = undefined;
@@ -126,6 +130,7 @@ export function MembershipProof({ societyId }: { societyId: string }) {
         );
         if (controller.signal.aborted) return;
         setResult(answer);
+        delay = retryDelay(answer.status === "UNAVAILABLE");
         setError(undefined);
         keepPolling =
           answer.status === "PENDING" || answer.status === "UNAVAILABLE";
@@ -133,6 +138,7 @@ export function MembershipProof({ societyId }: { societyId: string }) {
         if (controller.signal.aborted) return;
         setResult(undefined);
         setError(problem(failure));
+        delay = retryDelay(true, failure);
         if (
           failure instanceof ApiError &&
           [401, 403, 404].includes(failure.status)
@@ -146,7 +152,10 @@ export function MembershipProof({ societyId }: { societyId: string }) {
         keepPolling &&
         Date.now() < deadline + 15_000
       ) {
-        timer = setTimeout(poll, 2_000);
+        timer = setTimeout(
+          poll,
+          Math.min(delay, Math.max(0, deadline + 15_000 - Date.now())),
+        );
       }
     }
     void poll();

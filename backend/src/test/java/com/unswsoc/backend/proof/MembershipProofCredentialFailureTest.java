@@ -81,6 +81,20 @@ class MembershipProofCredentialFailureTest {
                 checkLog, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
+    @Test
+    void providerRestartEndsTheRequestWithoutRecordingACredentialRefusal() {
+        var claim = CredWorksMembershipProofClientTest.claim();
+        when(store.claim(any(), any(), any(), any(), any())).thenReturn(claim);
+        when(store.release(any(), any(), any(), any(), any(), anyBoolean())).thenReturn(true);
+        when(provider.result(REQUEST, claim)).thenReturn(new CredWorksMembershipProofClient.Decision(
+                MembershipProofResult.Status.EXPIRED, "PROVIDER_SESSION_LOST", null, null));
+        var result = service(REAL).result(owner, SOCIETY, REQUEST);
+        assertThat(result.status()).isEqualTo(MembershipProofResult.Status.EXPIRED);
+        assertThat(result.reasonCode()).isEqualTo("PROVIDER_SESSION_LOST");
+        verify(store).release(eq(owner), eq(SOCIETY), eq(REQUEST), eq(claim.fence()), any(), eq(true));
+        verifyNoInteractions(members, checkLog);
+    }
+
     private RedisMembershipProofStore.Claim simulatedClaim(String outcome, UUID membership) {
         var claim = new RedisMembershipProofStore.Claim("CLAIMED", "fence", NOW.minusSeconds(1), NOW.plusSeconds(120),
                 "", "", outcome, membership.toString());
