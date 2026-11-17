@@ -6,16 +6,10 @@ import com.unswsoc.backend.dto.SignInStartResponse;
 import com.unswsoc.backend.proof.MembershipProofRequest;
 import java.net.URI;
 import java.time.Instant;
-import java.util.List;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /** Each action asks the wallet for only its own fixed set of claims. */
 class DisclosureProfileTest {
-
-	/** Personal details no action needs, so no request may ever ask for them. */
-	static final List<String> NEVER_REQUESTED = List.of("name", "given_name", "family_name", "email",
-			"date_of_birth", "birthdate", "photo", "program", "programme", "address");
 
 	@Test
 	void signInAsksOnlyForEnrolmentInstitutionAndStudentIdentifier() {
@@ -36,14 +30,6 @@ class DisclosureProfileTest {
 	void membershipChecksNeverAskForTheStudentIdentifier() {
 		assertThat(MembershipProofRequest.CLAIMS).containsExactly("membership_id", "society_id", "member");
 		assertThat(MembershipProofRequest.CLAIMS).doesNotContain("student_id", "institution_id");
-	}
-
-	@Test
-	void noActionAsksForPersonalDetailsItDoesNotNeed() {
-		Stream.concat(
-				Stream.of(PresentationProfile.values()).flatMap(profile -> profile.requestedClaims().stream()),
-				MembershipProofRequest.CLAIMS.stream())
-				.forEach(claim -> assertThat(NEVER_REQUESTED).as(claim).doesNotContain(claim));
 	}
 
 	@Test

@@ -327,7 +327,6 @@ reveals only that profile's claims and keeps the rest of the credential hidden.
 | Action | CredWorks profile | Claims disclosed |
 |---|---|---|
 | Sign-in | `education_sign_in` | `enrolled`, `institution_id`, `student_id` |
-| Eligibility (not used by a screen yet) | `education_eligibility` | `enrolled`, `institution_id` |
 | Executive membership check, event check-in, voting | configured membership profile | `membership_id`, `society_id`, `member` |
 
 The backend refuses any result whose disclosed claims or `claim_paths` differ from
