@@ -117,7 +117,7 @@ is scoped to the selected society and ADMIN is a separate global role.
 | Group | Main backend paths | Access and behavior |
 | --- | --- | --- |
 | Authentication | `/auth/*` | Wallet sign-in, current session, CSRF and logout. |
-| Profile | `/me/display-name` | Update the signed-in user's display name. |
+| Profile | `/me/display-name`, `/me/data` | Update the signed-in user's display name; see what the portal stores about them. |
 | Society directory | `/societies`, `/societies/{societyId}` | Signed-in browsing of approved societies. Directory visibility does not mean anonymous access. |
 | Society requests | `/societies/requests`, `/societies/requests/mine` | Request a society and inspect the caller's own requests. |
 | Society administration | `/admin/societies/*` | Admin review, suspension and reactivation. |

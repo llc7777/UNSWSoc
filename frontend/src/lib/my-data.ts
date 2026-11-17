@@ -1,0 +1,108 @@
+import {
+  isArrayOf,
+  isDateString,
+  isObject,
+  isString,
+  oneOf,
+  orNull,
+} from "./validate";
+
+// What GET /me/data returns: the stored account row, roles, and a count of each kind of record.
+
+export const RECORD_KINDS = [
+  "MEMBERSHIPS",
+  "MEMBERSHIP_APPLICATIONS",
+  "MEMBERSHIP_RENEWALS",
+  "SOCIETY_REQUESTS",
+  "EVENT_REGISTRATIONS",
+  "EVENT_ATTENDANCE",
+  "VOTE_PARTICIPATIONS",
+  "CREDENTIAL_RESULTS",
+  "CREDENTIAL_CHECK_LOG",
+] as const;
+
+export type RecordKind = (typeof RECORD_KINDS)[number];
+
+export type MyDataResponse = {
+  account: {
+    displayName: string;
+    studentIdentifier: string | null;
+    email: string | null;
+    status: string;
+    createdAt: string;
+  };
+  roles: { role: string; societyName: string | null; title: string | null }[];
+  records: { kind: RecordKind; count: number }[];
+};
+
+/** Plain names for each kind of record, and what each one keeps. */
+export const RECORD_DETAILS: Record<
+  RecordKind,
+  { label: string; kept: string }
+> = {
+  MEMBERSHIPS: {
+    label: "Memberships",
+    kept: "Society, status, start and end dates, and a reference to your membership credential.",
+  },
+  MEMBERSHIP_APPLICATIONS: {
+    label: "Membership applications",
+    kept: "Society, status, and when you applied and were reviewed.",
+  },
+  MEMBERSHIP_RENEWALS: {
+    label: "Membership renewals",
+    kept: "Each renewal request, its outcome and the new validity dates.",
+  },
+  SOCIETY_REQUESTS: {
+    label: "Society requests",
+    kept: "Societies you asked to start, and the review outcome.",
+  },
+  EVENT_REGISTRATIONS: {
+    label: "Event registrations",
+    kept: "Events you registered for, and when.",
+  },
+  EVENT_ATTENDANCE: {
+    label: "Event attendance",
+    kept: "Events you were checked in to, and when.",
+  },
+  VOTE_PARTICIPATIONS: {
+    label: "Votes you took part in",
+    kept: "That you voted, not how. Ballots are stored separately with no link to you.",
+  },
+  CREDENTIAL_RESULTS: {
+    label: "Credential check results",
+    kept: "The purpose, result and time of each check. Never the credential itself.",
+  },
+  CREDENTIAL_CHECK_LOG: {
+    label: "Credential check log",
+    kept: "The action, result and time, kept to settle disputes. No claims or tokens.",
+  },
+};
+
+const isRole = (value: unknown): value is MyDataResponse["roles"][number] =>
+  isObject(value) &&
+  isString(value.role) &&
+  orNull(isString)(value.societyName) &&
+  orNull(isString)(value.title);
+
+const isRecords = (
+  value: unknown,
+): value is MyDataResponse["records"][number] =>
+  isObject(value) &&
+  oneOf(RECORD_KINDS)(value.kind) &&
+  typeof value.count === "number" &&
+  Number.isInteger(value.count) &&
+  value.count >= 0;
+
+export function isMyDataResponse(value: unknown): value is MyDataResponse {
+  if (!isObject(value) || !isObject(value.account)) return false;
+  const account = value.account;
+  return (
+    isString(account.displayName) &&
+    orNull(isString)(account.studentIdentifier) &&
+    orNull(isString)(account.email) &&
+    isString(account.status) &&
+    isDateString(account.createdAt) &&
+    isArrayOf(value.roles, isRole) &&
+    isArrayOf(value.records, isRecords)
+  );
+}
