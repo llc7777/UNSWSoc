@@ -33,6 +33,13 @@ public class MembershipHistory {
 		terms.save(new MembershipTerm(membership, since, at, membership.getExpiresAt(), at));
 	}
 
+	// Whether the continuous run they're in at that moment started by the cut-off
+	public boolean memberSinceBy(Membership membership, Instant at, Instant cutoff) {
+		return terms.findAllByMembershipIdOrderByStartedAtAsc(membership.getId()).stream()
+				.filter(term -> term.covers(at))
+				.anyMatch(term -> !term.getMemberSince().isAfter(cutoff));
+	}
+
 	public void revoked(Membership membership) {
 		endOpen(membership, MembershipTermEnd.REVOKED, membership.getRevokedAt());
 	}

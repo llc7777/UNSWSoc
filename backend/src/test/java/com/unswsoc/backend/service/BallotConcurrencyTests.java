@@ -86,6 +86,9 @@ class BallotConcurrencyTests {
 	private MembershipRepository memberships;
 
 	@Autowired
+	private MembershipHistory history;
+
+	@Autowired
 	private VoteRepository votes;
 
 	@Autowired
@@ -118,7 +121,7 @@ class BallotConcurrencyTests {
 		Instant now = Instant.now();
 		society = societies.save(new Society("race-ballot", "Race Ballot", "About", SocietyStatus.APPROVED));
 		member = users.save(new User("Race Voter", "race.voter@race.test", UserStatus.ACTIVE));
-		membership = memberships.save(new Membership(member, society, MembershipStatus.ACTIVE,
+		membership = joined(new Membership(member, society, MembershipStatus.ACTIVE,
 				now.minus(30, ChronoUnit.DAYS), now.plus(30, ChronoUnit.DAYS)));
 		vote = votes.save(new Vote("race-ballot-president", society, "President", "",
 				now.minus(1, ChronoUnit.HOURS), now.plus(1, ChronoUnit.DAYS), now.minus(1, ChronoUnit.HOURS),
@@ -221,5 +224,12 @@ class BallotConcurrencyTests {
 		} catch (Exception e) {
 			throw new IllegalStateException(e);
 		}
+	}
+
+	// Saves the membership with its history, as approving an application would
+	private Membership joined(Membership membership) {
+		Membership saved = memberships.save(membership);
+		history.joined(saved);
+		return saved;
 	}
 }
