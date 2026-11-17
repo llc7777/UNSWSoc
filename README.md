@@ -318,6 +318,23 @@ needed for an in-flight presentation, not raw credentials. Renewal rows also hol
 short-lived, confidential handoff metadata and private idempotency keys for recovery;
 these are server-only except the member's own wallet handoff URL.
 
+### What each credential request asks for
+
+Every wallet request uses a fixed CredWorks disclosure profile. CredWorks asks the
+wallet for one SD-JWT presentation with key binding (SD-JWT+KB), so the wallet
+reveals only that profile's claims and keeps the rest of the credential hidden.
+
+| Action | CredWorks profile | Claims disclosed |
+|---|---|---|
+| Sign-in | `education_sign_in` | `enrolled`, `institution_id`, `student_id` |
+| Eligibility (not used by a screen yet) | `education_eligibility` | `enrolled`, `institution_id` |
+| Executive membership check, event check-in, voting | configured membership profile | `membership_id`, `society_id`, `member` |
+
+The backend refuses any result whose disclosed claims or `claim_paths` differ from
+the profile, including one that adds an extra claim. The frontend lists the same
+claims and their purpose before showing each QR code. `DisclosureProfileTest`
+holds these lists; the CredWorks client tests cover the refusals.
+
 Pre-expiry renewal, executive approvals and the separate simulated/native provider
 modes are described in [Membership renewal](docs/membership-renewal.md). Renewal is
 disabled until explicitly configured. Real mode also requires a trusted original
