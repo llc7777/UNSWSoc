@@ -75,9 +75,9 @@ class MembershipProofCurrentStateTest {
         assertThat(checkCredential(fixture, fixture.membership()).status()).isEqualTo(MembershipProofResult.Status.REFUSED);
         assertThat(checkCredential(fixture, replacement).status()).isEqualTo(MembershipProofResult.Status.VERIFIED);
         verify(checkLog).record(CredentialCheckAction.MEMBERSHIP_ELIGIBILITY, CredentialCheckResult.REFUSED,
-                "SOCIETY_MISMATCH", fixture.owner(), fixture.society(), null);
+                "SOCIETY_MISMATCH", fixture.society(), null);
         verify(checkLog).record(CredentialCheckAction.MEMBERSHIP_ELIGIBILITY, CredentialCheckResult.PASSED,
-                CredentialCheckLog.VERIFIED, fixture.owner(), fixture.society(), null);
+                CredentialCheckLog.VERIFIED, fixture.society(), null);
         verifyNoMoreInteractions(checkLog);
     }
 

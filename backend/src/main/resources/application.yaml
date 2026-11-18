@@ -94,6 +94,14 @@ unswsoc:
     # How long after startup the first run happens, then the gap between runs
     initial-delay: ${MEMBERSHIP_EXPIRY_INITIAL_DELAY:PT1M}
     interval: ${MEMBERSHIP_EXPIRY_INTERVAL:PT1H}
+  retention:
+    # Removes memberships that ended long ago, keeping only a count (H18CBANANA-71). Off unless enabled.
+    ended-memberships:
+      enabled: ${RETENTION_ENDED_MEMBERSHIPS_ENABLED:false}
+      months: ${RETENTION_ENDED_MEMBERSHIPS_MONTHS:12}
+      batch-size: ${RETENTION_ENDED_MEMBERSHIPS_BATCH_SIZE:200}
+      initial-delay: ${RETENTION_ENDED_MEMBERSHIPS_INITIAL_DELAY:PT5M}
+      interval: ${RETENTION_ENDED_MEMBERSHIPS_INTERVAL:PT24H}
   membership-renewal:
     mode: ${MEMBERSHIP_RENEWAL_MODE:disabled}
     management-url: ${MEMBERSHIP_RENEWAL_MANAGEMENT_URL:}

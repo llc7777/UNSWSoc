@@ -47,10 +47,6 @@ public class CredentialCheck {
 	@Column(nullable = false, length = 60, updatable = false)
 	private String reason;
 
-	/** The account the check was for, when the credential got far enough to identify one. */
-	@Column(name = "user_id", updatable = false)
-	private UUID userId;
-
 	@Column(name = "society_id", updatable = false)
 	private UUID societyId;
 
@@ -61,12 +57,11 @@ public class CredentialCheck {
 	private String requestId;
 
 	public CredentialCheck(Instant checkedAt, CredentialCheckAction action, CredentialCheckResult result,
-			String reason, UUID userId, UUID societyId, UUID eventId, String requestId) {
+			String reason, UUID societyId, UUID eventId, String requestId) {
 		this.checkedAt = Objects.requireNonNull(checkedAt, "checkedAt is required");
 		this.action = Objects.requireNonNull(action, "action is required");
 		this.result = Objects.requireNonNull(result, "result is required");
 		this.reason = Objects.requireNonNull(reason, "reason is required");
-		this.userId = userId;
 		this.societyId = societyId;
 		this.eventId = eventId;
 		this.requestId = requestId;

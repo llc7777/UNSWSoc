@@ -118,7 +118,7 @@ class VotingProofServiceTest {
 		assertThat(result.status()).isEqualTo(MembershipProofResult.Status.VERIFIED);
 		verify(proofs).record(VOTER, VOTE, savedProof, MEMBERSHIP);
 		verify(checkLog).record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.PASSED,
-				CredentialCheckLog.VERIFIED, VOTER, SOCIETY, null);
+				CredentialCheckLog.VERIFIED, SOCIETY, null);
 	}
 
 	@Test

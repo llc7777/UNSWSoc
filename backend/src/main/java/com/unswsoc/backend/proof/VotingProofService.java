@@ -185,10 +185,10 @@ public class VotingProofService {
 	private void recordCheck(UUID voter, UUID society, MembershipProofResult result) {
 		if (result.status() == MembershipProofResult.Status.VERIFIED) {
 			checkLog.record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.PASSED,
-					CredentialCheckLog.VERIFIED, voter, society, null);
+					CredentialCheckLog.VERIFIED, society, null);
 		} else if (result.status() == MembershipProofResult.Status.REFUSED) {
 			checkLog.record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.REFUSED,
-					result.reasonCode(), voter, society, null);
+					result.reasonCode(), society, null);
 		}
 	}
 

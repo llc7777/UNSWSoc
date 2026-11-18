@@ -28,6 +28,8 @@ import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.service.CredentialCheckLog;
 import com.unswsoc.backend.vc.SimulatedOutcome;
 import com.unswsoc.backend.vc.SimulatedVcPlatformClient;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -68,9 +70,12 @@ class CredentialCheckLogTest {
 	private RedisTestBrowser browser;
 	private User user;
 	private String zid;
+	/** The log holds no user, so a test finds its own rows by when they were written. */
+	private Instant since;
 
 	@BeforeEach
 	void signedInStudent() throws Exception {
+		since = Instant.now();
 		zid = randomZid();
 		browser = new RedisTestBrowser(mvc, sessions);
 		signIn(browser, zid, SimulatedOutcome.VALID);
@@ -81,7 +86,7 @@ class CredentialCheckLogTest {
 	void aPassedSignInIsLoggedWithTimeActionResultAndReason() throws Exception {
 		assign(RoleName.ADMIN, null);
 
-		browser.perform(get("/admin/credential-checks").param("userId", user.getId().toString()))
+		browser.perform(get("/admin/credential-checks").param("from", since.toString()))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.totalElements").value(1))
 				.andExpect(jsonPath("$.content[0].action").value("SIGN_IN"))
@@ -104,7 +109,7 @@ class CredentialCheckLogTest {
 	}
 
 	@Test
-	void aSuspendedAccountsRefusedSignInIsLoggedAgainstThatAccount() throws Exception {
+	void aSuspendedAccountsRefusedSignInIsLogged() throws Exception {
 		user.setStatus(UserStatus.SUSPENDED);
 		users.save(user);
 
@@ -113,20 +118,22 @@ class CredentialCheckLogTest {
 		wallet.present(requestId, SimulatedOutcome.VALID, zid);
 		result(again, requestId).andExpect(status().isUnauthorized());
 
-		assertThat(count("select count(*) from credential_check_log where user_id = '" + user.getId()
-				+ "' and result = 'REFUSED' and reason = 'ACCOUNT_SUSPENDED'")).isEqualTo(1);
+		assertThat(jdbc.queryForObject("select count(*) from credential_check_log where checked_at >= ? "
+				+ "and result = 'REFUSED' and reason = 'ACCOUNT_SUSPENDED'", Long.class, Timestamp.from(since)))
+				.isEqualTo(1);
 	}
 
 	@Test
 	void noClaimValueEverReachesTheLog() {
 		List<String> rows = jdbc.queryForList(
-				"select concat_ws('|', id, checked_at, action, result, reason, user_id, society_id, event_id, request_id) "
-						+ "from credential_check_log where user_id = ?", String.class, user.getId());
+				"select concat_ws('|', id, checked_at, action, result, reason, society_id, event_id, request_id) "
+						+ "from credential_check_log where checked_at >= ?", String.class, Timestamp.from(since));
 
 		assertThat(rows).isNotEmpty().allSatisfy(row -> assertThat(row.toLowerCase()).doesNotContain(zid));
 		assertThat(jdbc.queryForList("select column_name from information_schema.columns "
 				+ "where table_name = 'credential_check_log' and table_schema = current_schema()", String.class))
-				.noneMatch(column -> column.contains("claim") || column.contains("student") || column.contains("token"));
+				.noneMatch(column -> column.contains("claim") || column.contains("student") || column.contains("token")
+						|| column.contains("user"));
 	}
 
 	@Test
@@ -134,8 +141,8 @@ class CredentialCheckLogTest {
 		assign(RoleName.ADMIN, null);
 		UUID society = society().getId();
 		UUID event = UUID.randomUUID();
-		checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.PASSED, "VERIFIED", user.getId(), society, event);
-		checkLog.record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.REFUSED, "CREDENTIAL_REVOKED", user.getId(), society, null);
+		checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.PASSED, "VERIFIED", society, event);
+		checkLog.record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.REFUSED, "CREDENTIAL_REVOKED", society, null);
 
 		String forSociety = "?societyId=" + society;
 		search("/admin/credential-checks" + forSociety).andExpect(jsonPath("$.totalElements").value(2));
@@ -153,7 +160,7 @@ class CredentialCheckLogTest {
 		assign(RoleName.ADMIN, null);
 		UUID society = society().getId();
 		for (String reason : new String[] {"FIRST", "SECOND", "THIRD"}) {
-			checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, reason, user.getId(), society, null);
+			checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, reason, society, null);
 		}
 
 		search("/admin/credential-checks?societyId=" + society + "&size=2")
@@ -175,8 +182,8 @@ class CredentialCheckLogTest {
 		Society mine = society();
 		Society other = society();
 		assign(RoleName.EXECUTIVE, mine);
-		checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.PASSED, "VERIFIED", user.getId(), mine.getId(), null);
-		checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, "OTHER_SOCIETY_ONLY", user.getId(), other.getId(), null);
+		checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.PASSED, "VERIFIED", mine.getId(), null);
+		checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, "OTHER_SOCIETY_ONLY", other.getId(), null);
 
 		search("/executive/societies/" + mine.getId() + "/credential-checks")
 				.andExpect(jsonPath("$.totalElements").value(1))
@@ -205,7 +212,7 @@ class CredentialCheckLogTest {
 	@Test
 	void thePortalOffersNoWayToEditOrDeleteAnEntry() throws Exception {
 		assign(RoleName.ADMIN, null);
-		String id = JsonPath.read(browser.perform(get("/admin/credential-checks").param("userId", user.getId().toString()))
+		String id = JsonPath.read(browser.perform(get("/admin/credential-checks").param("from", since.toString()))
 				.andReturn().getResponse().getContentAsString(), "$.content[0].id");
 
 		for (String url : new String[] {"/admin/credential-checks", "/admin/credential-checks/" + id}) {
@@ -220,13 +227,14 @@ class CredentialCheckLogTest {
 
 	@Test
 	void theDatabaseRefusesToChangeOrRemoveAnEntryEvenFromOutsideThePortal() {
-		assertThatThrownBy(() -> jdbc.update("update credential_check_log set reason = 'EDITED' where user_id = ?", user.getId()))
+		assertThatThrownBy(() -> jdbc.update("update credential_check_log set reason = 'EDITED' where checked_at >= ?", Timestamp.from(since)))
 				.isInstanceOf(DataAccessException.class).hasMessageContaining("append-only");
-		assertThatThrownBy(() -> jdbc.update("delete from credential_check_log where user_id = ?", user.getId()))
+		assertThatThrownBy(() -> jdbc.update("delete from credential_check_log where checked_at >= ?", Timestamp.from(since)))
 				.isInstanceOf(DataAccessException.class).hasMessageContaining("append-only");
 		assertThatThrownBy(() -> jdbc.execute("truncate credential_check_log"))
 				.isInstanceOf(DataAccessException.class).hasMessageContaining("append-only");
-		assertThat(count("select count(*) from credential_check_log where user_id = '" + user.getId() + "'")).isPositive();
+		assertThat(jdbc.queryForObject("select count(*) from credential_check_log where checked_at >= ?", Long.class,
+				Timestamp.from(since))).isPositive();
 	}
 
 	@Test
@@ -234,9 +242,9 @@ class CredentialCheckLogTest {
 		assign(RoleName.ADMIN, null);
 		UUID society = society().getId();
 		for (String reason : new String[] {"X".repeat(500), null, "", "has spaces and z1234567", "lower_case"}) {
-			checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, reason, user.getId(), society, null);
+			checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, reason, society, null);
 		}
-		checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, "CREDENTIAL_REVOKED", user.getId(), society, null);
+		checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, "CREDENTIAL_REVOKED", society, null);
 
 		search("/admin/credential-checks?societyId=" + society).andExpect(jsonPath("$.totalElements").value(6));
 		search("/admin/credential-checks?societyId=" + society + "&size=1")
@@ -284,7 +292,7 @@ class CredentialCheckLogTest {
 
 		// A null action makes the write fail, as a database error would
 		org.junit.jupiter.api.Assertions.assertDoesNotThrow(() ->
-				checkLog.record(null, CredentialCheckResult.REFUSED, raw, user.getId(), null, null));
+				checkLog.record(null, CredentialCheckResult.REFUSED, raw, null, null));
 
 		assertThat(output.getOut()).contains("event=credential_check_log_failed").contains("reason=UNKNOWN")
 				.doesNotContain(raw).doesNotContain(zid);

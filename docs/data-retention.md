@@ -1,7 +1,7 @@
 # Portal data retention and deletion (H18CBANANA-71)
 
-Status: **draft for team agreement.** The client's answers (Minghao Cai, relayed by Agam) are quoted below.
-Nothing here is implemented yet, and nothing in this file claims a policy was approved by the team or the client.
+Status: **draft for team agreement.** Two parts are implemented (section 4). The client's answers (Minghao Cai, relayed by Agam) are quoted below.
+Nothing in this file claims a policy was approved by the team or the client.
 Provider-side session retention is a separate question (#66).
 
 ## 1. What the client said
@@ -47,18 +47,25 @@ Provider-side session retention is a separate question (#66).
 6. **Counts have no home.** There is no table that keeps per-society membership counts or per-event attendance totals once the named rows are gone.
 7. **Deleting a membership has dependants.** Issuance jobs, attempts, renewals, applications and verification results reference it, and the vote eligible count is frozen on `votes` so it survives.
 
-## 4. Proposed behaviour (to agree, then implement)
+## 4. Behaviour
 
-| Rule | Behaviour | Configuration |
+| Rule | Behaviour | Status |
 |---|---|---|
-| Ended membership | When a membership has been ended (expired or revoked) longer than the retention period, add it to a per-society count, then delete the membership and its dependants. A later join creates a new membership. | `unswsoc.retention.membership-after-end`, default 12 months (the client's "about 12 months") |
-| Named attendance | After the retention period, write the per-event total, then clear the named rows. | `unswsoc.retention.attendance-named-for`, **no default**. The job stays off until a value is set. |
-| Credential check log | Remove personal linkage. Preferred: stop storing `user_id`. | Migration, no setting |
-| Ballots | Keep results. Rewrite a closed vote's ballots in one shuffled transaction so no row ordering or `xmin` reflects who voted first. Document that this narrows the link, it does not make it impossible. | Runs when a vote closes |
-| Suspended society | No retention job touches it. | Guard in every job |
-| Closed society | Mark closed, revoke active credentials, end every membership on that date, then the ended-membership rule applies. | New status, depends on #76 for the provider part |
+| Ended membership | When a membership has been ended (expired, or revoked) for more than the retention period, count it per society and year in `ended_membership_counts`, then delete the membership with its issuance and renewal records. A later application creates a new membership. Suspended societies are skipped. Revoked memberships with no recorded revoke time are skipped, because when they ended is unknown. Applications and registrations are not removed. Off unless `RETENTION_ENDED_MEMBERSHIPS_ENABLED=true`; period `RETENTION_ENDED_MEMBERSHIPS_MONTHS`, default 12. | **Implemented** (`MembershipRetentionService`, V18) |
+| Credential check log | No user is stored. V17 cleared the existing values and dropped the column. This one migration is the only authorised change to existing entries. Old row versions stay in storage until PostgreSQL vacuums the table, and in any earlier backup. | **Implemented** (V17) |
+| Named attendance | After the retention period, write the per-event total, then clear the named rows. **No default period:** the job stays off until a number is set. | Future work (D1) |
+| Ballots | Keep results. Rewrite a closed vote's ballots in one shuffled transaction so row order and `xmin` do not reflect who voted first. This narrows the link, it does not make it impossible. | Future work (D3) |
+| Suspended society | No retention job touches it. | Implemented for the membership job |
+| Closed society | Mark closed, revoke active credentials, end every membership on that date, then the ended-membership rule applies. | Future work (D4, needs #76) |
+| Applications, registrations, role assignments | Not covered by the client's answer. Kept. | Open |
 
-Every job is **off unless configured**, runs on one schedule that is safe on several backends, only deletes inside a transaction together with the matching count, writes a log line with counts only, and is covered by tests for the happy path, a suspended society, a failure that rolls back, and a re-run that changes nothing.
+The membership job removes each batch and records its counts in one transaction, so a failure leaves both
+unchanged, and a run can overlap another backend's run. It logs counts only. Tests cover removal and counting, the
+cutoff, months configured, suspended and unknown-end memberships, issuance and renewal records, batches and re-runs,
+a failure rolling back, and a student rejoining afterwards.
+
+If !96 (membership history, V16) merges first, its terms are removed with the membership by its cascade. Eligible
+counts for closed votes are saved on the vote, so they survive.
 
 ## 5. Decisions needed
 
