@@ -10,7 +10,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "My profile", description = "Minimal profile fields controlled by the signed-in student.")
+@Tag(name = "My data", description = "What the portal stores about the signed-in student.")
 @RestController
 public class MyDataController {
 
