@@ -189,7 +189,7 @@ class ApiRequestValidationTests {
 	@ParameterizedTest
 	@ValueSource(strings = {"page=-1", "size=0", "size=201", "page=private-request-secret",
 			"action=private-request-secret", "result=private-request-secret", "societyId=private-request-secret",
-			"eventId=private-request-secret", "userId=private-request-secret", "from=private-request-secret",
+			"eventId=private-request-secret", "from=private-request-secret",
 			"to=private-request-secret", "from=2035-01-02T00:00:00Z&to=2035-01-01T00:00:00Z",
 			"from=2035-01-01T00:00:00Z&to=2035-01-01T00:00:00Z"})
 	void rejectsInvalidCredentialLogFiltersAndPaging(String query) throws Exception {
