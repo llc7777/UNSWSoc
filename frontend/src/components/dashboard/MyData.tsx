@@ -7,6 +7,7 @@ import { DetailRow } from "@/components/shared/DetailRow";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
 import { apiJson } from "@/lib/api";
+import { isRoleName, roleNameLabel } from "@/lib/auth";
 import { formatSydneyDate } from "@/lib/dates";
 import {
   type MyDataResponse,
@@ -25,14 +26,8 @@ const ACCOUNT_STATUSES: Record<string, string> = {
   SUSPENDED: "Suspended",
 };
 
-const ROLE_NAMES: Record<string, string> = {
-  STUDENT: "Student",
-  EXECUTIVE: "Executive",
-  ADMIN: "Portal administrator",
-};
-
 function roleLabel(role: MyDataResponse["roles"][number]) {
-  const name = ROLE_NAMES[role.role] ?? role.role;
+  const name = isRoleName(role.role) ? roleNameLabel(role.role) : role.role;
   const where = role.societyName ? `, ${role.societyName}` : "";
   const title = role.title ? ` (${role.title})` : "";
   return `${name}${where}${title}`;

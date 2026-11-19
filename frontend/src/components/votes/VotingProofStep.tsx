@@ -198,7 +198,7 @@ export function VotingProofStep({
         vote.
       </p>
       <RequestedClaims
-        claims={request?.requestedClaims ?? MEMBERSHIP_CLAIMS}
+        claims={MEMBERSHIP_CLAIMS}
         purpose="To confirm you are a current member who can vote in this ballot. Your ballot is stored separately from who voted."
         headingLevel={4}
         onGrey

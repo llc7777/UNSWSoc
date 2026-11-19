@@ -44,6 +44,11 @@ const ROLE_LABELS: Record<Exclude<HeaderRole, "signed-out">, string> = {
   student: "Student",
 };
 
+/** The label for one role, as the header shows it. */
+export function roleNameLabel(role: RoleName) {
+  return ROLE_LABELS[role.toLowerCase() as Exclude<HeaderRole, "signed-out">];
+}
+
 export function roleLabelFor(roles: RoleName[]) {
   return ROLE_LABELS[headerRoleFor(roles) as Exclude<HeaderRole, "signed-out">];
 }
@@ -51,7 +56,7 @@ export function roleLabelFor(roles: RoleName[]) {
 // null when nobody is signed in (401)
 const ROLE_NAMES: readonly unknown[] = ["STUDENT", "EXECUTIVE", "ADMIN"];
 
-const isRoleName = (value: unknown): value is RoleName =>
+export const isRoleName = (value: unknown): value is RoleName =>
   ROLE_NAMES.includes(value);
 
 // An optional field is fine when it's missing; when it's there it must be the right type

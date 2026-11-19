@@ -352,7 +352,7 @@ function EventSession({
         </p>
       </section>
       <RequestedClaims
-        claims={request?.requestedClaims ?? MEMBERSHIP_CLAIMS}
+        claims={MEMBERSHIP_CLAIMS}
         purpose="To confirm the attendee is a current member of this society. Attendance shows their existing portal display name."
       />
       {error && <AlertBanner variant="warning" title={error} />}

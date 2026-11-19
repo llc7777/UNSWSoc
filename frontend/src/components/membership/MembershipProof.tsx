@@ -182,7 +182,7 @@ export function MembershipProof({ societyId }: { societyId: string }) {
         }}
       />
       <RequestedClaims
-        claims={request?.requestedClaims ?? MEMBERSHIP_CLAIMS}
+        claims={MEMBERSHIP_CLAIMS}
         purpose="To confirm the student is a current member of this society. It does not ask for their name or student number."
       />
       {error && <AlertBanner variant="warning" title={error} />}
