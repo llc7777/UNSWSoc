@@ -47,6 +47,7 @@ public class MyDataService {
 	private static String countQuery(Kind kind) {
 		return switch (kind) {
 			case MEMBERSHIPS -> "select count(m) from Membership m where m.user.id = :user";
+			case MEMBERSHIP_TERMS -> "select count(t) from MembershipTerm t where t.user.id = :user";
 			case MEMBERSHIP_APPLICATIONS -> "select count(a) from MembershipApplication a where a.applicant.id = :user";
 			case MEMBERSHIP_RENEWALS -> "select count(r) from MembershipRenewal r where r.membership.user.id = :user";
 			case SOCIETY_REQUESTS -> "select count(s) from Society s where s.requestedBy.id = :user";

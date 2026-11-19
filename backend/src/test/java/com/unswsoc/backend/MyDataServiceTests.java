@@ -19,6 +19,7 @@ import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import com.unswsoc.backend.service.MembershipHistory;
 import com.unswsoc.backend.service.MyDataService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,7 @@ class MyDataServiceTests {
 	@Autowired MembershipApplicationRepository applications;
 	@Autowired CredentialVerificationResultRepository verifications;
 	@Autowired ActivityDataSeeder activityDataSeeder;
+	@Autowired MembershipHistory membershipHistory;
 	@Autowired EntityManager entityManager;
 	@Autowired JdbcTemplate jdbc;
 
@@ -58,6 +60,7 @@ class MyDataServiceTests {
 		assertThat(data.account().studentIdentifier()).isEqualTo("z0000001");
 		assertThat(counts(data)).containsAllEntriesOf(Map.of(
 				Kind.MEMBERSHIPS, 1L,
+				Kind.MEMBERSHIP_TERMS, 1L,
 				Kind.MEMBERSHIP_APPLICATIONS, 1L,
 				Kind.MEMBERSHIP_RENEWALS, 0L,
 				Kind.SOCIETY_REQUESTS, 0L,
@@ -101,7 +104,7 @@ class MyDataServiceTests {
 	private void seed() {
 		// The test transaction rolls back every fixture write afterwards.
 		new DataSeeder(users, societies, memberships, roles, assignments, applications, verifications,
-				activityDataSeeder, java.time.Clock.fixed(Instant.parse("2026-11-04T00:00:00Z"), java.time.ZoneOffset.UTC))
+				activityDataSeeder, membershipHistory, java.time.Clock.fixed(Instant.parse("2026-11-04T00:00:00Z"), java.time.ZoneOffset.UTC))
 				.run(new DefaultApplicationArguments(new String[0]));
 		entityManager.flush();
 		entityManager.clear();
