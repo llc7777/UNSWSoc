@@ -298,8 +298,22 @@ function SigningIn({
         </AlertBanner>
       )}
       <div className="grid items-start gap-10 md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] ml-10">
-        {/* Left: Credential Request Panel */}
-        <section className="flex flex-col items-center gap-5 rounded-lg bg-grey-background p-6 text-center">
+        {/* Claims come first so phones and screen readers reach them before the QR code */}
+        <div className="flex max-w-md flex-col gap-3 md:order-2">
+          <RequestedClaims
+            claims={request.requestedClaims}
+            purpose="To confirm you are a current UNSW student and find your portal account."
+          />
+          <AlertBanner
+            variant="info"
+            title="Your raw credential is never stored"
+          >
+            Requested by myUNSW Societies and verified through EDU_VC.
+          </AlertBanner>
+        </div>
+
+        {/* Left on wide screens: Credential Request Panel */}
+        <section className="flex flex-col items-center gap-5 rounded-lg bg-grey-background p-6 text-center md:order-1">
           <h2 className="text-title-3">Scan with your wallet</h2>
           <div className="rounded-md bg-white p-2">
             <QRCodeSVG
@@ -333,20 +347,6 @@ function SigningIn({
             Waiting for your wallet...
           </div>
         </section>
-
-        {/* Right: information requested */}
-        <div className="flex max-w-md flex-col gap-3">
-          <RequestedClaims
-            claims={request.requestedClaims}
-            purpose="To confirm you are a current UNSW student and find your portal account."
-          />
-          <AlertBanner
-            variant="info"
-            title="Your raw credential is never stored"
-          >
-            Requested by myUNSW Societies and verified through EDU_VC.
-          </AlertBanner>
-        </div>
       </div>
     </div>
   );
