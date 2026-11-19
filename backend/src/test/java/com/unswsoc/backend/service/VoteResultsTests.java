@@ -275,7 +275,7 @@ class VoteResultsTests {
 		// Renewing keeps joinedAt, but they weren't a member when the vote closed
 		lapsed.activateRenewal(END_OF_YEAR, java.util.UUID.randomUUID(), "results-lapsed-renewal", NOW);
 		memberships.saveAndFlush(lapsed);
-		history.renewed(lapsed, NOW);
+		history.renewed(lapsed, NOW, NOW);
 
 		assertThat(results.results(member.getId(), chess.getId(), vote.getId()).eligibleVoters()).isEqualTo(2L);
 	}

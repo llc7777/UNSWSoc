@@ -289,7 +289,7 @@ public class MembershipRenewalTransactions {
                 }
                 Instant activated = micros(now);
                 context.member().activateRenewal(renewal.getValidUntil(), renewal.getReplacementReference(), issuance, activated);
-                history.renewed(context.member(), activated);
+                history.renewed(context.member(), activated, dispatch.validFrom());
                 renewal.mark(RenewalStatus.ISSUED, null);
                 memberships.flush();
             }

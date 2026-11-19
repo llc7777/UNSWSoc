@@ -76,7 +76,7 @@ class MembershipHistoryTests {
 		when(terms.findByMembershipIdAndEndedAtIsNull(id)).thenReturn(Optional.of(old));
 		when(membership.getExpiresAt()).thenReturn(newExpiry);
 
-		history.renewed(membership, renewedAt);
+		history.renewed(membership, renewedAt, renewedAt);
 
 		assertThat(old.getEndReason()).isEqualTo(MembershipTermEnd.RENEWED);
 		assertThat(old.getEndedAt()).isEqualTo(renewedAt);
@@ -93,9 +93,25 @@ class MembershipHistoryTests {
 		when(terms.findByMembershipIdAndEndedAtIsNull(id)).thenReturn(Optional.of(old));
 		when(membership.getExpiresAt()).thenReturn(EXPIRES.plus(365, ChronoUnit.DAYS));
 
-		history.renewed(membership, renewedAt);
+		history.renewed(membership, renewedAt, renewedAt);
 
 		assertThat(saved().getMemberSince()).isEqualTo(renewedAt);
+	}
+
+	@Test
+	void renewalSentBeforeExpiryButConfirmedAfterKeepsMemberSince() {
+		MembershipTerm old = term(JOINED, JOINED, EXPIRES);
+		Instant sentAt = EXPIRES.minus(1, ChronoUnit.HOURS);
+		Instant confirmedAt = EXPIRES.plus(1, ChronoUnit.HOURS);
+		when(terms.findByMembershipIdAndEndedAtIsNull(id)).thenReturn(Optional.of(old));
+		when(membership.getExpiresAt()).thenReturn(EXPIRES.plus(365, ChronoUnit.DAYS));
+
+		history.renewed(membership, confirmedAt, sentAt);
+
+		MembershipTerm saved = saved();
+		assertThat(saved.getMemberSince()).isEqualTo(JOINED);
+		// The new term still only starts at confirmation, so the gap itself isn't covered
+		assertThat(saved.getStartedAt()).isEqualTo(confirmedAt);
 	}
 
 	@Test

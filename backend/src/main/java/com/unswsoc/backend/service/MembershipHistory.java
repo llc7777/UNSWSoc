@@ -25,10 +25,10 @@ public class MembershipHistory {
 		terms.save(new MembershipTerm(membership, at, at, membership.getExpiresAt(), at));
 	}
 
-	// Renewal keeps member_since only if the old term still covered this moment, otherwise it's a gap
-	public void renewed(Membership membership, Instant at) {
+	// Renewal keeps member_since if it was sent while the old term was current, even if confirmed after it expired
+	public void renewed(Membership membership, Instant at, Instant sentAt) {
 		MembershipTerm open = terms.findByMembershipIdAndEndedAtIsNull(membership.getId()).orElse(null);
-		Instant since = open != null && open.covers(at) ? open.getMemberSince() : at;
+		Instant since = open != null && open.covers(sentAt) ? open.getMemberSince() : at;
 		endOpen(membership, MembershipTermEnd.RENEWED, at);
 		terms.save(new MembershipTerm(membership, since, at, membership.getExpiresAt(), at));
 	}

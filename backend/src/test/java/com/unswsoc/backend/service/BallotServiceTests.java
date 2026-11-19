@@ -308,7 +308,7 @@ class BallotServiceTests {
 		membership.activateRenewal(END_OF_YEAR.plusSeconds(86_400), java.util.UUID.randomUUID(),
 				"renewed-issuance", NOW);
 		memberships.saveAndFlush(membership);
-		history.renewed(membership, NOW);
+		history.renewed(membership, NOW, NOW);
 
 		assertThatThrownBy(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()))
 				.isInstanceOf(VotingProofRequiredException.class);
@@ -334,7 +334,7 @@ class BallotServiceTests {
 		Membership lapsed = joined(new Membership(returning, chess, MembershipStatus.ACTIVE, JAN, THREE_DAYS_AGO));
 		lapsed.activateRenewal(END_OF_YEAR, java.util.UUID.randomUUID(), "lapsed-renewal", YESTERDAY);
 		memberships.saveAndFlush(lapsed);
-		history.renewed(lapsed, YESTERDAY);
+		history.renewed(lapsed, YESTERDAY, YESTERDAY);
 
 		assertThat(lapsed.getJoinedAt()).isEqualTo(JAN);
 		assertRefused(() -> ballots.requireEligible(returning.getId(), chess.getId(), vote.getId()),
