@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
+import { Button } from "@/components/shared/Button";
 import { DetailRow } from "@/components/shared/DetailRow";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
@@ -11,6 +12,7 @@ import {
   type MyDataResponse,
   RECORD_DETAILS,
   isMyDataResponse,
+  knownRecords,
 } from "@/lib/my-data";
 
 type Load =
@@ -39,6 +41,8 @@ function roleLabel(role: MyDataResponse["roles"][number]) {
 /** What the portal stores about the signed-in student, read from the database each time. */
 export function MyData() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  // Bumped to load again: on retry, and when the student comes back to the tab
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,12 +51,34 @@ export function MyData() {
         if (!cancelled) setLoad({ state: "ready", data });
       })
       .catch(() => {
-        if (!cancelled) setLoad({ state: "error" });
+        // A failed refresh keeps what is already shown
+        if (!cancelled)
+          setLoad((shown) =>
+            shown.state === "ready" ? shown : { state: "error" },
+          );
       });
     return () => {
       cancelled = true;
     };
+  }, [attempt]);
+
+  useEffect(() => {
+    function refreshWhenVisible() {
+      if (document.visibilityState === "visible")
+        setAttempt((count) => count + 1);
+    }
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
   }, []);
+
+  function retry() {
+    setLoad({ state: "loading" });
+    setAttempt((count) => count + 1);
+  }
 
   return (
     <section aria-labelledby="my-data-heading" className="flex flex-col gap-3">
@@ -64,12 +90,12 @@ export function MyData() {
           Records the portal keeps about you as a student and member.
         </p>
       </div>
-      <MyDataBody load={load} />
+      <MyDataBody load={load} onRetry={retry} />
     </section>
   );
 }
 
-function MyDataBody({ load }: { load: Load }) {
+function MyDataBody({ load, onRetry }: { load: Load; onRetry: () => void }) {
   if (load.state === "loading") {
     return (
       <div className="flex justify-center rounded-lg bg-grey-background py-16">
@@ -81,10 +107,15 @@ function MyDataBody({ load }: { load: Load }) {
 
   if (load.state === "error") {
     return (
-      <AlertBanner
-        variant="error"
-        title="We couldn't load the data we store about you. Refresh the page to try again."
-      />
+      <div className="flex flex-col items-start gap-3">
+        <AlertBanner
+          variant="error"
+          title="We couldn't load the data we store about you."
+        />
+        <Button variant="outline" onClick={onRetry}>
+          Try again
+        </Button>
+      </div>
     );
   }
 
@@ -117,7 +148,7 @@ function MyDataBody({ load }: { load: Load }) {
           { header: "Count" },
           { header: "What is kept" },
         ]}
-        rows={records.map((record) => ({
+        rows={knownRecords(records).map((record) => ({
           id: record.kind,
           cells: [
             RECORD_DETAILS[record.kind].label,

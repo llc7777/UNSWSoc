@@ -32,7 +32,8 @@ export type MyDataResponse = {
     createdAt: string;
   };
   roles: { role: string; societyName: string | null; title: string | null }[];
-  records: { kind: RecordKind; count: number }[];
+  /** kind can be one this frontend doesn't know yet; see knownRecords. */
+  records: { kind: string; count: number }[];
 };
 
 /** Plain names for each kind of record, and what each one keeps. */
@@ -84,11 +85,13 @@ const isRole = (value: unknown): value is MyDataResponse["roles"][number] =>
   orNull(isString)(value.societyName) &&
   orNull(isString)(value.title);
 
+const isRecordKind = oneOf(RECORD_KINDS);
+
 const isRecords = (
   value: unknown,
 ): value is MyDataResponse["records"][number] =>
   isObject(value) &&
-  oneOf(RECORD_KINDS)(value.kind) &&
+  isString(value.kind) &&
   typeof value.count === "number" &&
   Number.isInteger(value.count) &&
   value.count >= 0;
@@ -104,5 +107,13 @@ export function isMyDataResponse(value: unknown): value is MyDataResponse {
     isDateString(account.createdAt) &&
     isArrayOf(value.roles, isRole) &&
     isArrayOf(value.records, isRecords)
+  );
+}
+
+/** The records this frontend can describe. A kind added by a newer backend is skipped, not an error. */
+export function knownRecords(records: MyDataResponse["records"]) {
+  return records.filter(
+    (record): record is { kind: RecordKind; count: number } =>
+      isRecordKind(record.kind),
   );
 }

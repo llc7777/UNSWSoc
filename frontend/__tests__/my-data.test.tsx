@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { MyData } from "../src/components/dashboard/MyData";
 import { RECORD_KINDS } from "../src/lib/my-data";
 
@@ -82,9 +89,26 @@ test("shows a stored email when the account has a real one", async () => {
   expect(await screen.findByText("emma@example.test")).toBeDefined();
 });
 
-test("an unexpected answer shows an error instead of a partial list", async () => {
+test("a record kind this page doesn't know yet is skipped, not an error", async () => {
   fetchMock.mockResolvedValue(
-    json(stored({ records: [{ kind: "SECRET_THINGS", count: 1 }] })),
+    json(
+      stored({
+        records: [
+          { kind: "MEMBERSHIPS", count: 1 },
+          { kind: "MEMBERSHIP_TERMS", count: 2 },
+        ],
+      }),
+    ),
+  );
+  render(<MyData />);
+
+  expect(await screen.findByText("Memberships")).toBeDefined();
+  expect(screen.getAllByRole("row")).toHaveLength(2);
+});
+
+test("a malformed answer shows an error with a way to try again", async () => {
+  fetchMock.mockResolvedValueOnce(
+    json(stored({ records: [{ kind: "MEMBERSHIPS", count: -1 }] })),
   );
   render(<MyData />);
 
@@ -92,4 +116,23 @@ test("an unexpected answer shows an error instead of a partial list", async () =
     await screen.findByText(/We couldn't load the data we store about you/),
   ).toBeDefined();
   expect(screen.queryByRole("table")).toBeNull();
+
+  fetchMock.mockResolvedValueOnce(json(stored()));
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("z0000003")).toBeDefined();
+});
+
+test("coming back to the tab loads the latest counts", async () => {
+  fetchMock.mockResolvedValueOnce(json(stored()));
+  render(<MyData />);
+  await screen.findByText("z0000003");
+
+  fetchMock.mockResolvedValueOnce(
+    json(stored({ records: [{ kind: "EVENT_ATTENDANCE", count: 5 }] })),
+  );
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+
+  expect(await screen.findByText("5")).toBeDefined();
 });
