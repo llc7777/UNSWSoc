@@ -30,6 +30,9 @@ public class User {
 	/** Given to accounts created at sign-in until the student chooses a name (H18CBANANA-53). */
 	public static final String PLACEHOLDER_DISPLAY_NAME = "UNSW student";
 
+	/** Domain of the undeliverable email given to accounts created at sign-in. */
+	private static final String PLACEHOLDER_EMAIL_DOMAIN = "@unsw.invalid";
+
 	// Starts with a visible letter (any language), then letters, combining marks, spaces, hyphens, apostrophes or
 	// full stops. No digits, so a zID can't be used.
 	private static final Pattern DISPLAY_NAME = Pattern.compile("\\p{L}[\\p{L}\\p{M} .'\\-]*");
@@ -80,7 +83,7 @@ public class User {
 	 */
 	public static User forStudentId(String studentId) {
 		StudentIdentifier.requireValid(studentId);
-		User user = new User(PLACEHOLDER_DISPLAY_NAME, UUID.randomUUID() + "@unsw.invalid", UserStatus.ACTIVE);
+		User user = new User(PLACEHOLDER_DISPLAY_NAME, UUID.randomUUID() + PLACEHOLDER_EMAIL_DOMAIN, UserStatus.ACTIVE);
 		user.studentId = studentId;
 		return user;
 	}
@@ -96,6 +99,11 @@ public class User {
 
 	public void setStatus(UserStatus status) {
 		this.status = Objects.requireNonNull(status, "status is required");
+	}
+
+	/** Whether the email is the sign-in placeholder rather than a real address. */
+	public boolean hasPlaceholderEmail() {
+		return email.endsWith(PLACEHOLDER_EMAIL_DOMAIN);
 	}
 
 	/** Whether the student still has the sign-in placeholder and should choose a name. */

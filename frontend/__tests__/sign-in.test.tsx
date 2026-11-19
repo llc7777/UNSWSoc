@@ -79,6 +79,12 @@ test("shows the QR code, requested claims and the simulated wallet link", async 
   expect(await screen.findByTitle("Sign-in QR code")).toBeDefined();
   expect(screen.getByText("Student identifier")).toBeDefined();
   expect(screen.getByText("Current enrolment status")).toBeDefined();
+  // Before the QR code in reading order, not only side by side on wide screens
+  const claims = screen.getByRole("region", { name: "Information requested" });
+  const qr = screen.getByTitle("Sign-in QR code");
+  expect(
+    claims.compareDocumentPosition(qr) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   const wallet = screen.getByRole("link", { name: "Open simulated wallet" });
   expect(wallet.getAttribute("href")).toBe("/simulated-wallet/req-1");
 });
@@ -297,39 +303,46 @@ test("a slow start with matching clocks keeps the full countdown", async () => {
 }, 15_000);
 
 // H18CBANANA-56 review: a stalled result check must not hold the page at 00:00
-test.each(["headers", "body"])("a result check stalled at %s past the deadline ends on the expired screen", async (stage) => {
-  let resultCalls = 0;
-  backend({
-    "/api/auth/me": signedOut,
-    "/api/auth/csrf": () => new Response(null, { status: 204 }),
-    "/api/auth/signin/start": () => startResponse(-1000),
-    "/api/auth/signin/result": (init) => {
-      resultCalls += 1;
-      // Either the response headers or its body stalls until the page's timeout.
-      const stalled = <T,>() => new Promise<T>((_, reject) => {
-        init?.signal?.addEventListener("abort", () =>
-          reject(new DOMException("The operation timed out.", "TimeoutError")),
-        );
-      });
-      if (stage === "headers") return stalled<Response>();
-      const response = json({});
-      vi.spyOn(response, "json").mockImplementation(() => stalled<unknown>());
-      return response;
-    },
-  });
-  renderSignIn();
+test.each(["headers", "body"])(
+  "a result check stalled at %s past the deadline ends on the expired screen",
+  async (stage) => {
+    let resultCalls = 0;
+    backend({
+      "/api/auth/me": signedOut,
+      "/api/auth/csrf": () => new Response(null, { status: 204 }),
+      "/api/auth/signin/start": () => startResponse(-1000),
+      "/api/auth/signin/result": (init) => {
+        resultCalls += 1;
+        // Either the response headers or its body stalls until the page's timeout.
+        const stalled = <T,>() =>
+          new Promise<T>((_, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(
+                new DOMException("The operation timed out.", "TimeoutError"),
+              ),
+            );
+          });
+        if (stage === "headers") return stalled<Response>();
+        const response = json({});
+        vi.spyOn(response, "json").mockImplementation(() => stalled<unknown>());
+        return response;
+      },
+    });
+    renderSignIn();
 
-  expect(
-    await screen.findByText(
-      "This sign-in request has expired",
-      {},
-      { timeout: 9000 },
-    ),
-  ).toBeDefined();
-  expect(screen.getByRole("button", { name: "Start again" })).toBeDefined();
-  // Still one request in flight at a time
-  expect(resultCalls).toBe(1);
-}, 15_000);
+    expect(
+      await screen.findByText(
+        "This sign-in request has expired",
+        {},
+        { timeout: 9000 },
+      ),
+    ).toBeDefined();
+    expect(screen.getByRole("button", { name: "Start again" })).toBeDefined();
+    // Still one request in flight at a time
+    expect(resultCalls).toBe(1);
+  },
+  15_000,
+);
 
 const returningUser = () =>
   json({

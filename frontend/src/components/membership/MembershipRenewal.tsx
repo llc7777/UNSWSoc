@@ -7,8 +7,10 @@ import { QRCodeSVG } from "qrcode.react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { PageHeading } from "@/components/shared/PageHeading";
+import { IssuedClaims } from "@/components/shared/IssuedClaims";
 import { formatSydneyDate } from "@/lib/dates";
 import { ApiError } from "@/lib/api";
+import { MEMBERSHIP_CLAIMS } from "@/lib/membership-proof";
 import {
   loadRenewalEligibility,
   renewalAction,
@@ -303,6 +305,11 @@ function RenewalFlow({ details }: { details: RenewalEligibility }) {
                   ? "Simulated renewal offer"
                   : "Collect your replacement credential"}
               </h3>
+              <IssuedClaims
+                claims={MEMBERSHIP_CLAIMS}
+                headingLevel={4}
+                simulated={current.simulated}
+              />
               <QRCodeSVG
                 value={current.walletUri}
                 size={220}

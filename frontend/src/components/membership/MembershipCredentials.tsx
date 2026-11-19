@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Button } from "@/components/shared/Button";
+import { IssuedClaims } from "@/components/shared/IssuedClaims";
 import { PageHeading } from "@/components/shared/PageHeading";
 import { apiFetch } from "@/lib/api";
+import { MEMBERSHIP_CLAIMS } from "@/lib/membership-proof";
 
 type Credential = {
   jobId: string;
@@ -73,6 +75,7 @@ export function MembershipCredentials() {
           {credential.state === "WAITING_FOR_HOLDER" && !credential.canStart && credential.eligibility === "ELIGIBLE" && (
             <p>Wallet issuance is not available for this session. Sign in again with your receiving wallet, or contact the team.</p>
           )}
+          {credential.walletUri && <IssuedClaims claims={MEMBERSHIP_CLAIMS} simulated={credential.simulated} />}
           {credential.walletUri && !credential.simulated && (
             <>
               <QRCodeSVG value={credential.walletUri} size={220} title={`${credential.societyName} credential offer`} />

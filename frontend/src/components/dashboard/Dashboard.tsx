@@ -15,6 +15,7 @@ import { idleMinutes, minutesLabel } from "@/lib/session";
 import type { ApplicationResponse, ApplicationStatus } from "@/lib/types";
 import { MyEvents } from "@/components/events/MyEvents";
 import { ExecutiveEventLinks } from "./ExecutiveEventLinks";
+import { MyData } from "./MyData";
 import { MyMemberships } from "./MyMemberships";
 
 type Load =
@@ -71,6 +72,7 @@ export function Dashboard() {
           <MyMemberships />
           <MyEvents />
           <Applications load={load} />
+          <MyData />
         </div>
 
         <div className="flex flex-col gap-4">
