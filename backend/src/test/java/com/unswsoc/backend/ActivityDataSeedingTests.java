@@ -48,6 +48,7 @@ import com.unswsoc.backend.repository.VoteBallotRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
 import com.unswsoc.backend.repository.VoteParticipationRepository;
 import com.unswsoc.backend.repository.VoteRepository;
+import com.unswsoc.backend.service.MembershipHistory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -79,6 +80,8 @@ class ActivityDataSeedingTests {
 	private SocietyRepository societies;
 	@Autowired
 	private MembershipRepository memberships;
+	@Autowired
+	private MembershipHistory membershipHistory;
 	@Autowired
 	private RoleRepository roles;
 	@Autowired
@@ -405,7 +408,7 @@ class ActivityDataSeedingTests {
 	private void seed() {
 		// The outer test transaction rolls back all fixture writes after each test.
 		new DataSeeder(users, societies, memberships, roles, assignments, applications, verifications,
-				activityDataSeeder, java.time.Clock.fixed(Instant.parse("2026-11-04T00:00:00Z"), java.time.ZoneOffset.UTC))
+				activityDataSeeder, membershipHistory, java.time.Clock.fixed(Instant.parse("2026-11-04T00:00:00Z"), java.time.ZoneOffset.UTC))
 				.run(new DefaultApplicationArguments(new String[0]));
 		entityManager.flush();
 		entityManager.clear();

@@ -18,6 +18,7 @@ import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
 import com.unswsoc.backend.repository.VoteRepository;
+import com.unswsoc.backend.service.MembershipHistory;
 import com.unswsoc.backend.vc.SimulatedOutcome;
 import com.unswsoc.backend.vc.SimulatedVcPlatformClient;
 import jakarta.servlet.http.Cookie;
@@ -80,6 +81,7 @@ class VotingIntegrationTests {
     @Autowired private UserRepository users;
     @Autowired private SocietyRepository societies;
     @Autowired private MembershipRepository memberships;
+    @Autowired private MembershipHistory history;
     @Autowired private VoteRepository votes;
     @Autowired private VoteOptionRepository options;
     @Autowired private RedisMembershipProofStore store;
@@ -426,8 +428,11 @@ class VotingIntegrationTests {
     }
 
     private Membership membership(User user, Society club) {
-        return memberships.save(new Membership(user, club, MembershipStatus.ACTIVE,
+        Membership saved = memberships.save(new Membership(user, club, MembershipStatus.ACTIVE,
                 Instant.now().minus(30, ChronoUnit.DAYS), Instant.now().plus(30, ChronoUnit.DAYS)));
+        // Record history like a real approval, or the member fails the cut-off check
+        history.joined(saved);
+        return saved;
     }
 
     private Vote vote(Society club) {

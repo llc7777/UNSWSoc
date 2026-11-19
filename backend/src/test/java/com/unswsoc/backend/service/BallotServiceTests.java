@@ -51,7 +51,7 @@ import org.springframework.context.annotation.Primary;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(BallotService.class)
+@Import({BallotService.class, MembershipHistory.class})
 class BallotServiceTests {
 
 	private static final Instant NOW = Instant.parse("2026-10-12T02:00:00Z");
@@ -90,6 +90,9 @@ class BallotServiceTests {
 	private MembershipRepository memberships;
 
 	@Autowired
+	private MembershipHistory history;
+
+	@Autowired
 	private VoteRepository votes;
 
 	@Autowired
@@ -122,7 +125,7 @@ class BallotServiceTests {
 	void openVote() {
 		chess = society("Ballot Chess Club");
 		member = user("Ballot Member");
-		memberships.save(new Membership(member, chess, MembershipStatus.ACTIVE, JAN, END_OF_YEAR));
+		joined(new Membership(member, chess, MembershipStatus.ACTIVE, JAN, END_OF_YEAR));
 		// Open since yesterday, closes tomorrow, members who joined by last week can vote
 		vote = vote("ballot-president", chess, VoteStatus.OPEN, YESTERDAY, TOMORROW, LAST_WEEK);
 		alex = options.save(new VoteOption(vote, "Alex", 1));
@@ -205,9 +208,9 @@ class BallotServiceTests {
 		User lapsed = user("Ballot Lapsed");
 		User revoked = user("Ballot Revoked");
 		User early = user("Ballot Early");
-		memberships.save(new Membership(lapsed, chess, MembershipStatus.ACTIVE, JAN, LAST_WEEK));
-		memberships.save(new Membership(revoked, chess, MembershipStatus.REVOKED, JAN, END_OF_YEAR));
-		memberships.save(new Membership(early, chess, MembershipStatus.ACTIVE, TOMORROW, END_OF_YEAR));
+		joined(new Membership(lapsed, chess, MembershipStatus.ACTIVE, JAN, LAST_WEEK));
+		joined(new Membership(revoked, chess, MembershipStatus.REVOKED, JAN, END_OF_YEAR));
+		joined(new Membership(early, chess, MembershipStatus.ACTIVE, TOMORROW, END_OF_YEAR));
 
 		assertRefused(() -> ballots.cast(outsider.getId(), chess.getId(), vote.getId(), alex.getId()),
 				BallotRefusal.NOT_A_MEMBER);
@@ -223,7 +226,7 @@ class BallotServiceTests {
 	@Test
 	void memberWhoJoinedAfterTheCutoffIsRefused() {
 		User newcomer = user("Ballot Newcomer");
-		memberships.save(new Membership(newcomer, chess, MembershipStatus.ACTIVE, THREE_DAYS_AGO, END_OF_YEAR));
+		joined(new Membership(newcomer, chess, MembershipStatus.ACTIVE, THREE_DAYS_AGO, END_OF_YEAR));
 
 		assertRefused(() -> ballots.cast(newcomer.getId(), chess.getId(), vote.getId(), alex.getId()),
 				BallotRefusal.JOINED_AFTER_CUTOFF);
@@ -305,6 +308,7 @@ class BallotServiceTests {
 		membership.activateRenewal(END_OF_YEAR.plusSeconds(86_400), java.util.UUID.randomUUID(),
 				"renewed-issuance", NOW);
 		memberships.saveAndFlush(membership);
+		history.renewed(membership, NOW, NOW);
 
 		assertThatThrownBy(() -> ballots.cast(member.getId(), chess.getId(), vote.getId(), alex.getId()))
 				.isInstanceOf(VotingProofRequiredException.class);
@@ -325,12 +329,32 @@ class BallotServiceTests {
 	}
 
 	@Test
+	void renewingAfterALapseStartsANewRunEvenThoughJoinedAtIsKept() {
+		User returning = user("Ballot Lapsed Renewer");
+		Membership lapsed = joined(new Membership(returning, chess, MembershipStatus.ACTIVE, JAN, THREE_DAYS_AGO));
+		lapsed.activateRenewal(END_OF_YEAR, java.util.UUID.randomUUID(), "lapsed-renewal", YESTERDAY);
+		memberships.saveAndFlush(lapsed);
+		history.renewed(lapsed, YESTERDAY, YESTERDAY);
+
+		assertThat(lapsed.getJoinedAt()).isEqualTo(JAN);
+		assertRefused(() -> ballots.requireEligible(returning.getId(), chess.getId(), vote.getId()),
+				BallotRefusal.JOINED_AFTER_CUTOFF);
+	}
+
+	@Test
 	void requireEligibleRefusesBeforeAnyWalletStep() {
 		User newcomer = user("Ballot Late Joiner");
-		memberships.save(new Membership(newcomer, chess, MembershipStatus.ACTIVE, THREE_DAYS_AGO, END_OF_YEAR));
+		joined(new Membership(newcomer, chess, MembershipStatus.ACTIVE, THREE_DAYS_AGO, END_OF_YEAR));
 
 		assertThat(ballots.requireEligible(member.getId(), chess.getId(), vote.getId()).getId()).isEqualTo(vote.getId());
 		assertRefused(() -> ballots.requireEligible(newcomer.getId(), chess.getId(), vote.getId()),
 				BallotRefusal.JOINED_AFTER_CUTOFF);
+	}
+
+	// Saves the membership with its history, as approving an application would
+	private Membership joined(Membership membership) {
+		Membership saved = memberships.save(membership);
+		history.joined(saved);
+		return saved;
 	}
 }

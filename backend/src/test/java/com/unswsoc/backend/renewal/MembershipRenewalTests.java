@@ -29,6 +29,7 @@ import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import com.unswsoc.backend.service.MembershipHistory;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
@@ -64,7 +65,7 @@ import org.springframework.web.server.ResponseStatusException;
 /** Committed PostgreSQL state and independent transactions exercise rotation, retries and concurrent doors. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({MembershipRenewalTransactions.class, MembershipRenewalService.class, MembershipInitialIssuanceService.class})
+@Import({MembershipRenewalTransactions.class, MembershipRenewalService.class, MembershipInitialIssuanceService.class, MembershipHistory.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class MembershipRenewalTests {
     private static final Instant NOW = Instant.parse("2026-11-04T04:00:00Z");

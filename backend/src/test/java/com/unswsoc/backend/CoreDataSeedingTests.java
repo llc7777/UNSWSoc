@@ -37,6 +37,7 @@ import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import com.unswsoc.backend.service.MembershipHistory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,6 +66,8 @@ class CoreDataSeedingTests {
 	private SocietyRepository societies;
 	@Autowired
 	private MembershipRepository memberships;
+	@Autowired
+	private MembershipHistory membershipHistory;
 	@Autowired
 	private RoleRepository roles;
 	@Autowired
@@ -354,7 +357,7 @@ class CoreDataSeedingTests {
 	private void seed() throws Exception {
 		// Manual execution stays inside the test transaction, so fixture writes always roll back.
 		new DataSeeder(users, societies, memberships, roles, assignments, applications, verifications,
-				activityDataSeeder, java.time.Clock.fixed(Instant.parse("2026-11-04T00:00:00Z"), java.time.ZoneOffset.UTC))
+				activityDataSeeder, membershipHistory, java.time.Clock.fixed(Instant.parse("2026-11-04T00:00:00Z"), java.time.ZoneOffset.UTC))
 				.run(new DefaultApplicationArguments(new String[0]));
 		entityManager.flush();
 		entityManager.clear();

@@ -53,7 +53,7 @@ import jakarta.persistence.EntityManager;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({MembershipReviewService.class, AccessPolicy.class})
+@Import({MembershipReviewService.class, AccessPolicy.class, MembershipHistory.class})
 class MembershipReviewTests {
 
 	private static final Instant NOW = Instant.parse("2026-10-12T02:00:00Z");

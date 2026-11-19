@@ -35,6 +35,7 @@ import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.service.BallotService;
+import com.unswsoc.backend.service.MembershipHistory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -58,12 +59,13 @@ class VotingProofServiceTest {
 	private final RedisVotingProofs proofs = mock(RedisVotingProofs.class);
 	private final BallotService ballots = mock(BallotService.class);
 	private final MembershipRepository memberships = mock(MembershipRepository.class);
+	private final MembershipHistory history = mock(MembershipHistory.class);
 	private final UserRepository users = mock(UserRepository.class);
 	private final CredentialCheckLog checkLog = mock(CredentialCheckLog.class);
 	private final CredentialVerificationResultRepository verifications =
 			mock(CredentialVerificationResultRepository.class);
 	private final VotingProofService service = new VotingProofService(SIMULATED, store, provider, proofs, ballots,
-			memberships, users, verifications, TransactionOperations.withoutTransaction(), checkLog,
+			memberships, history, users, verifications, TransactionOperations.withoutTransaction(), checkLog,
 			Clock.fixed(NOW, ZoneOffset.UTC));
 
 	private final UUID savedProof = UUID.randomUUID();
@@ -78,6 +80,9 @@ class VotingProofServiceTest {
 		when(saved.getId()).thenReturn(savedProof);
 		when(verifications.save(any())).thenReturn(saved);
 		when(users.getReferenceById(VOTER)).thenReturn(mock(User.class));
+		// A mock doesn't read history, so answer as a single unbroken run from joinedAt would
+		when(history.memberSinceBy(any(), any(), any())).thenAnswer(call ->
+				!call.<Membership>getArgument(0).getJoinedAt().isAfter(call.getArgument(2)));
 	}
 
 	static RedisMembershipProofStore.Claim answered(String outcome) {
@@ -220,9 +225,23 @@ class VotingProofServiceTest {
 	}
 
 	@Test
+	void aRealVotingCheckAsksOnlyForTheMembershipClaims() {
+		VotingProofService real = new VotingProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider,
+				proofs, ballots, memberships, history, users, verifications, TransactionOperations.withoutTransaction(), checkLog,
+				Clock.fixed(NOW, ZoneOffset.UTC));
+		when(store.start(eq(VOTER), eq(VOTE), any(), any()))
+				.thenReturn(new RedisMembershipProofStore.Allocation("fence", null));
+		when(provider.start(any(), eq(NOW))).thenReturn(new CredWorksMembershipProofClient.Created("session",
+				"capability", java.net.URI.create("openid4vp://authorize"), NOW.plusSeconds(120)));
+
+		assertThat(real.start(VOTER, SOCIETY, VOTE).requestedClaims())
+				.containsExactly("membership_id", "society_id", "member");
+	}
+
+	@Test
 	void realModeCannotSimulate() {
 		VotingProofService real = new VotingProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider,
-				proofs, ballots, memberships, users, verifications, TransactionOperations.withoutTransaction(), checkLog,
+				proofs, ballots, memberships, history, users, verifications, TransactionOperations.withoutTransaction(), checkLog,
 				Clock.fixed(NOW, ZoneOffset.UTC));
 
 		assertThatThrownBy(() -> real.simulate(VOTER, SOCIETY, VOTE, REQUEST, MembershipProofService.Outcome.VALID))

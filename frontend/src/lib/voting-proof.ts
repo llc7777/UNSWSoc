@@ -1,8 +1,9 @@
 import { apiFetch } from "./api";
-import type {
-  MembershipProofRequest,
-  MembershipProofResult,
-  SimulationOutcome,
+import {
+  asksForMembershipClaims,
+  type MembershipProofRequest,
+  type MembershipProofResult,
+  type SimulationOutcome,
 } from "./membership-proof";
 
 // The voter's own membership check before a ballot (H18CBANANA-27). Same shapes as the executive check.
@@ -58,7 +59,8 @@ export async function startVotingProof(
     typeof value.simulated !== "boolean" ||
     typeof value.expiresAt !== "string" ||
     !Number.isFinite(Date.parse(value.expiresAt)) ||
-    !safeWalletUri(value.walletUri, value.simulated)
+    !safeWalletUri(value.walletUri, value.simulated) ||
+    !asksForMembershipClaims(value.requestedClaims)
   )
     throw new Error("Invalid voting proof request");
   return value as MembershipProofRequest;

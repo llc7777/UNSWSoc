@@ -1,6 +1,6 @@
 import { apiFetch } from "./api";
 import {
-  MEMBERSHIP_CLAIMS,
+  asksForMembershipClaims,
   type MembershipProofRequest,
   type SimulationOutcome,
 } from "./membership-proof";
@@ -129,7 +129,6 @@ export async function startEventCheckIn(
     signal,
     "POST",
   );
-  const claims = object(value) ? value.requestedClaims : undefined;
   if (
     !object(value) ||
     typeof value.requestId !== "string" ||
@@ -137,9 +136,7 @@ export async function startEventCheckIn(
     typeof value.simulated !== "boolean" ||
     !date(value.expiresAt) ||
     !safeWalletUri(value.walletUri, value.simulated) ||
-    !Array.isArray(claims) ||
-    claims.length !== MEMBERSHIP_CLAIMS.length ||
-    !MEMBERSHIP_CLAIMS.every((claim) => claims.includes(claim))
+    !asksForMembershipClaims(value.requestedClaims)
   )
     throw new Error("Invalid event check-in request");
   return value as EventCheckInRequest;

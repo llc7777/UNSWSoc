@@ -13,6 +13,7 @@ import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import com.unswsoc.backend.service.MembershipHistory;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -29,7 +30,8 @@ class DataSeederActivationTests {
 			.withBean(RoleAssignmentRepository.class, () -> mock(RoleAssignmentRepository.class))
 			.withBean(MembershipApplicationRepository.class, () -> mock(MembershipApplicationRepository.class))
 			.withBean(CredentialVerificationResultRepository.class,
-					() -> mock(CredentialVerificationResultRepository.class));
+					() -> mock(CredentialVerificationResultRepository.class))
+			.withBean(MembershipHistory.class, () -> mock(MembershipHistory.class));
 
 	@Test
 	void seedRequiresExplicitEnablementInDevProfile() {

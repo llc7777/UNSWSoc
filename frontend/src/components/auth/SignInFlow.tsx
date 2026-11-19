@@ -7,9 +7,9 @@ import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { DetailRow } from "@/components/shared/DetailRow";
 import { PageHeading } from "@/components/shared/PageHeading";
+import { RequestedClaims } from "@/components/shared/RequestedClaims";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
-import { TextTile } from "@/components/shared/TextTile";
 import { ApiResponseError, apiFetch, readJson } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatSydneyDate } from "@/lib/dates";
@@ -42,13 +42,6 @@ const REFUSALS: Record<string, string> = {
 };
 
 const DEFAULT_REFUSAL = "Your credential could not be verified.";
-
-// Friendly names for the claims in PresentationProfile.STUDENT_SIGN_IN (backend)
-const CLAIM_LABELS: Record<string, string> = {
-  enrolled: "Current enrolment status",
-  student_id: "Student identifier",
-  institution_id: "Institution",
-};
 
 type PollResult =
   | { kind: "pending" }
@@ -148,17 +141,6 @@ async function pollResult(
     return { kind: "refused", code: body?.code };
   }
   throw new Error(`Unexpected sign-in status ${response.status}`);
-}
-
-function claimLabel(claim: string) {
-  if (CLAIM_LABELS[claim] !== undefined) {
-    return CLAIM_LABELS[claim];
-  }
-  const words = claim
-    .replace(/[_.-]+/g, " ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function formatTime(msLeft: number) {
@@ -316,8 +298,22 @@ function SigningIn({
         </AlertBanner>
       )}
       <div className="grid items-start gap-10 md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] ml-10">
-        {/* Left: Credential Request Panel */}
-        <section className="flex flex-col items-center gap-5 rounded-lg bg-grey-background p-6 text-center">
+        {/* Claims come first so phones and screen readers reach them before the QR code */}
+        <div className="flex max-w-md flex-col gap-3 md:order-2">
+          <RequestedClaims
+            claims={request.requestedClaims}
+            purpose="To confirm you are a current UNSW student and find your portal account."
+          />
+          <AlertBanner
+            variant="info"
+            title="Your raw credential is never stored"
+          >
+            Requested by myUNSW Societies and verified through EDU_VC.
+          </AlertBanner>
+        </div>
+
+        {/* Left on wide screens: Credential Request Panel */}
+        <section className="flex flex-col items-center gap-5 rounded-lg bg-grey-background p-6 text-center md:order-1">
           <h2 className="text-title-3">Scan with your wallet</h2>
           <div className="rounded-md bg-white p-2">
             <QRCodeSVG
@@ -351,23 +347,6 @@ function SigningIn({
             Waiting for your wallet...
           </div>
         </section>
-
-        {/* Right: information requested */}
-        <div className="flex max-w-md flex-col gap-3">
-          <TextTile title="Information requested" className="self-start">
-            Only these {request.requestedClaims.length} claims are requested.
-            Nothing else in your credential is shared.
-          </TextTile>
-          {request.requestedClaims.map((claim) => (
-            <DetailRow key={claim} variant="claim" label={claimLabel(claim)} />
-          ))}
-          <AlertBanner
-            variant="info"
-            title="Your raw credential is never stored"
-          >
-            Requested by myUNSW Societies and verified through EDU_VC.
-          </AlertBanner>
-        </div>
       </div>
     </div>
   );

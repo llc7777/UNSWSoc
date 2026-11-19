@@ -29,6 +29,7 @@ import com.unswsoc.backend.exception.NotSocietyMemberException;
 import com.unswsoc.backend.exception.VoteNotFoundException;
 import com.unswsoc.backend.exception.VoteResultsNotReadyException;
 import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.MembershipTermRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
@@ -51,7 +52,7 @@ import org.springframework.context.annotation.Primary;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(VoteResultsService.class)
+@Import({VoteResultsService.class, MembershipHistory.class})
 class VoteResultsTests {
 
 	private static final Instant NOW = Instant.parse("2026-10-12T02:00:00Z");
@@ -82,6 +83,12 @@ class VoteResultsTests {
 
 	@Autowired
 	private MembershipRepository memberships;
+
+	@Autowired
+	private MembershipHistory history;
+
+	@Autowired
+	private MembershipTermRepository terms;
 
 	@Autowired
 	private RoleRepository roleTypes;
@@ -118,8 +125,8 @@ class VoteResultsTests {
 		executive = user("Results Executive");
 		member = user("Results Member");
 		outsider = user("Results Outsider");
-		memberships.save(new Membership(executive, chess, MembershipStatus.ACTIVE, JAN, END_OF_YEAR));
-		memberships.save(new Membership(member, chess, MembershipStatus.ACTIVE, JAN, END_OF_YEAR));
+		joined(new Membership(executive, chess, MembershipStatus.ACTIVE, JAN, END_OF_YEAR));
+		joined(new Membership(member, chess, MembershipStatus.ACTIVE, JAN, END_OF_YEAR));
 		Role role = roleTypes.findById(RoleName.EXECUTIVE)
 				.orElseGet(() -> roleTypes.save(new Role(RoleName.EXECUTIVE)));
 		roles.save(new RoleAssignment(executive, role, chess, "President"));
@@ -192,11 +199,11 @@ class VoteResultsTests {
 		Vote vote = vote("results-turnout", chess, VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
 		VoteOption alex = option(vote, "Alex", 1);
 		// Joined after the cut-off: a current member, but never eligible for this vote
-		memberships.save(new Membership(user("Results Late Joiner"), chess, MembershipStatus.ACTIVE, YESTERDAY,
+		joined(new Membership(user("Results Late Joiner"), chess, MembershipStatus.ACTIVE, YESTERDAY,
 				END_OF_YEAR));
 		// Voted, then the membership ended before the close: still counted, so turnout can't pass 100%
 		User leaver = user("Results Leaver");
-		memberships.save(new Membership(leaver, chess, MembershipStatus.ACTIVE, JAN, LAST_WEEK.plusSeconds(86_400)));
+		joined(new Membership(leaver, chess, MembershipStatus.ACTIVE, JAN, LAST_WEEK.plusSeconds(86_400)));
 		ballotBy(alex, member);
 		ballotBy(alex, leaver);
 
@@ -222,7 +229,7 @@ class VoteResultsTests {
 	void nonMemberAndLapsedMemberAreRefused() {
 		Vote vote = vote("results-private", chess, VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
 		User lapsed = user("Results Lapsed");
-		memberships.save(new Membership(lapsed, chess, MembershipStatus.ACTIVE, JAN, LAST_WEEK));
+		joined(new Membership(lapsed, chess, MembershipStatus.ACTIVE, JAN, LAST_WEEK));
 
 		assertThatThrownBy(() -> results.results(outsider.getId(), chess.getId(), vote.getId()))
 				.isInstanceOf(NotSocietyMemberException.class);
@@ -234,7 +241,7 @@ class VoteResultsTests {
 	void memberWhoseTermHasNotStartedIsRefused() {
 		Vote vote = vote("results-early-member", chess, VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
 		User early = user("Results Early Member");
-		memberships.save(new Membership(early, chess, MembershipStatus.ACTIVE, TOMORROW, END_OF_YEAR));
+		joined(new Membership(early, chess, MembershipStatus.ACTIVE, TOMORROW, END_OF_YEAR));
 
 		assertThatThrownBy(() -> results.results(early.getId(), chess.getId(), vote.getId()))
 				.isInstanceOf(NotSocietyMemberException.class);
@@ -245,17 +252,32 @@ class VoteResultsTests {
 		Vote vote = vote("results-fixed-count", chess, VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
 		ballotBy(option(vote, "Alex", 1), member);
 		// Eligible when the vote closed, but didn't vote
-		Membership abstainer = memberships.save(new Membership(user("Results Abstainer"), chess,
+		Membership abstainer = joined(new Membership(user("Results Abstainer"), chess,
 				MembershipStatus.ACTIVE, JAN, END_OF_YEAR));
 		assertThat(results.results(member.getId(), chess.getId(), vote.getId()).eligibleVoters()).isEqualTo(3L);
 
 		// Renewing after the close moves joinedAt past the cut-off, which used to drop them from this vote
 		abstainer.renew(NOW, END_OF_YEAR);
 		memberships.saveAndFlush(abstainer);
+		history.joined(abstainer);
 
 		VoteResultsResponse response = results.results(member.getId(), chess.getId(), vote.getId());
 		assertThat(response.eligibleVoters()).isEqualTo(3L);
 		assertThat(response.turnout()).isCloseTo(1.0 / 3, within(0.0001));
+	}
+
+	@Test
+	void memberWhoLapsedBeforeTheCloseIsNotCountedAfterRenewing() {
+		Vote vote = vote("results-lapsed-renewer", chess, VoteStatus.CLOSED, LAST_WEEK, YESTERDAY);
+		option(vote, "Alex", 1);
+		Membership lapsed = joined(new Membership(user("Results Lapsed Renewer"), chess, MembershipStatus.ACTIVE,
+				JAN, LAST_WEEK));
+		// Renewing keeps joinedAt, but they weren't a member when the vote closed
+		lapsed.activateRenewal(END_OF_YEAR, java.util.UUID.randomUUID(), "results-lapsed-renewal", NOW);
+		memberships.saveAndFlush(lapsed);
+		history.renewed(lapsed, NOW, NOW);
+
+		assertThat(results.results(member.getId(), chess.getId(), vote.getId()).eligibleVoters()).isEqualTo(2L);
 	}
 
 	@Test
@@ -289,18 +311,19 @@ class VoteResultsTests {
 		for (boolean scheduled : new boolean[] {true, false}) {
 			Vote pending = vote("results-pending-" + scheduled, chess, VoteStatus.OPEN, LAST_WEEK, YESTERDAY);
 			option(pending, "Alex", 1);
-			MembershipRepository interleaved = org.mockito.Mockito.mock(MembershipRepository.class,
-					org.mockito.AdditionalAnswers.delegatesTo(memberships));
+			MembershipTermRepository interleaved = org.mockito.Mockito.mock(MembershipTermRepository.class,
+					org.mockito.AdditionalAnswers.delegatesTo(terms));
 			org.mockito.Mockito.doAnswer(invocation -> {
 				// The capture already selected this vote; the edit commits before its count write.
 				Vote editing = votes.findById(pending.getId()).orElseThrow();
 				editing.revise(editing.getTitle(), editing.getDescription(), editing.getOpensAt(), TOMORROW,
 						editing.getEligibilityCutoff());
 				votes.saveAndFlush(editing);
-				return memberships.findAllBySocietyId(chess.getId());
-			}).when(interleaved).findAllBySocietyId(chess.getId());
-			VoteResultsService racing = new VoteResultsService(votes, options, tallies, interleaved, roles,
-					participations, Clock.fixed(NOW, ZoneOffset.UTC));
+				return terms.findCovering(invocation.getArgument(0), invocation.getArgument(1));
+			}).when(interleaved).findCovering(org.mockito.ArgumentMatchers.eq(chess.getId()),
+					org.mockito.ArgumentMatchers.any());
+			VoteResultsService racing = new VoteResultsService(votes, options, tallies, memberships, interleaved,
+					roles, participations, Clock.fixed(NOW, ZoneOffset.UTC));
 			if (scheduled) {
 				assertThat(racing.recordClosedVotes()).isZero();
 			} else {
@@ -357,5 +380,12 @@ class VoteResultsTests {
 				.isInstanceOf(VoteNotFoundException.class);
 		assertThatThrownBy(() -> results.results(executive.getId(), chess.getId(), other.getId()))
 				.isInstanceOf(VoteNotFoundException.class);
+	}
+
+	// Saves the membership with its history, as approving an application would
+	private Membership joined(Membership membership) {
+		Membership saved = memberships.save(membership);
+		history.joined(saved);
+		return saved;
 	}
 }

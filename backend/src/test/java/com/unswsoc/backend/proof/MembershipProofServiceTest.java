@@ -109,4 +109,18 @@ class MembershipProofServiceTest {
                 .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
         verifyNoInteractions(store, provider, members);
     }
+
+    @Test
+    void anExecutiveMembershipCheckAsksOnlyForTheMembershipClaims() {
+        when(roles.existsByUserIdAndRoleNameAndSocietyId(owner, RoleName.EXECUTIVE, societyId)).thenReturn(true);
+        when(users.findById(owner)).thenReturn(Optional.of(new User("Executive", "exec@test.invalid", UserStatus.ACTIVE)));
+        when(societies.findById(societyId)).thenReturn(Optional.of(new Society("test", "Test", "", SocietyStatus.APPROVED)));
+        when(store.start(eq(owner), eq(societyId), any(), any()))
+                .thenReturn(new RedisMembershipProofStore.Allocation("fence", null));
+        when(provider.start(any(), eq(now))).thenReturn(new CredWorksMembershipProofClient.Created("session",
+                "capability", java.net.URI.create("openid4vp://authorize"), now.plusSeconds(120)));
+
+        assertThat(service.start(owner, societyId).requestedClaims())
+                .containsExactly("membership_id", "society_id", "member");
+    }
 }

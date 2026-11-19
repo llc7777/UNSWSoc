@@ -53,18 +53,20 @@ public class MembershipReviewService {
 	private final SocietyRepository societies;
 	private final UserRepository users;
 	private final MembershipIssuanceJobRepository issuanceJobs;
+	private final MembershipHistory history;
 	private final AccessPolicy access;
 	private final Clock clock;
 
 	public MembershipReviewService(MembershipApplicationRepository applications, MembershipRepository memberships,
 			RoleAssignmentRepository roleAssignments, SocietyRepository societies, UserRepository users,
-			MembershipIssuanceJobRepository issuanceJobs, AccessPolicy access, Clock clock) {
+			MembershipIssuanceJobRepository issuanceJobs, MembershipHistory history, AccessPolicy access, Clock clock) {
 		this.applications = applications;
 		this.memberships = memberships;
 		this.roleAssignments = roleAssignments;
 		this.societies = societies;
 		this.users = users;
 		this.issuanceJobs = issuanceJobs;
+		this.history = history;
 		this.access = access;
 		this.clock = clock;
 	}
@@ -113,6 +115,7 @@ public class MembershipReviewService {
 				})
 				.orElseGet(() -> memberships.save(new Membership(
 						application.getApplicant(), application.getSociety(), MembershipStatus.ACTIVE, now, expiresAt)));
+		history.joined(membership);
 		// Commit the intent with approval. No remote issuer call can roll back the membership.
 		issuanceJobs.save(new MembershipIssuanceJob(application, membership, now));
 		return membership;
@@ -143,6 +146,7 @@ public class MembershipReviewService {
 			throw new LastPresidentException();
 		}
 		membership.revoke(users.getReferenceById(executiveId), reason, clock.instant());
+		history.revoked(membership);
 		// Losing membership also ends any executive role in this society, in the same transaction, so a revoked
 		// member cannot keep managing it.
 		if (executiveRole != null) {

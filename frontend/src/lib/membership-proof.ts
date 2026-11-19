@@ -7,6 +7,15 @@ export const MEMBERSHIP_CLAIMS = [
   "member",
 ] as const;
 
+/** Whether a request asks for exactly the membership claims, so screens can list MEMBERSHIP_CLAIMS. */
+export function asksForMembershipClaims(claims: unknown) {
+  return (
+    Array.isArray(claims) &&
+    claims.length === MEMBERSHIP_CLAIMS.length &&
+    MEMBERSHIP_CLAIMS.every((claim) => claims.includes(claim))
+  );
+}
+
 export type MembershipProofRequest = {
   requestId: string;
   walletUri: string;
@@ -72,7 +81,6 @@ export async function startMembershipProof(
     signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
   });
   const value = await json(base(societyId), signal);
-  const claims = object(value) ? value.requestedClaims : undefined;
   if (
     !object(value) ||
     typeof value.requestId !== "string" ||
@@ -80,9 +88,7 @@ export async function startMembershipProof(
     typeof value.simulated !== "boolean" ||
     !date(value.expiresAt) ||
     !safeWalletUri(value.walletUri, value.simulated) ||
-    !Array.isArray(claims) ||
-    claims.length !== 3 ||
-    !MEMBERSHIP_CLAIMS.every((claim) => claims.includes(claim))
+    !asksForMembershipClaims(value.requestedClaims)
   )
     throw new Error("Invalid membership proof request");
   return value as MembershipProofRequest;
