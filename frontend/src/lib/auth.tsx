@@ -38,15 +38,22 @@ export function headerRoleFor(roles: RoleName[]): HeaderRole {
   return "student";
 }
 
+// Keyed by RoleName, so a new role without a label is a type error
+const ROLE_NAME_LABELS: Record<RoleName, string> = {
+  ADMIN: "Admin",
+  EXECUTIVE: "Executive",
+  STUDENT: "Student",
+};
+
 const ROLE_LABELS: Record<Exclude<HeaderRole, "signed-out">, string> = {
-  admin: "Admin",
-  executive: "Executive",
-  student: "Student",
+  admin: ROLE_NAME_LABELS.ADMIN,
+  executive: ROLE_NAME_LABELS.EXECUTIVE,
+  student: ROLE_NAME_LABELS.STUDENT,
 };
 
 /** The label for one role, as the header shows it. */
 export function roleNameLabel(role: RoleName) {
-  return ROLE_LABELS[role.toLowerCase() as Exclude<HeaderRole, "signed-out">];
+  return ROLE_NAME_LABELS[role];
 }
 
 export function roleLabelFor(roles: RoleName[]) {
