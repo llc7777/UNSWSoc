@@ -21,6 +21,7 @@ import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.service.BallotService;
+import com.unswsoc.backend.service.MembershipHistory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -45,7 +46,7 @@ class VotingProofCredentialFailureTest {
 
 	private VotingProofService service(MembershipProofProperties config) {
 		return new VotingProofService(config, store, provider, proofs, ballots, mock(MembershipRepository.class),
-				mock(UserRepository.class), verifications, TransactionOperations.withoutTransaction(), checkLog,
+				mock(MembershipHistory.class), mock(UserRepository.class), verifications, TransactionOperations.withoutTransaction(), checkLog,
 				Clock.fixed(NOW, ZoneOffset.UTC));
 	}
 

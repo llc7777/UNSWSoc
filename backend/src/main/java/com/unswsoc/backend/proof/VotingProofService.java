@@ -23,6 +23,7 @@ import com.unswsoc.backend.repository.CredentialVerificationResultRepository;
 import com.unswsoc.backend.repository.MembershipRepository;
 import com.unswsoc.backend.repository.UserRepository;
 import com.unswsoc.backend.service.BallotService;
+import com.unswsoc.backend.service.MembershipHistory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -47,6 +48,7 @@ public class VotingProofService {
 	private final RedisVotingProofs proofs;
 	private final BallotService ballots;
 	private final MembershipRepository memberships;
+	private final MembershipHistory history;
 	private final UserRepository users;
 	private final CredentialVerificationResultRepository verifications;
 	private final TransactionOperations transactions;
@@ -55,7 +57,7 @@ public class VotingProofService {
 
 	public VotingProofService(MembershipProofProperties config, RedisMembershipProofStore store,
 			CredWorksMembershipProofClient provider, RedisVotingProofs proofs, BallotService ballots,
-			MembershipRepository memberships, UserRepository users,
+			MembershipRepository memberships, MembershipHistory history, UserRepository users,
 			CredentialVerificationResultRepository verifications, TransactionOperations transactions,
 			CredentialCheckLog checkLog, Clock clock) {
 		this.config = config;
@@ -64,6 +66,7 @@ public class VotingProofService {
 		this.proofs = proofs;
 		this.ballots = ballots;
 		this.memberships = memberships;
+		this.history = history;
 		this.users = users;
 		this.verifications = verifications;
 		this.transactions = transactions;
@@ -241,9 +244,10 @@ public class VotingProofService {
 			return CredWorksMembershipProofClient.refused("ACCOUNT_SUSPENDED");
 		}
 		// Same rule and reasons as the ballot itself, so the wallet check and casting can't disagree
-		Optional<BallotRefusal> refusal = BallotService.whyNotCurrent(member, clock.instant())
-				.or(() -> member.getJoinedAt().isAfter(vote.getEligibilityCutoff())
-						? Optional.of(BallotRefusal.JOINED_AFTER_CUTOFF) : Optional.empty());
+		Instant now = clock.instant();
+		Optional<BallotRefusal> refusal = BallotService.whyNotCurrent(member, now)
+				.or(() -> history.memberSinceBy(member, now, vote.getEligibilityCutoff())
+						? Optional.empty() : Optional.of(BallotRefusal.JOINED_AFTER_CUTOFF));
 		if (refusal.isPresent()) {
 			return CredWorksMembershipProofClient.refused(refusal.get().code());
 		}

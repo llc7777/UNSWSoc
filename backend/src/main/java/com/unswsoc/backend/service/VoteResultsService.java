@@ -18,6 +18,7 @@ import com.unswsoc.backend.exception.NotSocietyMemberException;
 import com.unswsoc.backend.exception.VoteNotFoundException;
 import com.unswsoc.backend.exception.VoteResultsNotReadyException;
 import com.unswsoc.backend.repository.MembershipRepository;
+import com.unswsoc.backend.repository.MembershipTermRepository;
 import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.VoteOptionRepository;
 import com.unswsoc.backend.repository.VoteParticipationRepository;
@@ -38,17 +39,19 @@ public class VoteResultsService {
 	private final VoteOptionRepository options;
 	private final VoteTallyRepository tallies;
 	private final MembershipRepository memberships;
+	private final MembershipTermRepository terms;
 	private final RoleAssignmentRepository roles;
 	private final VoteParticipationRepository participations;
 	private final Clock clock;
 
 	public VoteResultsService(VoteRepository votes, VoteOptionRepository options, VoteTallyRepository tallies,
-			MembershipRepository memberships, RoleAssignmentRepository roles,
+			MembershipRepository memberships, MembershipTermRepository terms, RoleAssignmentRepository roles,
 			VoteParticipationRepository participations, Clock clock) {
 		this.votes = votes;
 		this.options = options;
 		this.tallies = tallies;
 		this.memberships = memberships;
+		this.terms = terms;
 		this.roles = roles;
 		this.participations = participations;
 		this.clock = clock;
@@ -125,16 +128,12 @@ public class VoteResultsService {
 				.isPresent();
 	}
 
-	/**
-	 * Who could vote, by the same rule as casting: a current member when the vote closed who joined by the
-	 * cut-off. Everyone who voted counts too, so a membership ending after its ballot can't push turnout over 100%.
-	 */
+	// Same rule as casting, from history: a member at the close whose run started by the cut-off, plus everyone who voted
 	private int countEligible(Vote vote, Instant now) {
 		Instant closedAt = now.isBefore(vote.getClosesAt()) ? now : vote.getClosesAt();
-		Set<UUID> eligible = memberships.findAllBySocietyId(vote.getSociety().getId()).stream()
-				.filter(membership -> membership.isCurrentAt(closedAt)
-						&& !membership.getJoinedAt().isAfter(vote.getEligibilityCutoff()))
-				.map(membership -> membership.getUser().getId())
+		Set<UUID> eligible = terms.findCovering(vote.getSociety().getId(), closedAt).stream()
+				.filter(term -> !term.getMemberSince().isAfter(vote.getEligibilityCutoff()))
+				.map(term -> term.getUser().getId())
 				.collect(Collectors.toCollection(HashSet::new));
 		participations.findAllByVoteId(vote.getId())
 				.forEach(participation -> eligible.add(participation.getUser().getId()));

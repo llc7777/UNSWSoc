@@ -11,6 +11,7 @@ import {
 
 export const RECORD_KINDS = [
   "MEMBERSHIPS",
+  "MEMBERSHIP_TERMS",
   "MEMBERSHIP_APPLICATIONS",
   "MEMBERSHIP_RENEWALS",
   "SOCIETY_REQUESTS",
@@ -44,6 +45,10 @@ export const RECORD_DETAILS: Record<
   MEMBERSHIPS: {
     label: "Memberships",
     kept: "Society, status, start and end dates, a reference to your membership credential, and who revoked it and why, if it was revoked.",
+  },
+  MEMBERSHIP_TERMS: {
+    label: "Membership history",
+    kept: "Each period you were a member: when it started, when it expired or ended, and why (renewed, rejoined or revoked). Used to check who could vote.",
   },
   MEMBERSHIP_APPLICATIONS: {
     label: "Membership applications",

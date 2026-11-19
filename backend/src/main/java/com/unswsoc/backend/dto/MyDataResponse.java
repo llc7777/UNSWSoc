@@ -20,6 +20,7 @@ public record MyDataResponse(Account account, List<Role> roles, List<Records> re
 
 	public enum Kind {
 		MEMBERSHIPS,
+		MEMBERSHIP_TERMS,
 		MEMBERSHIP_APPLICATIONS,
 		MEMBERSHIP_RENEWALS,
 		SOCIETY_REQUESTS,

@@ -51,12 +51,14 @@ public class BallotService {
 	private final VotingProofs proofs;
 	private final RoleAssignmentRepository roleAssignments;
 	private final SocietyRepository societies;
+	private final MembershipHistory history;
 	private final Clock clock;
 
 	public BallotService(VoteRepository votes, VoteOptionRepository options, VoteBallotRepository ballots,
 			VoteParticipationRepository participations, MembershipRepository memberships, UserRepository users,
 			CredentialVerificationResultRepository verifications, VotingProofs proofs,
-			RoleAssignmentRepository roleAssignments, SocietyRepository societies, Clock clock) {
+			RoleAssignmentRepository roleAssignments, SocietyRepository societies, MembershipHistory history,
+			Clock clock) {
 		this.votes = votes;
 		this.options = options;
 		this.ballots = ballots;
@@ -67,6 +69,7 @@ public class BallotService {
 		this.proofs = proofs;
 		this.roleAssignments = roleAssignments;
 		this.societies = societies;
+		this.history = history;
 		this.clock = clock;
 	}
 
@@ -159,8 +162,8 @@ public class BallotService {
 		if (!isOpen(vote, now)) {
 			throw new BallotRefusedException(BallotRefusal.VOTE_NOT_OPEN);
 		}
-		// Continuous renewal preserves joinedAt; rejoining after a lapse starts a new term.
-		if (membership.getJoinedAt().isAfter(vote.getEligibilityCutoff())) {
+		// Their current run must have started by the cut-off: on-time renewal keeps it, a lapse starts a new one
+		if (!history.memberSinceBy(membership, now, vote.getEligibilityCutoff())) {
 			throw new BallotRefusedException(BallotRefusal.JOINED_AFTER_CUTOFF);
 		}
 		if (participations.findByVoteIdAndUserId(vote.getId(), userId).isPresent()) {

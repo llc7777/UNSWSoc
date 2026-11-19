@@ -69,8 +69,9 @@ class BallotServiceUnitTests {
 			mock(CredentialVerificationResultRepository.class);
 	private final VotingProofs proofs = mock(VotingProofs.class);
 	private final SocietyRepository societies = mock(SocietyRepository.class);
+	private final MembershipHistory history = mock(MembershipHistory.class);
 	private final BallotService service = new BallotService(votes, options, ballots, participations, memberships, users,
-			verifications, proofs, roleAssignments, societies, clockReading(time));
+			verifications, proofs, roleAssignments, societies, history, clockReading(time));
 	private final Society society = mock(Society.class);
 	private final Vote vote = mock(Vote.class);
 	private final Membership membership = mock(Membership.class);
@@ -90,6 +91,7 @@ class BallotServiceUnitTests {
 		when(option.getVote()).thenReturn(vote);
 		when(options.findById(OPTION)).thenReturn(Optional.of(option));
 		when(membership.statusAt(any())).thenReturn(MembershipStatus.ACTIVE);
+		when(history.memberSinceBy(any(), any(), any())).thenReturn(true);
 		when(membership.isCurrentAt(any())).thenReturn(true);
 		when(membership.getJoinedAt()).thenReturn(CUTOFF.minusSeconds(86_400));
 		when(membership.getEffectiveCredentialReference()).thenReturn(CREDENTIAL);

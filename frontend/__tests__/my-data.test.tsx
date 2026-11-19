@@ -96,7 +96,7 @@ test("a record kind this page doesn't know yet is skipped, not an error", async 
       stored({
         records: [
           { kind: "MEMBERSHIPS", count: 1 },
-          { kind: "MEMBERSHIP_TERMS", count: 2 },
+          { kind: "SOMETHING_NEW", count: 2 },
         ],
       }),
     ),

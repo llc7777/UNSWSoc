@@ -52,7 +52,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({MembershipReviewService.class, AccessPolicy.class})
+@Import({MembershipReviewService.class, AccessPolicy.class, MembershipHistory.class})
 class MembershipReviewConcurrencyTests {
 
 	@TestConfiguration

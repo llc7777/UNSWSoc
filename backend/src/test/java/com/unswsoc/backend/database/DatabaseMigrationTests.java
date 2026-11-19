@@ -47,7 +47,7 @@ class DatabaseMigrationTests {
 			Flyway flyway = flyway(schema);
 			LegacySchemaAdoption.migrate(flyway, false);
 			assertEquals(migrationCount(), count(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"));
-			assertEquals(19, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
+			assertEquals(21, count(connection, "SELECT count(*) FROM information_schema.tables WHERE table_schema = '"
 					+ schema + "' AND table_name <> 'flyway_schema_history'"));
 			assertEquals(0, count(connection, "SELECT count(*) FROM users"));
 			assertCurrentPendingIndex(connection);
@@ -758,6 +758,70 @@ class DatabaseMigrationTests {
 					+ "(user_id, role_name, society_id) NULLS NOT DISTINCT WHERE role_name = 'EXECUTIVE'");
 			assertThrows(IllegalStateException.class, () -> LegacySchemaAdoption.migrate(flyway(schema), true));
 			assertFalse(tableExists(connection, schema, "flyway_schema_history"));
+		});
+	}
+
+	@Test
+	void membershipTermsBackfillCurrentRunsAndCannotBeRewritten() throws Exception {
+		withIsolatedSchema((schema, connection) -> {
+			Flyway.configure().configuration(flyway(schema).getConfiguration())
+					.target(String.valueOf(latestMigrationBefore(16))).load().migrate();
+			UUID society = UUID.randomUUID();
+			UUID[] users = {UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()};
+			for (int i = 0; i < users.length; i++) {
+				execute(connection, studentAccount(users[i], "term-backfill-" + i + "@example.test", null));
+			}
+			execute(connection, "INSERT INTO societies(id,slug,name,description,status,created_at,updated_at) VALUES ('"
+					+ society + "','term-backfill','Term backfill','Keep','APPROVED',now(),now())");
+			UUID active = UUID.randomUUID();
+			UUID revoked = UUID.randomUUID();
+			UUID legacyRevoked = UUID.randomUUID();
+			execute(connection, "INSERT INTO memberships(id,user_id,society_id,status,joined_at,expires_at) VALUES ('"
+					+ active + "','" + users[0] + "','" + society + "','ACTIVE',now()-interval '90 days',"
+					+ "now()+interval '10 days')");
+			execute(connection, "INSERT INTO memberships(id,user_id,society_id,status,joined_at,expires_at,revoked_at,"
+					+ "revoked_by_id,revocation_reason) VALUES ('" + revoked + "','" + users[1] + "','" + society
+					+ "','REVOKED',now()-interval '90 days',now()+interval '10 days',now()-interval '1 day','"
+					+ users[0] + "','Broke the rules')");
+			// Revoked before revocations were recorded, so its end time is unknown
+			execute(connection, "INSERT INTO memberships(id,user_id,society_id,status,joined_at,expires_at) VALUES ('"
+					+ legacyRevoked + "','" + users[2] + "','" + society + "','REVOKED',now()-interval '90 days',"
+					+ "now()+interval '10 days')");
+
+			LegacySchemaAdoption.migrate(flyway(schema), false);
+
+			// Each membership's current row becomes its current run
+			assertEquals(3, count(connection, "SELECT count(*) FROM membership_terms t JOIN memberships m "
+					+ "ON m.id = t.membership_id WHERE t.member_since = m.joined_at AND t.started_at = m.joined_at "
+					+ "AND t.expires_at = m.expires_at AND t.user_id = m.user_id AND t.society_id = m.society_id"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM membership_terms WHERE membership_id = '"
+					+ active + "' AND ended_at IS NULL"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM membership_terms t JOIN memberships m "
+					+ "ON m.id = t.membership_id WHERE t.membership_id = '" + revoked + "' AND t.ended_at = m.revoked_at "
+					+ "AND t.end_reason = 'REVOKED'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM membership_terms WHERE membership_id = '"
+					+ legacyRevoked + "' AND ended_at IS NOT NULL AND end_reason = 'REVOKED'"));
+			assertEquals(1, count(connection, "SELECT count(*) FROM membership_history"));
+
+			// History can't be rewritten: only an open term can be ended, and only once
+			assertEquals("55000", assertThrows(SQLException.class, () -> execute(connection,
+					"UPDATE membership_terms SET member_since = member_since - interval '1 day' WHERE membership_id = '"
+							+ active + "'")).getSQLState());
+			execute(connection, "UPDATE membership_terms SET ended_at = now(), end_reason = 'REVOKED' "
+					+ "WHERE membership_id = '" + active + "'");
+			assertEquals("55000", assertThrows(SQLException.class, () -> execute(connection,
+					"UPDATE membership_terms SET ended_at = now() - interval '1 day' WHERE membership_id = '"
+							+ active + "'")).getSQLState());
+			assertEquals("55000", assertThrows(SQLException.class, () -> execute(connection,
+					"DELETE FROM membership_terms WHERE membership_id = '" + revoked + "'")).getSQLState());
+			assertEquals("55000", assertThrows(SQLException.class, () -> execute(connection,
+					"TRUNCATE membership_terms")).getSQLState());
+
+			// A term only goes with its membership
+			execute(connection, "DELETE FROM memberships WHERE id = '" + revoked + "'");
+			assertEquals(0, count(connection, "SELECT count(*) FROM membership_terms WHERE membership_id = '"
+					+ revoked + "'"));
+			validateWithHibernate(schema);
 		});
 	}
 
