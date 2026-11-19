@@ -14,12 +14,11 @@ public record CredentialCheckResponse(
 		CredentialCheckAction action,
 		CredentialCheckResult result,
 		String reason,
-		UUID userId,
 		UUID societyId,
 		UUID eventId) {
 
 	public static CredentialCheckResponse from(CredentialCheck check) {
 		return new CredentialCheckResponse(check.getId(), check.getCheckedAt(), check.getAction(), check.getResult(),
-				check.getReason(), check.getUserId(), check.getSocietyId(), check.getEventId());
+				check.getReason(), check.getSocietyId(), check.getEventId());
 	}
 }

@@ -140,10 +140,10 @@ public class MembershipProofService {
     private void recordCheck(UUID owner, UUID society, MembershipProofResult result) {
         if (result.status() == MembershipProofResult.Status.VERIFIED) {
             checkLog.record(CredentialCheckAction.MEMBERSHIP_ELIGIBILITY, CredentialCheckResult.PASSED,
-                    CredentialCheckLog.VERIFIED, owner, society, null);
+                    CredentialCheckLog.VERIFIED, society, null);
         } else if (result.status() == MembershipProofResult.Status.REFUSED) {
             checkLog.record(CredentialCheckAction.MEMBERSHIP_ELIGIBILITY, CredentialCheckResult.REFUSED,
-                    result.reasonCode(), owner, society, null);
+                    result.reasonCode(), society, null);
         }
     }
 

@@ -335,7 +335,7 @@ class RedisSignInCoordinatorTest {
 		}
 
 		verify(checkLog, times(1)).record(eq(CredentialCheckAction.SIGN_IN), eq(CredentialCheckResult.REFUSED),
-				eq("FRESHNESS_CHECK_FAILED"), isNull(), isNull(), isNull());
+				eq("FRESHNESS_CHECK_FAILED"), isNull(), isNull());
 	}
 
 	@Test

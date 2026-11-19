@@ -85,8 +85,7 @@ class VotingProofCredentialFailureTest {
 	}
 
 	private void refusalLogged(String reason) {
-		verify(checkLog).record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.REFUSED, reason,
-				VotingProofServiceTest.VOTER, VotingProofServiceTest.SOCIETY, null);
+		verify(checkLog).record(CredentialCheckAction.VOTING_ELIGIBILITY, CredentialCheckResult.REFUSED, reason, VotingProofServiceTest.SOCIETY, null);
 	}
 
 	@ParameterizedTest(name = "{0} -> {1} {2}")

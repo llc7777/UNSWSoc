@@ -989,15 +989,26 @@ read only their own society at `GET /executive/societies/{societyId}/credential-
 | `EVENT_CHECK_IN` | `EventCheckInService` | the poll that finishes a door check: admitted or already checked in is `PASSED`, a refusal is `REFUSED` |
 | `VOTING_ELIGIBILITY` | `VotingProofService` | the voter's wallet check finishing: a recorded proof is `PASSED`, a refusal is `REFUSED` |
 
-- `user_id` is the signed-in portal user whose request ran the check: the person signing in, the executive running a
-  membership or door check, or the voter. The credential holder at the door is not logged; the attendance record
-  holds that. `event_id` is set for check-in only, so a vote is identified by society, user and time.
+- No user is stored (H18CBANANA-71, V17): the log answers "what was checked, where and what happened", not "who".
+  `event_id` is set for check-in only. Attendance and voting participation are recorded in their own tables.
 - Each finished check is logged once, by the poll that finishes it. Polling again for a completed door decision is
   answered from the stored result and not logged again. A fresh membership re-verification is a new check and is
   logged, because current state is rechecked, not cached.
 - Pending, unavailable and expired answers are not logged, because they say nothing about the credential. A failed
   log write is reported as an error line and never blocks the check.
 - Revocations are not credential checks and are not in this log yet.
+
+## Data retention (H18CBANANA-71)
+
+The policy, the data inventory and the open decisions are in [docs/data-retention.md](docs/data-retention.md). What is
+implemented:
+
+- **Ended memberships.** `MembershipRetentionService` removes memberships that ended more than a set number of months
+  ago, with their issuance and renewal records, and keeps only a count per society and year in
+  `ended_membership_counts`. It is off by default. Enable it with `RETENTION_ENDED_MEMBERSHIPS_ENABLED=true`; the
+  period is `RETENTION_ENDED_MEMBERSHIPS_MONTHS` (12, the client's "about 12 months"). Suspended societies are never
+  touched. A returning student applies again and gets a new membership.
+- **Credential check log.** It no longer stores a user. The V17 migration cleared the old values.
 
 ## GitLab CI
 

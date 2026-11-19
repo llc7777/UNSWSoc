@@ -62,13 +62,13 @@ public class CredentialCheckLog {
 	 * failed insert only surfaces when it commits.
 	 */
 	public void record(CredentialCheckAction action, CredentialCheckResult result, String reason,
-			UUID userId, UUID societyId, UUID eventId) {
+			UUID societyId, UUID eventId) {
 		// Only a short code of capitals, digits and underscores is stored. Anything else, such as free text from
 		// a remote service, is replaced, so it can neither overflow the column nor carry a claim value. The same
 		// code is what the failure line reports, so a rejected write never echoes the original text.
 		String code = reason != null && REASON_CODE.matcher(reason).matches() ? reason : UNKNOWN;
 		try {
-			var check = new CredentialCheck(clock.instant(), action, result, code, userId, societyId, eventId,
+			var check = new CredentialCheck(clock.instant(), action, result, code, societyId, eventId,
 					RequestIdFilter.current());
 			separateTransaction.executeWithoutResult(status -> checks.save(check));
 		} catch (RuntimeException e) {
@@ -87,7 +87,7 @@ public class CredentialCheckLog {
 
 	/** All fields optional; from is inclusive and to is exclusive. */
 	public record Filter(CredentialCheckAction action, CredentialCheckResult result, UUID societyId,
-			UUID eventId, UUID userId, Instant from, Instant to) {
+			UUID eventId, Instant from, Instant to) {
 
 		Specification<CredentialCheck> toSpecification() {
 			return (root, query, cb) -> {
@@ -103,9 +103,6 @@ public class CredentialCheckLog {
 				}
 				if (eventId != null) {
 					all.add(cb.equal(root.get("eventId"), eventId));
-				}
-				if (userId != null) {
-					all.add(cb.equal(root.get("userId"), userId));
 				}
 				if (from != null) {
 					all.add(cb.greaterThanOrEqualTo(root.get("checkedAt"), from));

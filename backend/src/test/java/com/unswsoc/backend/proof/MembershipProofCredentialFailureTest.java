@@ -119,7 +119,7 @@ class MembershipProofCredentialFailureTest {
         assertThat(service(SIMULATED).result(owner, SOCIETY, REQUEST).status())
                 .isEqualTo(MembershipProofResult.Status.VERIFIED);
         verify(checkLog).record(CredentialCheckAction.MEMBERSHIP_ELIGIBILITY, CredentialCheckResult.PASSED,
-                CredentialCheckLog.VERIFIED, owner, SOCIETY, null);
+                CredentialCheckLog.VERIFIED, SOCIETY, null);
     }
 
     @ParameterizedTest(name = "{0} presentation: {1} with reason {2}")
@@ -142,7 +142,7 @@ class MembershipProofCredentialFailureTest {
         // A refusal is logged once with its reason. An unreachable provider is not a verdict, so it is not logged.
         if (status == MembershipProofResult.Status.REFUSED) {
             verify(checkLog).record(CredentialCheckAction.MEMBERSHIP_ELIGIBILITY, CredentialCheckResult.REFUSED,
-                    reason, owner, SOCIETY, null);
+                    reason, SOCIETY, null);
         } else {
             verifyNoInteractions(checkLog);
         }

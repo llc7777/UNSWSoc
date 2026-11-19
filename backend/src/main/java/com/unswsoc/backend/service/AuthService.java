@@ -153,8 +153,7 @@ public class AuthService {
 		if (!coordinator.clear(session.getId(), requestId)) {
 			throw refuse(RefusalReason.INVALID, "REQUEST_NOT_BOUND", null);
 		}
-		checkLog.record(CredentialCheckAction.SIGN_IN, CredentialCheckResult.PASSED, CredentialCheckLog.VERIFIED,
-				account.userId(), null, null);
+		checkLog.record(CredentialCheckAction.SIGN_IN, CredentialCheckResult.PASSED, CredentialCheckLog.VERIFIED, null, null);
 		session.removeAttribute(PENDING_REQUEST);
 		session.removeAttribute(PENDING_PRESENTATION);
 		Authentication auth = establishSession(new SessionUser(account.userId()), roles, req, res);
@@ -184,7 +183,7 @@ public class AuthService {
 		// however many polls see its final result: only the poll that consumed the request (the one holding a
 		// session to end, see coordinator.clear) records it, so overlapping polls cannot log it twice.
 		if (session != null && !NOT_A_CHECK.contains(vcCode)) {
-			checkLog.record(CredentialCheckAction.SIGN_IN, CredentialCheckResult.REFUSED, vcCode, userId, null, null);
+			checkLog.record(CredentialCheckAction.SIGN_IN, CredentialCheckResult.REFUSED, vcCode, null, null);
 		}
 		if (session != null) {
 			session.invalidate();

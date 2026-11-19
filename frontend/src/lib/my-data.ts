@@ -19,7 +19,6 @@ export const RECORD_KINDS = [
   "EVENT_ATTENDANCE",
   "VOTE_PARTICIPATIONS",
   "CREDENTIAL_RESULTS",
-  "CREDENTIAL_CHECK_LOG",
 ] as const;
 
 export type RecordKind = (typeof RECORD_KINDS)[number];
@@ -77,10 +76,6 @@ export const RECORD_DETAILS: Record<
   CREDENTIAL_RESULTS: {
     label: "Credential check results",
     kept: "The purpose, result and time of each check, and the application it was for. Never the credential itself.",
-  },
-  CREDENTIAL_CHECK_LOG: {
-    label: "Credential check log",
-    kept: "The action, result, reason code and time, with the society, event and request it was for. Kept to settle disputes. No claims or tokens.",
   },
 };
 

@@ -27,7 +27,6 @@ public record MyDataResponse(Account account, List<Role> roles, List<Records> re
 		EVENT_REGISTRATIONS,
 		EVENT_ATTENDANCE,
 		VOTE_PARTICIPATIONS,
-		CREDENTIAL_RESULTS,
-		CREDENTIAL_CHECK_LOG
+		CREDENTIAL_RESULTS
 	}
 }

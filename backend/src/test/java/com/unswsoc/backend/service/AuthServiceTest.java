@@ -143,7 +143,7 @@ class AuthServiceTest {
 				.isInstanceOf(SignInRefusedException.class);
 
 		verify(checkLog, times(1)).record(CredentialCheckAction.SIGN_IN, CredentialCheckResult.REFUSED,
-				"FRESHNESS_CHECK_FAILED", null, null, null);
+				"FRESHNESS_CHECK_FAILED", null, null);
 	}
 
 	@Test

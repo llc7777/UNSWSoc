@@ -41,7 +41,6 @@ public class CredentialCheckController {
 			@RequestParam(required = false) CredentialCheckResult result,
 			@RequestParam(required = false) UUID societyId,
 			@RequestParam(required = false) UUID eventId,
-			@RequestParam(required = false) UUID userId,
 			@Parameter(description = "Inclusive ISO-8601 start instant; must precede to when both are supplied")
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
 			@Parameter(description = "Exclusive ISO-8601 end instant; must follow from when both are supplied")
@@ -51,7 +50,7 @@ public class CredentialCheckController {
 			@Parameter(description = "Page size from 1 to 200; omitted or empty values default to 50")
 			@RequestParam(defaultValue = "50") @Min(1) @Max(200) int size) {
 		validateRange(from, to);
-		return log.search(new CredentialCheckLog.Filter(action, result, societyId, eventId, userId, from, to),
+		return log.search(new CredentialCheckLog.Filter(action, result, societyId, eventId, from, to),
 				page, size);
 	}
 
@@ -63,7 +62,6 @@ public class CredentialCheckController {
 			@RequestParam(required = false) CredentialCheckAction action,
 			@RequestParam(required = false) CredentialCheckResult result,
 			@RequestParam(required = false) UUID eventId,
-			@RequestParam(required = false) UUID userId,
 			@Parameter(description = "Inclusive ISO-8601 start instant; must precede to when both are supplied")
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
 			@Parameter(description = "Exclusive ISO-8601 end instant; must follow from when both are supplied")
@@ -74,7 +72,7 @@ public class CredentialCheckController {
 			@RequestParam(defaultValue = "50") @Min(1) @Max(200) int size) {
 		validateRange(from, to);
 		// The society comes from the path, which requireExecutiveOf just checked, never from a query parameter.
-		return log.search(new CredentialCheckLog.Filter(action, result, societyId, eventId, userId, from, to),
+		return log.search(new CredentialCheckLog.Filter(action, result, societyId, eventId, from, to),
 				page, size);
 	}
 

@@ -55,7 +55,6 @@ public class MyDataService {
 			case EVENT_ATTENDANCE -> "select count(a) from AttendanceRecord a where a.user.id = :user";
 			case VOTE_PARTICIPATIONS -> "select count(p) from VoteParticipation p where p.user.id = :user";
 			case CREDENTIAL_RESULTS -> "select count(v) from CredentialVerificationResult v where v.user.id = :user";
-			case CREDENTIAL_CHECK_LOG -> "select count(c) from CredentialCheck c where c.userId = :user";
 		};
 	}
 

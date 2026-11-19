@@ -64,11 +64,10 @@ class MyDataControllerTests {
 				.andExpect(jsonPath("$.account.status").value("ACTIVE"))
 				.andExpect(jsonPath("$.account.email").doesNotExist())
 				.andExpect(jsonPath("$.roles[?(@.role == 'EXECUTIVE')].societyName").value(contains("Data Society")))
-				.andExpect(jsonPath("$.records", hasSize(10)))
-				// Signing in is itself recorded: one check result and one check log entry, nothing else
+				.andExpect(jsonPath("$.records", hasSize(9)))
+				// Signing in is itself recorded as one check result, nothing else. The check log holds no user.
 				.andExpect(jsonPath("$.records[?(@.kind == 'CREDENTIAL_RESULTS')].count").value(contains(1)))
-				.andExpect(jsonPath("$.records[?(@.kind == 'CREDENTIAL_CHECK_LOG')].count").value(contains(1)))
-				.andExpect(jsonPath("$.records[?(@.kind != 'CREDENTIAL_RESULTS' && @.kind != 'CREDENTIAL_CHECK_LOG')].count")
+				.andExpect(jsonPath("$.records[?(@.kind != 'CREDENTIAL_RESULTS')].count")
 						.value(everyItem(is(0))));
 	}
 

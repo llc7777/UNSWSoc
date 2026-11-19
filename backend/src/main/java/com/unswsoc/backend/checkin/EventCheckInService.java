@@ -222,14 +222,14 @@ public class EventCheckInService {
         if (admitted.status() == EventCheckInResult.Status.ADMITTED
                 || admitted.status() == EventCheckInResult.Status.ALREADY_CHECKED_IN) {
             checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.PASSED,
-                    CredentialCheckLog.VERIFIED, owner, society, event);
+                    CredentialCheckLog.VERIFIED, society, event);
         } else if (admitted.status() == EventCheckInResult.Status.REFUSED) {
             recordRefused(owner, society, event, admitted.reasonCode());
         }
     }
 
     private void recordRefused(UUID owner, UUID society, UUID event, String reason) {
-        checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, reason, owner, society,
+        checkLog.record(CredentialCheckAction.EVENT_CHECK_IN, CredentialCheckResult.REFUSED, reason, society,
                 event);
     }
 
