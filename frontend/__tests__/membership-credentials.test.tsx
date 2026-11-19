@@ -30,6 +30,10 @@ test("real offer refresh preserves confirmed state during an outage and stops af
   render(<MembershipCredentials />);
   fireEvent.click(await screen.findByRole("button", { name: "Check status" }));
   expect(await screen.findByRole("link", { name: "Open in wallet" })).toBeDefined();
+  const contents = screen.getByRole("region", { name: "What this credential contains" });
+  expect(contents.textContent).toContain("Membership reference");
+  expect(contents.textContent).toContain("Your wallet keeps these 3 details");
+  expect(contents.compareDocumentPosition(screen.getByTitle("Chess Club credential offer")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Simulate wallet receipt" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Check status" }));
   expect(await screen.findByRole("alert")).toBeDefined();

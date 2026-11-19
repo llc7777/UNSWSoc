@@ -225,6 +225,20 @@ class VotingProofServiceTest {
 	}
 
 	@Test
+	void aRealVotingCheckAsksOnlyForTheMembershipClaims() {
+		VotingProofService real = new VotingProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider,
+				proofs, ballots, memberships, users, verifications, TransactionOperations.withoutTransaction(), checkLog,
+				Clock.fixed(NOW, ZoneOffset.UTC));
+		when(store.start(eq(VOTER), eq(VOTE), any(), any()))
+				.thenReturn(new RedisMembershipProofStore.Allocation("fence", null));
+		when(provider.start(any(), eq(NOW))).thenReturn(new CredWorksMembershipProofClient.Created("session",
+				"capability", java.net.URI.create("openid4vp://authorize"), NOW.plusSeconds(120)));
+
+		assertThat(real.start(VOTER, SOCIETY, VOTE).requestedClaims())
+				.containsExactly("membership_id", "society_id", "member");
+	}
+
+	@Test
 	void realModeCannotSimulate() {
 		VotingProofService real = new VotingProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider,
 				proofs, ballots, memberships, history, users, verifications, TransactionOperations.withoutTransaction(), checkLog,
