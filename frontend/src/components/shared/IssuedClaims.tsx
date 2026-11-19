@@ -7,10 +7,16 @@ type IssuedClaimsProps = {
   claims: readonly string[];
   /** The heading level that fits the page's outline. */
   headingLevel?: 2 | 3 | 4;
+  /** Test mode issues nothing, so the wording says what a real credential would hold. */
+  simulated?: boolean;
 };
 
 /** What a credential offer puts in the wallet, shown before its QR code. */
-export function IssuedClaims({ claims, headingLevel = 3 }: IssuedClaimsProps) {
+export function IssuedClaims({
+  claims,
+  headingLevel = 3,
+  simulated = false,
+}: IssuedClaimsProps) {
   const headingId = useId();
   const Heading = `h${headingLevel}` as const;
   return (
@@ -22,8 +28,9 @@ export function IssuedClaims({ claims, headingLevel = 3 }: IssuedClaimsProps) {
         What this credential contains
       </Heading>
       <p className="text-callout text-secondary-text">
-        Your wallet keeps these {claims.length} details. Each later check asks
-        only for the ones it needs.
+        {simulated
+          ? `Nothing is issued in test mode. A real credential would hold these ${claims.length} details.`
+          : `Your wallet keeps these ${claims.length} details. Each later check asks only for the ones it needs.`}
       </p>
       <ul className="flex flex-col gap-2">
         {claims.map((claim) => (

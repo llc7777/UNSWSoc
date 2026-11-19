@@ -305,7 +305,11 @@ function RenewalFlow({ details }: { details: RenewalEligibility }) {
                   ? "Simulated renewal offer"
                   : "Collect your replacement credential"}
               </h3>
-              <IssuedClaims claims={MEMBERSHIP_CLAIMS} headingLevel={4} />
+              <IssuedClaims
+                claims={MEMBERSHIP_CLAIMS}
+                headingLevel={4}
+                simulated={current.simulated}
+              />
               <QRCodeSVG
                 value={current.walletUri}
                 size={220}

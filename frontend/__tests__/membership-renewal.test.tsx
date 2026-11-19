@@ -169,6 +169,7 @@ test("approval-free renewal offers an explicitly simulated QR and updates expiry
       name: "What this credential contains",
     });
     expect(contents.textContent).toContain("Current membership status");
+    expect(contents.textContent).toContain("Nothing is issued in test mode");
     expect(
       contents.compareDocumentPosition(
         screen.getByTitle("Simulated renewal QR code"),
