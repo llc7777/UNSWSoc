@@ -227,7 +227,7 @@ class VotingProofServiceTest {
 	@Test
 	void aRealVotingCheckAsksOnlyForTheMembershipClaims() {
 		VotingProofService real = new VotingProofService(CredWorksMembershipProofClientTest.CONFIG, store, provider,
-				proofs, ballots, memberships, users, verifications, TransactionOperations.withoutTransaction(), checkLog,
+				proofs, ballots, memberships, history, users, verifications, TransactionOperations.withoutTransaction(), checkLog,
 				Clock.fixed(NOW, ZoneOffset.UTC));
 		when(store.start(eq(VOTER), eq(VOTE), any(), any()))
 				.thenReturn(new RedisMembershipProofStore.Allocation("fence", null));
