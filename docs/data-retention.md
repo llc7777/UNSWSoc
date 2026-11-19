@@ -30,7 +30,7 @@ Provider-side session retention is a separate question (#66).
 | Vote participation | `vote_participations` | Yes (who voted) | The voter only ("have I voted") | One vote per member | Votes | Kept forever |
 | Ballots | `vote_ballots` | No direct identifiers | Counts per option | Results | Votes | Kept forever |
 | Vote results and frozen eligible count | `votes` | No | Members and executives after close | Results | Votes: keep | Kept forever |
-| Credential check log | `credential_check_log` | **Contains `user_id`**, society, event | Admins; society executives for their society | Disputes and audit | No personal details | Append-only, kept forever |
+| Credential check log | `credential_check_log` | No user (V17 removed `user_id`). Society, event, time, reason code and request id remain | Admins; society executives for their society | Disputes and audit | No personal details | Append-only, kept forever |
 | Society data | `societies`, `society_links` | No | Public once approved | Directory | Suspended and closed societies | Kept forever |
 | Sessions | Redis | Yes | Service only | Signed-in state | Not covered | Idle timeout, 30 minutes by default |
 | Proof, check-in and wallet state | Redis | Indirect | Service only | In-flight checks | Not covered | Short expiry, minutes |
@@ -39,7 +39,7 @@ Provider-side session retention is a separate question (#66).
 
 ## 3. Where the client's answers do not match the system today
 
-1. **Credential check log has `user_id`.** The log stores the portal user who ran the check, with society, event and time. An opaque id is not a name, but it can be joined to `users`, and for voting checks it shows who voted. The client says no personal details.
+1. **Credential check log had `user_id`.** Fixed in V17 (D2). `request_id` is still stored, and server logs pair it with the user id, so the log is not yet fully anonymous. Tracked as a follow-up.
 2. **The ballot to voter link is only application-level.** Participation and ballots are separate tables, but a reader with database access can still match them by `xmin` and physical row order (documented in the README, reproduced on PostgreSQL 18.6). The client's wording, "the database can't link ballots to voters", is stronger than what V7 achieves.
 3. **No "closed society" status exists.** Society statuses are `PENDING`, `APPROVED`, `REJECTED` and `SUSPENDED`. Closing a society is a new lifecycle step.
 4. **"Revoke the credential" needs provider revocation.** The portal can mark a membership revoked locally. Revoking the credential at the provider is #76 and is not built.
@@ -72,11 +72,11 @@ counts for closed votes are saved on the vote, so they survive.
 | # | Question | Owner |
 |---|---|---|
 | D1 | How long are named check-ins kept? A number, in months. | Agam, with the client |
-| D2 | Remove `user_id` from the credential check log? It changes #34 (the admin filter by user goes away) and needs an authorised exception to the append-only trigger for existing rows. | Team |
+| D2 | Remove `user_id` from the credential check log? | **Decided: yes.** Client confirmed no personal details. Done in V17. The admin filter by user is gone (#34), and V17 is the one authorised exception to the append-only trigger. |
 | D3 | Accept "narrowed, not eliminated" for ballots, or ask the client whether application-level separation is enough? | Agam, Nathan |
 | D4 | Does "closed society" need a status and a button now, or is it documented as future work? | Team |
 | D5 | Backups: how long are they kept, and what happens to deleted data in them? | Sangyeon (runtime) |
-| D6 | What counts as "ended" for a membership: the end date or the revoke date? | Team |
+| D6 | What counts as "ended" for a membership: the end date or the revoke date? | **Decided: the end date for expired memberships, the revoke date for revoked ones.** Matches the client's 12 months after the credential ends. |
 
 ## 6. How a user or operator asks for deletion
 
