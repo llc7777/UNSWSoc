@@ -156,3 +156,24 @@ test("returning to the tab fires two events but loads once", async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
+
+test("a failed background refresh keeps the counts but says they may be out of date", async () => {
+  fetchMock.mockResolvedValueOnce(json(stored()));
+  render(<MyData />);
+  await screen.findByText("z0000003");
+
+  fetchMock.mockRejectedValueOnce(new TypeError("Network lost"));
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+
+  expect(await screen.findByText(/may be out of date/)).toBeDefined();
+  expect(screen.getByText("z0000003")).toBeDefined();
+
+  fetchMock.mockResolvedValueOnce(json(stored()));
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() =>
+    expect(screen.queryByText(/may be out of date/)).toBeNull(),
+  );
+  expect(screen.getByText("z0000003")).toBeDefined();
+});

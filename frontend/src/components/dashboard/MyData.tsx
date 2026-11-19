@@ -19,7 +19,8 @@ import {
 type Load =
   | { state: "loading" }
   | { state: "error" }
-  | { state: "ready"; data: MyDataResponse };
+  // stale: the last refresh failed, so what is shown may be out of date
+  | { state: "ready"; data: MyDataResponse; stale: boolean };
 
 const ACCOUNT_STATUSES: Record<string, string> = {
   ACTIVE: "Active",
@@ -46,13 +47,15 @@ export function MyData() {
     loading.current = true;
     apiJson("/me/data", isMyDataResponse)
       .then((data) => {
-        if (!cancelled) setLoad({ state: "ready", data });
+        if (!cancelled) setLoad({ state: "ready", data, stale: false });
       })
       .catch(() => {
-        // A failed refresh keeps what is already shown
+        // A failed refresh keeps what is shown, marked as possibly out of date
         if (!cancelled)
           setLoad((shown) =>
-            shown.state === "ready" ? shown : { state: "error" },
+            shown.state === "ready"
+              ? { ...shown, stale: true }
+              : { state: "error" },
           );
       })
       .finally(() => {
@@ -78,7 +81,10 @@ export function MyData() {
   }, []);
 
   function retry() {
-    setLoad({ state: "loading" });
+    // Keep showing the last counts while trying again
+    setLoad((shown) =>
+      shown.state === "ready" ? shown : { state: "loading" },
+    );
     setAttempt((count) => count + 1);
   }
 
@@ -124,6 +130,17 @@ function MyDataBody({ load, onRetry }: { load: Load; onRetry: () => void }) {
   const { account, roles, records } = load.data;
   return (
     <>
+      {load.stale && (
+        <div className="flex flex-col items-start gap-3">
+          <AlertBanner
+            variant="warning"
+            title="We couldn't refresh this, so it may be out of date."
+          />
+          <Button variant="outline" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
+      )}
       <div className="flex flex-col gap-2">
         <DetailRow label="Display name" value={account.displayName} />
         <DetailRow
