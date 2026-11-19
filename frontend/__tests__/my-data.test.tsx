@@ -64,6 +64,9 @@ test("shows the stored account details, roles and every kind of record", async (
   expect(within(votes).getByText("2")).toBeDefined();
   expect(within(votes).getByText(/not how you voted/)).toBeDefined();
   expect(screen.getByText(/how you voted, and any credential details/));
+  expect(
+    screen.getByText(/Not counted here: reviews, approvals and revocations/),
+  );
 });
 
 test("shows a stored email when the account has a real one", async () => {

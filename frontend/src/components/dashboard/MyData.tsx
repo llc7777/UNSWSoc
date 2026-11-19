@@ -61,7 +61,7 @@ export function MyData() {
           Data we store about you
         </h2>
         <p className="text-subheadline text-secondary-text">
-          Everything this portal keeps about your account.
+          Records the portal keeps about you as a student and member.
         </p>
       </div>
       <MyDataBody load={load} />
@@ -126,6 +126,11 @@ function MyDataBody({ load }: { load: Load }) {
           ],
         }))}
       />
+      <p className="text-footnote text-secondary-text">
+        Not counted here: reviews, approvals and revocations you made as an
+        executive or admin, and the background jobs that issue your membership
+        credentials.
+      </p>
       <AlertBanner variant="info" title="Never stored">
         Your raw credential, wallet presentations (SD-JWTs), how you voted, and
         any credential details not listed above.
