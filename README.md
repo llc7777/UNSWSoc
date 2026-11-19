@@ -128,7 +128,7 @@ no separate host startup workflow is required.
 Tests cover the core relational model and seed guards, role scope, application
 constraints, fresh/legacy Flyway upgrades, shared credential state, expiration,
 concurrent consumption and browser sessions. The shell ownership checks exercise
-reset refusal without using a Docker daemon. See the [verification record](docs/verification/H18CBANANA-74.md)
+reset refusal without using a Docker daemon. See the [verification record](docs/verification/H18CBANANA-74.md) and the [integrated failure record](docs/verification/H18CBANANA-77.md)
 for executed checks and remaining environment verification. Live EDU_VC integration is not claimed.
 
 ## Database migrations
