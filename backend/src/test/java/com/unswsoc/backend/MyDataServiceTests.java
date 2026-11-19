@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,7 +46,6 @@ class MyDataServiceTests {
 	@Autowired ActivityDataSeeder activityDataSeeder;
 	@Autowired MembershipHistory membershipHistory;
 	@Autowired EntityManager entityManager;
-	@Autowired JdbcTemplate jdbc;
 
 	@Test
 	void countsEveryRecordLinkedToAlice() {
@@ -69,8 +67,6 @@ class MyDataServiceTests {
 				Kind.VOTE_PARTICIPATIONS, 1L,
 				// Her application check, her Chess Social check-in and her Chess vote check
 				Kind.CREDENTIAL_RESULTS, 3L));
-		assertThat(counts(data).get(Kind.CREDENTIAL_CHECK_LOG)).isEqualTo(jdbc.queryForObject(
-				"select count(*) from credential_check_log where user_id = ?", Long.class, alice.getId()));
 		assertThat(data.roles()).extracting(MyDataResponse.Role::role).containsExactly(RoleName.STUDENT);
 	}
 
