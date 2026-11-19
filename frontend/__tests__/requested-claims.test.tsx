@@ -26,6 +26,23 @@ test("lists each requested claim by name with its purpose", () => {
   ]);
 });
 
+test("the heading is announced once, at the level the page asks for", () => {
+  render(
+    <RequestedClaims claims={["member"]} purpose="Why." headingLevel={3} />,
+  );
+
+  expect(
+    screen.getAllByRole("heading", { name: "Information requested" }),
+  ).toHaveLength(1);
+  expect(
+    screen.getByRole("heading", { name: "Information requested", level: 3 }).id,
+  ).toBe(
+    screen
+      .getByRole("region", { name: "Information requested" })
+      .getAttribute("aria-labelledby"),
+  );
+});
+
 test("a single claim reads naturally", () => {
   render(<RequestedClaims claims={["enrolled"]} purpose="Why." />);
 
