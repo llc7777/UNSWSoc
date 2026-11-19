@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { MyData } from "../src/components/dashboard/MyData";
@@ -135,4 +136,23 @@ test("coming back to the tab loads the latest counts", async () => {
   });
 
   expect(await screen.findByText("5")).toBeDefined();
+});
+
+test("returning to the tab fires two events but loads once", async () => {
+  fetchMock.mockResolvedValue(json(stored()));
+  render(<MyData />);
+  await screen.findByText("z0000003");
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+  // A browser delivers them as separate tasks, so each gets its own render
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });

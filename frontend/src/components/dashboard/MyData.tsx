@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { DetailRow } from "@/components/shared/DetailRow";
@@ -38,9 +38,12 @@ export function MyData() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   // Bumped to load again: on retry, and when the student comes back to the tab
   const [attempt, setAttempt] = useState(0);
+  // Returning to the tab fires both focus and visibilitychange; one load is enough
+  const loading = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
+    loading.current = true;
     apiJson("/me/data", isMyDataResponse)
       .then((data) => {
         if (!cancelled) setLoad({ state: "ready", data });
@@ -51,6 +54,9 @@ export function MyData() {
           setLoad((shown) =>
             shown.state === "ready" ? shown : { state: "error" },
           );
+      })
+      .finally(() => {
+        if (!cancelled) loading.current = false;
       });
     return () => {
       cancelled = true;
@@ -59,8 +65,9 @@ export function MyData() {
 
   useEffect(() => {
     function refreshWhenVisible() {
-      if (document.visibilityState === "visible")
-        setAttempt((count) => count + 1);
+      if (document.visibilityState !== "visible" || loading.current) return;
+      loading.current = true;
+      setAttempt((count) => count + 1);
     }
     window.addEventListener("focus", refreshWhenVisible);
     document.addEventListener("visibilitychange", refreshWhenVisible);
