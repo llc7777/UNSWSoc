@@ -27,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * The credential check log (Storyboard: disputes about attendance or votes). Every feature that verifies a
+ * The credential check log. Every feature that verifies a
  * credential calls record once per check, passed or refused. Callers pass the outcome and a reason code only,
  * so claim values cannot reach the log.
  */

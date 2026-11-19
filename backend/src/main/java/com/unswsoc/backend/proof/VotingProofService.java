@@ -32,8 +32,8 @@ import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * The voter shows their own membership credential before a ballot (H18CBANANA-27). Reuses the
- * membership proof flow from H18CBANANA-20, but the voter owns the check and it is tied to one vote.
+ * The voter shows their own membership credential before a ballot. Reuses the
+ * membership proof flow, but the voter owns the check and it is tied to one vote.
  * A verified proof is recorded as a VOTING_ELIGIBILITY verification that backs exactly one ballot.
  * Provider calls run outside any database transaction, so a slow wallet never holds a pooled connection.
  */

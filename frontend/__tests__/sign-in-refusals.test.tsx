@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { SignInFlow } from "../src/components/auth/SignInFlow";
 import { AuthProvider } from "../src/lib/auth";
 
-// H18CBANANA-5: Storyboard 2, how each refusal is shown. The rest of the sign-in page is covered by
+// How each refusal is shown. The rest of the sign-in page is covered by
 // sign-in.test.tsx.
 
 const replace = vi.fn();

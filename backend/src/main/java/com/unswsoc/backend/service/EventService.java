@@ -29,7 +29,7 @@ import com.unswsoc.backend.repository.SocietyRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Society events (H18CBANANA-21): executives create, edit and cancel them. Registering is H18CBANANA-22. */
+/** Society events: executives create, edit and cancel them. Registering is EventRegistrationService. */
 @Service
 public class EventService {
 
@@ -160,7 +160,7 @@ public class EventService {
 	}
 
 	/**
-	 * H18CBANANA-33: a suspended society's events are paused, like its votes. The shared lock lets event changes and
+	 * A suspended society's events are paused, like its votes. The shared lock lets event changes and
 	 * registrations go ahead together while a suspension waits for them, and they wait for a suspension in progress.
 	 */
 	static Society activeSociety(SocietyRepository societies, UUID societyId) {

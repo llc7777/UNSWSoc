@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Marks memberships as expired once their end date passes (H18CBANANA-30).
+ * Marks memberships as expired once their end date passes.
  * Safe to run on several backends at once: a membership that is already expired is not changed again.
  * Set MEMBERSHIP_EXPIRY_ENABLED=false to switch it off.
  */

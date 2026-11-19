@@ -47,7 +47,7 @@ public class AccessPolicy {
 	}
 
 	/**
-	 * Same check, but the 403 says "not an executive of this society" (Storyboard 5) instead of the
+	 * Same check, but the 403 says "not an executive of this society" instead of the
 	 * general role message. Use this one on society-scoped endpoints.
 	 */
 	public boolean requireExecutiveOf(UUID societyId) {

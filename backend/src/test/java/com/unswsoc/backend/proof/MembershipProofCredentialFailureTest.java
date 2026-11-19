@@ -39,7 +39,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.web.client.RestClient;
 
 /**
- * The credential failure cases of H18CBANANA-36 for the membership proof, which is the credential check that
+ * The credential failure cases for the membership proof, which is the credential check that
  * society check-in and voting will build on. Sign-in has its own end-to-end coverage (SignInRefusalTest,
  * RefusalCodesTest, CredWorksVcPlatformClientTest). Each parameterised name below reads as one row of the test report.
  * Whatever the failure, the outcome must be a refusal or unavailable, and never VERIFIED.

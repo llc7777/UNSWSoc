@@ -84,7 +84,7 @@ public class MembershipApplicationService {
 				.toList();
 	}
 
-	/** The student's memberships, newest first, each with its status as of now (H18CBANANA-52). */
+	/** The student's memberships, newest first, each with its status as of now. */
 	@Transactional(readOnly = true)
 	public List<MyMembershipResponse> memberships(UUID userId) {
 		Instant now = clock.instant();

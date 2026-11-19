@@ -1,4 +1,4 @@
-# Membership renewal (H18CBANANA-29)
+# Membership renewal
 
 **Acceptance status: partial; real-wallet acceptance is blocked.** The renewal
 adapter, approval flow, recovery and credential-reference rotation are implemented.
@@ -132,7 +132,7 @@ The renewal schema is `V13__membership_renewal.sql`. This checkout contains V7
 ballot separation, V8 revocation, V9 suspension, V10 identifier, V11 founder and
 V12 issuance-attempt migrations, followed by V13 renewal and the merged V14
 vote-eligibility and V15 event-management migrations. The current tip is V15.
-H18CBANANA-74 changes no tables and allocates no duplicate migration version.
+The dedicated membership runtime changes no tables and allocates no duplicate migration version.
 
 Recheck dev, related MRs and the deployed migration history immediately before
 merge. Do not rename an already-applied shared migration, enable

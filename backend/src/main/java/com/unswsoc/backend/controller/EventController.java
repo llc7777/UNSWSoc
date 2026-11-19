@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** H18CBANANA-21: society events. */
+/** Society events. */
 @Tag(name = "Events", description = "Society event discovery and society-scoped executive management.")
 @RestController
 @RequestMapping("/societies/{societyId}/events")

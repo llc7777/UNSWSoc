@@ -172,7 +172,7 @@ class EventRegistrationServiceTests {
 		registrations.save(new EventRegistration(member, past, EventRegistrationStatus.REGISTERED,
 				NOW.minus(11, ChronoUnit.DAYS)));
 		registrations.save(new EventRegistration(member, dropped, EventRegistrationStatus.CANCELLED, NOW));
-		// An executive calls off the later one, as H18CBANANA-21's cancel does
+		// An executive calls off the later one, as cancelling an event does
 		later.cancel(NOW);
 
 		List<MyEventResponse> mine = service.mine(member.getId());

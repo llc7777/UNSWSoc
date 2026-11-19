@@ -84,8 +84,8 @@ function membershipState(
 
 /**
  * One society's public page: description, category and executives, no member data,
- * and the Apply to join panel (Storyboard 3).
- * GET /societies/{id} (H18CBANANA-9), POST /societies/{id}/applications (H18CBANANA-10)
+ * And the Apply to join panel.
+ * GET /societies/{id}, POST /societies/{id}/applications
  */
 export function SocietyDetail({ societyId }: { societyId: string }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -287,7 +287,7 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
   );
 }
 
-// H18CBANANA-10 and H18CBANANA-52: the student's real membership status, and Apply to join when allowed
+// The student's real membership status, and Apply to join when allowed
 function Membership({
   latest,
   membership,
@@ -305,7 +305,7 @@ function Membership({
   applying: boolean;
   onApply: () => void;
 }) {
-  // H18CBANANA-67: unknown status is not "not a member", so applying waits until it is known
+  // Unknown status is not "not a member", so applying waits until it is known
   if (failed) {
     return (
       <TextTile title="Membership">

@@ -497,7 +497,7 @@ class DatabaseMigrationTests {
 	@Test
 	void eventManagementMigrationGivesExistingEventsACapacityAndEligibility() throws Exception {
 		withIsolatedSchema((schema, connection) -> {
-			// Everything before H18CBANANA-21's V15, with an event already saved. Flyway needs a target that
+			// Everything before the events migration V15, with an event already saved. Flyway needs a target that
 			// exists, so it is the latest migration below 15 at the time, whichever others have merged by then.
 			Flyway.configure().configuration(flyway(schema).getConfiguration())
 					.target(Integer.toString(latestMigrationBefore(15))).load().migrate();

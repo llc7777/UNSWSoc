@@ -23,7 +23,7 @@ import com.unswsoc.backend.repository.SocietyRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** A society's president assigns and removes its executive roles, including at handover (H18CBANANA-31). */
+/** A society's president assigns and removes its executive roles, including at handover. */
 @Service
 public class ExecutiveService {
 

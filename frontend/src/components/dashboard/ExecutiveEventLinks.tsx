@@ -9,7 +9,7 @@ const eventsHref = (societyId: string) =>
   `/my-society/${encodeURIComponent(societyId)}/events`;
 
 /**
- * H18CBANANA-21: a shortcut from the dashboard to each society's Events page, for executives only.
+ * A shortcut from the dashboard to each society's Events page, for executives only.
  * Someone who runs more than one society gets one button per society, named after it.
  */
 export function ExecutiveEventLinks() {

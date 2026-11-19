@@ -30,7 +30,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /**
- * Ended memberships older than the retention period are removed and counted (H18CBANANA-71). Committed rows,
+ * Ended memberships older than the retention period are removed and counted. Committed rows,
  * because the job runs its own transactions. The job covers every society, so a test asserts on its own
  * society and never on the job's total.
  */

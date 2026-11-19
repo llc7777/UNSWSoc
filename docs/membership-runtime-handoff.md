@@ -1,4 +1,4 @@
-# Prepare the membership definition handoff (H18CBANANA-44)
+# Prepare the membership definition handoff
 
 The portal needs a generic membership credential with three required claims:
 string `membership_id`, string `society_id` and boolean `member`. Its membership
@@ -85,7 +85,7 @@ identities, then have the operator approve/register the immutable definition,
 issuer adoption and exact verifier grant. Keep the returned configuration,
 definition/version/type/profile, issuer/verifier DIDs and key thumbprints together.
 Use separate protected management settings for Education, membership issuance
-and membership proof. H18CBANANA-74 requires Membership to run separately from
+and membership proof. Membership must run separately from
 Education. Initial issuance and renewal share the dedicated issuer; proof uses
 the dedicated verifier. Follow [runtime setup](membership-runtime.md) to record
 authenticated starter provenance, actual image IDs and allocated origins.

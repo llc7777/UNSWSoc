@@ -38,7 +38,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Lets a society's executives see and decide its pending membership applications (H18CBANANA-11). */
+/** Lets a society's executives see and decide its pending membership applications. */
 @Service
 public class MembershipReviewService {
 

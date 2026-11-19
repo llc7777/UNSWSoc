@@ -40,7 +40,7 @@ function removeProblem(error: unknown, executive: SocietyExecutiveResponse) {
 }
 
 /**
- * H18CBANANA-31: a society's executives and their titles. The president can make an active member an
+ * A society's executives and their titles. The president can make an active member an
  * executive and remove roles, including handing over to a new president.
  */
 export function ExecutivesPanel({

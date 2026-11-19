@@ -5,7 +5,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ResponseStatus;
 
-/** A ballot without a fresh wallet proof of membership for this vote (H18CBANANA-27). */
+/** A ballot without a fresh wallet proof of membership for this vote. */
 @ResponseStatus(HttpStatus.PRECONDITION_REQUIRED)
 public class VotingProofRequiredException extends RuntimeException {
 

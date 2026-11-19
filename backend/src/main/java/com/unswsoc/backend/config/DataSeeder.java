@@ -102,7 +102,7 @@ public class DataSeeder implements ApplicationRunner {
 				ApplicationStatus.REJECTED, emma);
 		aliceApplication.ifPresent(this::seedVerification);
 		bobApplication.ifPresent(this::seedVerification);
-		// Pending applications to Chess, so Emma has something to review (H18CBANANA-11).
+		// Pending applications to Chess, so Emma has something to review.
 		seedApplication(sam, chess, ApplicationStatus.PENDING, null);
 		seedApplication(priya, chess, ApplicationStatus.PENDING, null);
 		activityDataSeeder.seed();

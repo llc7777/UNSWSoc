@@ -4,14 +4,12 @@ Next.js (App Router) with TypeScript, Tailwind CSS, ESLint, Prettier and Vitest.
 
 > **Important: please read before building UI**
 >
-> - Read [Shared components](#shared-components) and [Pending components](#pending-components) first.
->   Some components are left for specific stories to build.
-> - Footer links and social links are placeholders (`#`). Those pages aren't part of any story yet,
->   so we need to discuss whether to build them for Sprint 1.
+> - Read [Shared components](#shared-components) first.
+> - Footer links and social links are placeholders (`#`).
 > - Header and Footer are desktop-only for now. Mobile layouts can be added later if we need them.
 > - Header nav routes (`/dashboard`, `/societies`, `/my-society`, `/admin`) are placeholders in
 >   `navByRole` in `src/components/shared/Header.tsx`. If your page uses a different route,
->   update it there. story 4 decides the final routes.
+>   update it there.
 >   TypeScript types for every backend DTO go in `src/lib/types.ts`. When you add or change a DTO, update its type here in the same MR.
 
 ## Run it
@@ -61,7 +59,7 @@ CI runs `npm ci`, `npm run lint`, `npm test` and `npm run build`, and all must p
 Use these instead of styling your own, so every page matches the Figma design.
 Open http://localhost:3000/ui to see how every component and variant looks.
 
-Below is a table of shared components that are ready to use. To be updated once the pending components are made.
+Below is a table of shared components that are ready to use.
 
 | Component                                                  | Use for                                                                                                        |
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -91,15 +89,9 @@ Build these from the pieces above. For spacing values, a doc will be shared with
 - Status panel: `StatusIcon` + title + message + `Button size="large"` in a grey box
 - Empty state: smaller `StatusIcon` + title + message + `Button`
 
-## Pending Components
-
-These components shall be built by whoever is responsible for the stories that use them.
-
-- Credential request panel required for H18CBANANA-3, 4, 5, 6. [Nathan, Alfonso, Dylan]
-
 ### Testing
 
-- No dedicated component tests in this MR. Components are covered indirectly by the page tests each story adds.
+- Shared components are covered indirectly by the page tests.
 - Possible follow-up: component tests for Button, StatusBadge, Header, Table, Dialog and InputField.
 
 ## Mobile width

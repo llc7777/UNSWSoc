@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Test mode only (H18CBANANA-3): plays the student's wallet, so a sign-in or eligibility check can
+ * Test mode only: plays the student's wallet, so a sign-in or eligibility check can
  * be finished with any outcome, valid or not. Every result it produces is labelled simulated.
  */
 @RestController

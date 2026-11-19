@@ -17,7 +17,7 @@ function endingSoon(memberships: MyMembershipResponse[], now: number) {
     .sort((a, b) => a.ends - b.ends);
 }
 
-/** Warns the student before a membership expires (H18CBANANA-30). */
+/** Warns the student before a membership expires. */
 export function ExpiryReminder({
   memberships,
   now,

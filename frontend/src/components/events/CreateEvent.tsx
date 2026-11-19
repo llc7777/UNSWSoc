@@ -31,7 +31,7 @@ function saveProblem(error: unknown) {
 }
 
 /**
- * H18CBANANA-21: an executive creates an event with a title, start and end time, location, capacity and
+ * An executive creates an event with a title, start and end time, location, capacity and
  * eligibility. Once saved it appears on the society page. Only this society's executives get the form:
  * anyone else sees access denied, and the backend refuses them too.
  */

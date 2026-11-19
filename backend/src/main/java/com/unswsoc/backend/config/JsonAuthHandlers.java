@@ -35,7 +35,7 @@ public class JsonAuthHandlers implements AuthenticationEntryPoint, AccessDeniedH
 	public void commence(HttpServletRequest req, HttpServletResponse res, AuthenticationException e)
 			throws IOException {
 		// The browser sent a session cookie the server no longer knows: it timed out (or was signed out).
-		// That is a different message from never having signed in (Storyboard 6).
+		// That is a different message from never having signed in.
 		if (req.getAttribute(RoleRefreshFilter.SUSPENDED) != null) {
 			write(res, ApiError.of(401, "ACCOUNT_SUSPENDED", "This account has been suspended. Contact an administrator."));
 			return;
@@ -66,7 +66,7 @@ public class JsonAuthHandlers implements AuthenticationEntryPoint, AccessDeniedH
 		write(res, body);
 	}
 
-	// Who tried what, with their role, but no name, student number or request body (Storyboard 6).
+	// Who tried what, with their role, but no name, student number or request body.
 	private void logDenied(HttpServletRequest req, String reason) {
 		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
 		String user = "anonymous";

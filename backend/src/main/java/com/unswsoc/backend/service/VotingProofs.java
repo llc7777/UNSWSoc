@@ -4,7 +4,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Wallet proofs that a voter showed their membership credential for one vote (H18CBANANA-27).
+ * Wallet proofs that a voter showed their membership credential for one vote.
  * Kept as an interface so ballot rules can be tested without Redis.
  */
 public interface VotingProofs {

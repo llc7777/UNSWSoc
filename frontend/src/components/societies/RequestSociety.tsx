@@ -36,7 +36,7 @@ async function loadMine() {
   return (await response.json()) as SocietyResponse[];
 }
 
-/** H18CBANANA-7: a student requests a new society and tracks their requests. */
+/** A student requests a new society and tracks their requests. */
 export function RequestSociety() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");

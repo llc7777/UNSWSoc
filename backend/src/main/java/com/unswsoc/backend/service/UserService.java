@@ -26,7 +26,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Account creation on first sign-in (H18CBANANA-4). Only ever called after a VALID result. */
+/** Account creation on first sign-in. Only ever called after a VALID result. */
 @Service
 public class UserService {
 
@@ -103,7 +103,7 @@ public class UserService {
 		return users.findById(userId).map(User::getDisplayName);
 	}
 
-	/** Saves the student's chosen display name and returns it as stored (H18CBANANA-53). */
+	/** Saves the student's chosen display name and returns it as stored. */
 	@Transactional
 	public String changeDisplayName(UUID userId, String displayName) {
 		User user = users.findById(userId)

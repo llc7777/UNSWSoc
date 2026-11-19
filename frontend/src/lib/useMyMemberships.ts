@@ -13,7 +13,7 @@ export type MembershipsLoad =
 const MAX_TIMER_MS = 2_147_483_647;
 // Wait a moment past the expiry so the backend agrees it has passed
 const EXPIRY_GRACE_MS = 1000;
-/** How long before expiry the dashboard reminder appears (H18CBANANA-30). */
+/** How long before expiry the dashboard reminder appears. */
 export const REMINDER_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 // An ACTIVE answer for a membership that has already ended is checked again a few times, then trusted,
 // so a backend whose clock is behind can't cause endless refreshing
@@ -40,7 +40,7 @@ function soonestAfter(times: number[], after: number) {
 }
 
 /**
- * GET /me/memberships for pages that show or act on membership (H18CBANANA-67).
+ * GET /me/memberships for pages that show or act on membership.
  * A failed request is an error, never an empty list. It loads again when the tab regains
  * focus and when the soonest active membership ends, and `now` moves with each load so
  * time-based reminders stay current.

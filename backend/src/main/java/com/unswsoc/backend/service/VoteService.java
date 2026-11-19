@@ -33,7 +33,7 @@ import com.unswsoc.backend.repository.VoteRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Society votes for AGM elections and motions (H18CBANANA-26). Casting ballots is H18CBANANA-27. */
+/** Society votes for AGM elections and motions. Casting ballots is BallotService. */
 @Service
 public class VoteService {
 

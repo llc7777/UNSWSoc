@@ -28,7 +28,7 @@ async function loadManageable() {
   return (await response.json()) as SocietyResponse[];
 }
 
-/** H18CBANANA-33: an admin suspends an approved society with a reason, or reactivates a suspended one. */
+/** An admin suspends an approved society with a reason, or reactivates a suspended one. */
 export function SocietySuspensions() {
   const [societies, setSocieties] = useState<SocietyResponse[]>();
   const [loadFailed, setLoadFailed] = useState(false);

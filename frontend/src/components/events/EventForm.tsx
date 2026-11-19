@@ -67,7 +67,7 @@ function check(values: Values, registered: number) {
 }
 
 /**
- * H18CBANANA-21: the event form on the Create event and Edit event pages. It checks what it can before
+ * The event form on the Create event and Edit event pages. It checks what it can before
  * sending; `onSubmit` sends the request and returns a message to show if the backend refused it.
  */
 export function EventForm({

@@ -48,7 +48,7 @@ function cancelProblem(error: unknown) {
 }
 
 /**
- * H18CBANANA-21: a society's executives see its events. Active lists what is coming up or on now; History
+ * A society's executives see its events. Active lists what is coming up or on now; History
  * keeps ended and cancelled events to look back on when planning the next one.
  */
 export function SocietyEvents({ societyId }: { societyId: string }) {

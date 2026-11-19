@@ -6,7 +6,7 @@ import java.util.UUID;
 import com.unswsoc.backend.entity.Membership;
 import com.unswsoc.backend.entity.MembershipStatus;
 
-// The signed-in student's own membership in one society, with its status as of now (H18CBANANA-52).
+// The signed-in student's own membership in one society, with its status as of now.
 public record MyMembershipResponse(
 		UUID societyId,
 		String societyName,

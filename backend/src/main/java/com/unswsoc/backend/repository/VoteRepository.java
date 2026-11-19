@@ -24,11 +24,11 @@ public interface VoteRepository extends JpaRepository<Vote, UUID> {
 
 	boolean existsBySlug(String slug);
 
-	/** Locks the row, so an edit and the first ballot can't both go through at once (H18CBANANA-27 should lock it too). */
+	/** Locks the row, so an edit and the first ballot can't both go through at once (casting a ballot locks it too). */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<Vote> findByIdAndSocietyId(UUID id, UUID societyId);
 
-	/** Closed votes (by status or close time) whose eligible-voter count hasn't been saved yet (H18CBANANA-28). */
+	/** Closed votes (by status or close time) whose eligible-voter count hasn't been saved yet. */
 	@Query("""
 			SELECT vote FROM Vote vote
 			WHERE vote.eligibleVoters IS NULL AND vote.eligibleCountUnknown = false

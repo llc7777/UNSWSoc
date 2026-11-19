@@ -42,7 +42,7 @@ import org.mockito.InOrder;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.server.ResponseStatusException;
 
-/** The voter's own wallet proof before a ballot (H18CBANANA-27), in test mode. */
+/** The voter's own wallet proof before a ballot, in test mode. */
 class VotingProofServiceTest {
 
 	static final Instant NOW = Instant.parse("2026-11-02T00:00:00Z");

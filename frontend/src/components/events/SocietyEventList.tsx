@@ -10,8 +10,8 @@ import { ELIGIBILITY_LABEL, EventBadge } from "./EventBadge";
 import { eventsPath } from "./useSocietyEvents";
 
 /**
- * H18CBANANA-21: the society's upcoming events on its page, for every student, each linking to the event's
- * page to register (H18CBANANA-22). A cancelled event stays listed until it would have ended, so nobody
+ * The society's upcoming events on its page, for every student, each linking to the event's
+ * Page to register. A cancelled event stays listed until it would have ended, so nobody
  * turns up to it.
  */
 export function SocietyEventList({ societyId }: { societyId: string }) {

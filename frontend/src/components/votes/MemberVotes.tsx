@@ -9,9 +9,9 @@ import { VoteBadge, formatDateTime, useNow } from "./VoteBadge";
 import { VoteResults } from "./VoteResults";
 
 /**
- * H18CBANANA-26: the society's votes on its page, for its members. Anyone else gets a 403 from the
- * backend and sees nothing here. Open votes take a ballot (H18CBANANA-27).
- * Closed votes show their results (H18CBANANA-28).
+ * The society's votes on its page, for its members. Anyone else gets a 403 from the
+ * Backend and sees nothing here. Open votes take a ballot.
+ * Closed votes show their results.
  */
 export function MemberVotes({ societyId }: { societyId: string }) {
   const [votes, setVotes] = useState<VoteResponse[]>([]);

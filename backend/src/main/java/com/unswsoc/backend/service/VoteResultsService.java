@@ -29,7 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Vote results (H18CBANANA-28). The society's executives and current members see them once the vote
+ * Vote results. The society's executives and current members see them once the vote
  * has closed, with turnout. Only totals are returned, never who chose what.
  */
 @Service

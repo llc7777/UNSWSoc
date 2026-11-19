@@ -62,7 +62,7 @@ function refusal(result: MembershipProofResult) {
 }
 
 /**
- * H18CBANANA-27: the voter shows their own membership credential before a ballot is accepted.
+ * The voter shows their own membership credential before a ballot is accepted.
  * Reports a refusal to start (not eligible, already voted) through onFailed, so the ballot explains it.
  */
 export function VotingProofStep({

@@ -9,7 +9,7 @@ import { RadioOption } from "@/components/shared/RadioOption";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { ApiError, apiFetch } from "@/lib/api";
 
-// The results on Storyboard 2, in its order. Values are SimulatedOutcome in the backend.
+// The results on in its order. Values are SimulatedOutcome in the backend.
 const RESULTS = [
   { value: "VALID", label: "Valid credential" },
   { value: "EXPIRED", label: "Fails validity/freshness check" },
@@ -41,7 +41,7 @@ function sendError(error: unknown) {
   return "Unable to send the result. Try again.";
 }
 
-/** Test mode (H18CBANANA-3): answers the sign-in request with the chosen EDU_VC result. */
+/** Test mode: answers the sign-in request with the chosen EDU_VC result. */
 export function SimulatedWallet({ requestId }: { requestId: string }) {
   const [result, setResult] = useState<Result>("VALID");
   const [studentId, setStudentId] = useState("");

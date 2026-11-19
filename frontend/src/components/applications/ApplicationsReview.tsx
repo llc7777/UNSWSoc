@@ -82,7 +82,7 @@ const listOf =
     isArrayOf(value, item);
 
 /**
- * Storyboard 5: a society's executives approve or reject its pending membership applications,
+ * A society's executives approve or reject its pending membership applications,
  * seeing only each applicant's display name and application date, and see who its members are.
  */
 export function ApplicationsReview({ societyId }: { societyId: string }) {

@@ -8,7 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
-/** Ballot counts per option, without loading ballots or who cast them (H18CBANANA-28). */
+/** Ballot counts per option, without loading ballots or who cast them. */
 public interface VoteTallyRepository extends Repository<VoteBallot, UUID> {
 
 	@Query("""

@@ -205,7 +205,7 @@ test("an expired request asks to start again", async () => {
   expect(screen.getByRole("button", { name: "Start again" })).toBeDefined();
 });
 
-// H18CBANANA-56: a wallet answer near expiry (or seen late from a background tab) still signs in
+// A wallet answer near expiry (or seen late from a background tab) still signs in
 test("a valid result found at the deadline still signs in", async () => {
   let signedIn = false;
   let resultCalls = 0;
@@ -235,7 +235,7 @@ test("a valid result found at the deadline still signs in", async () => {
   expect(resultCalls).toBe(1);
 });
 
-// H18CBANANA-56: the countdown follows the backend's clock, not the browser's
+// The countdown follows the backend's clock, not the browser's
 test("a browser clock ahead of the backend does not end the request early", async () => {
   let signedIn = false;
   let resultCalls = 0;
@@ -278,7 +278,7 @@ test("a browser clock ahead of the backend does not end the request early", asyn
   expect(screen.queryByText("This sign-in request has expired")).toBeNull();
 });
 
-// H18CBANANA-56 review: time the backend spends starting the request is not clock skew
+// Time the backend spends starting the request is not clock skew
 test("a slow start with matching clocks keeps the full countdown", async () => {
   backend({
     "/api/auth/me": signedOut,
@@ -302,7 +302,7 @@ test("a slow start with matching clocks keeps the full countdown", async () => {
   );
 }, 15_000);
 
-// H18CBANANA-56 review: a stalled result check must not hold the page at 00:00
+// A stalled result check must not hold the page at 00:00
 test.each(["headers", "body"])(
   "a result check stalled at %s past the deadline ends on the expired screen",
   async (stage) => {
@@ -353,7 +353,7 @@ const returningUser = () =>
     verifiedAt: "2026-10-02T03:00:00Z",
   });
 
-// H18CBANANA-56 review: a sign-in that succeeded must never be shown as expired
+// A sign-in that succeeded must never be shown as expired
 test("if /auth/me fails after a late sign-in, it still goes to the dashboard", async () => {
   // Signed out when the page loads; after sign-in the backend has a hiccup, so refresh() ends up unavailable
   let meCalls = 0;
@@ -375,7 +375,7 @@ test("if /auth/me fails after a late sign-in, it still goes to the dashboard", a
   expect(meCalls).toBeGreaterThan(1);
 });
 
-// H18CBANANA-56 review: a used-up request is not checked again when the tab comes back
+// A used-up request is not checked again when the tab comes back
 test("returning to the tab after a sign-in does not check the request again", async () => {
   let resultCalls = 0;
   backend({

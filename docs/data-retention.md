@@ -1,4 +1,4 @@
-# Portal data retention and deletion (H18CBANANA-71)
+# Portal data retention and deletion
 
 Status: **draft for team agreement.** Two parts are implemented (section 4). The client's answers (Minghao Cai, relayed by Agam) are quoted below.
 Nothing in this file claims a policy was approved by the team or the client.

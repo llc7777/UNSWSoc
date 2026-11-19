@@ -1,7 +1,7 @@
 package com.unswsoc.backend.vc;
 
 /**
- * Membership issuance boundary (H18CBANANA-12), separate from presentation verification.
+ * Membership issuance boundary, separate from presentation verification.
  * Callers must first authorize an active approved membership and its intended wallet holder.
  * Neither an offer nor an ISSUED result proves current membership or wallet storage.
  */

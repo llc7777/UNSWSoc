@@ -58,7 +58,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 /**
- * Voting, end to end over HTTP (H18CBANANA-77, extending #36): committed PostgreSQL rows, real Redis sessions and
+ * Voting, end to end over HTTP: committed PostgreSQL rows, real Redis sessions and
  * proof state, the simulated wallet and the browser's CSRF cookie. Nothing here uses a real wallet or CredWorks,
  * so a pass proves the portal's own refusals, not the provider's.
  *

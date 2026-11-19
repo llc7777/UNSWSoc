@@ -27,7 +27,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User {
 
-	/** Given to accounts created at sign-in until the student chooses a name (H18CBANANA-53). */
+	/** Given to accounts created at sign-in until the student chooses a name. */
 	public static final String PLACEHOLDER_DISPLAY_NAME = "UNSW student";
 
 	/** Domain of the undeliverable email given to accounts created at sign-in. */
