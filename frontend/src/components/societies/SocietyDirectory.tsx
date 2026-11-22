@@ -32,7 +32,7 @@ type Load =
 
 /**
  * Society directory: search by name, filter by category and page through approved societies.
- * GET /societies (H18CBANANA-9)
+ * GET /societies
  */
 export function SocietyDirectory() {
   const [searchInput, setSearchInput] = useState("");

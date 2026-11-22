@@ -1,6 +1,6 @@
 import { StatusBadge } from "@/components/shared/StatusBadge";
 
-// Storyboard 2 (H18CBANANA-5) adds to the refusal panel in SignInFlow.tsx: a title per refusal, what was not
+// Adds to the refusal panel in SignInFlow.tsx: a title per refusal, what was not
 // created, and an icon that separates "your credential was refused" from "we could not check it".
 // The message text stays in SignInFlow.tsx's REFUSALS map.
 
@@ -30,12 +30,12 @@ const couldNotVerify: RefusalDetails = {
 const details: Record<string, RefusalDetails> = {
   CREDENTIAL_EXPIRED: {
     icon: "error",
-    title: "Sign-in refused: your credential has expired",
+    title: "Validity/freshness check failed",
     notes: [NO_SESSION],
   },
   CREDENTIAL_REVOKED: {
     icon: "error",
-    title: "Credential revoked",
+    title: "Credential status check failed",
     notes: [NO_SESSION],
   },
   ISSUER_UNTRUSTED: couldNotVerify,

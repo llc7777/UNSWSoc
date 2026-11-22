@@ -4,22 +4,34 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertBanner } from "@/components/shared/AlertBanner";
 import { Button } from "@/components/shared/Button";
 import { Dialog, DialogClose } from "@/components/shared/Dialog";
+import { TextAreaField } from "@/components/shared/InputField";
 import { PageHeading } from "@/components/shared/PageHeading";
 import { PageTab } from "@/components/shared/PageTab";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
 import { Toast, type ToastVariant } from "@/components/shared/Toast";
-import { ApiError, apiFetch } from "@/lib/api";
+import { ExecutivesPanel } from "@/components/executives/ExecutivesPanel";
+import { RenewalQueue } from "@/components/membership/RenewalQueue";
+import { ApiError, apiFetch, apiJson } from "@/lib/api";
+import { formatSydneyDate, formatSydneyYear } from "@/lib/dates";
 import type {
   ExecutiveSocietyResponse,
   MemberResponse,
   PendingApplicationResponse,
 } from "@/lib/types";
 import { StatusPanel } from "./StatusPanel";
+import {
+  isArrayOf,
+  isDateString,
+  isObject,
+  isString,
+  oneOf,
+  orNull,
+} from "@/lib/validate";
 
 type Decision = "approve" | "reject";
-type Tab = "applications" | "members";
+type Tab = "applications" | "members" | "executives" | "renewals";
 
 type Load =
   | { state: "loading" }
@@ -27,32 +39,50 @@ type Load =
   | {
       state: "ready";
       societyName: string;
+      suspended: boolean;
+      suspensionReason: string | null;
       applications: PendingApplicationResponse[];
       members: MemberResponse[];
     };
 
 type Notice = { variant: ToastVariant; message: string };
 
-// "2 Oct 2026", as on the storyboards
-const dateFormat = new Intl.DateTimeFormat("en-AU", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "Australia/Sydney",
-});
-const formatDate = (value: string | Date) => dateFormat.format(new Date(value));
+// What each list must look like before the page uses it; anything else is ApiResponseError
+const isPendingApplication = (
+  value: unknown,
+): value is PendingApplicationResponse =>
+  isObject(value) &&
+  isString(value.applicationId) &&
+  isString(value.displayName) &&
+  isDateString(value.appliedAt);
 
-// Memberships run to 31 December of the year they start in (MembershipReviewService.endOfYear)
-const yearFormat = new Intl.DateTimeFormat("en-AU", {
-  year: "numeric",
-  timeZone: "Australia/Sydney",
-});
+const isMember = (value: unknown): value is MemberResponse =>
+  isObject(value) &&
+  isString(value.membershipId) &&
+  isString(value.displayName) &&
+  isDateString(value.joinedAt) &&
+  orNull(isDateString)(value.expiresAt) &&
+  oneOf(["ACTIVE", "EXPIRED", "REVOKED"])(value.status) &&
+  orNull(isDateString)(value.revokedAt) &&
+  orNull(isString)(value.revocationReason);
 
-const json = <T,>(path: string) =>
-  apiFetch(path).then((r) => r.json() as Promise<T>);
+const isExecutiveSociety = (
+  value: unknown,
+): value is ExecutiveSocietyResponse =>
+  isObject(value) &&
+  isString(value.societyId) &&
+  isString(value.name) &&
+  typeof value.pendingApplications === "number" &&
+  oneOf(["PENDING", "APPROVED", "REJECTED", "SUSPENDED"])(value.status) &&
+  orNull(isString)(value.suspensionReason);
+
+const listOf =
+  <T,>(item: (value: unknown) => value is T) =>
+  (value: unknown): value is T[] =>
+    isArrayOf(value, item);
 
 /**
- * Storyboard 5: a society's executives approve or reject its pending membership applications,
+ * A society's executives approve or reject its pending membership applications,
  * seeing only each applicant's display name and application date, and see who its members are.
  */
 export function ApplicationsReview({ societyId }: { societyId: string }) {
@@ -61,17 +91,19 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
   const [rejected, setRejected] = useState<PendingApplicationResponse[]>([]);
   const [notice, setNotice] = useState<Notice>();
   const [problem, setProblem] = useState<string>();
+  const [membersProblem, setMembersProblem] = useState<string>();
+  const [refreshingMembers, setRefreshingMembers] = useState(false);
   const [deciding, setDeciding] = useState<string>();
-  const [expiry] = useState(() => `31 Dec ${yearFormat.format(new Date())}`);
+  const [expiry] = useState(() => `31 Dec ${formatSydneyYear(new Date())}`);
   const dismissNotice = useCallback(() => setNotice(undefined), []);
   const base = `/societies/${encodeURIComponent(societyId)}`;
 
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      json<PendingApplicationResponse[]>(`${base}/applications`),
-      json<MemberResponse[]>(`${base}/members`),
-      json<ExecutiveSocietyResponse[]>("/executive/societies"),
+      apiJson(`${base}/applications`, listOf(isPendingApplication)),
+      apiJson(`${base}/members`, listOf(isMember)),
+      apiJson("/executive/societies", listOf(isExecutiveSociety)),
     ])
       .then(([applications, members, societies]) => {
         if (cancelled) return;
@@ -79,6 +111,8 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         setLoad({
           state: "ready",
           societyName: society?.name ?? "Your society",
+          suspended: society?.status === "SUSPENDED",
+          suspensionReason: society?.suspensionReason ?? null,
           applications,
           members,
         });
@@ -108,6 +142,97 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
         : current,
     );
 
+  async function refreshMembers(saved = "Approval saved.") {
+    setRefreshingMembers(true);
+    try {
+      const members = await apiJson(`${base}/members`, listOf(isMember));
+      setLoad((current) =>
+        current.state === "ready" ? { ...current, members } : current,
+      );
+      setMembersProblem(undefined);
+    } catch {
+      setMembersProblem(`${saved} The member list could not be refreshed.`);
+    } finally {
+      setRefreshingMembers(false);
+    }
+  }
+
+  // Revokes a membership with the executive's reason, then replaces that row with the saved one. Resolves to a
+  // message when the revoke failed and can be retried, so the dialog stays open with the reason still typed.
+  async function revoke(
+    member: MemberResponse,
+    reason: string,
+  ): Promise<string | undefined> {
+    setDeciding(member.membershipId);
+    setProblem(undefined);
+    try {
+      const response = await apiFetch(
+        `${base}/members/${member.membershipId}/revoke`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason }),
+        },
+      );
+      // The revocation has succeeded once the request resolves. Show the row as revoked straight away, from the
+      // saved response if it can be read and from what was sent if not, so it never offers Revoke again. An
+      // unreadable body then triggers a reload for the real values instead of reporting a failed mutation.
+      let revoked: MemberResponse | undefined;
+      try {
+        const body: unknown = await response.json();
+        // Only trust details that describe this member's revocation; anything else counts as unusable
+        revoked = isRevokedMember(body, member) ? body : undefined;
+      } catch {
+        revoked = undefined;
+      }
+      const saved: MemberResponse = revoked ?? {
+        ...member,
+        status: "REVOKED",
+        revokedAt: new Date().toISOString(),
+        revocationReason: reason,
+      };
+      setLoad((current) =>
+        current.state === "ready"
+          ? {
+              ...current,
+              members: current.members.map((m) =>
+                m.membershipId === saved.membershipId ? saved : m,
+              ),
+            }
+          : current,
+      );
+      if (revoked === undefined) await refreshMembers("Revocation saved.");
+      setNotice({
+        variant: "error",
+        message: `${member.displayName}'s membership revoked · status Revoked`,
+      });
+      return undefined;
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "LAST_PRESIDENT") {
+        // Nothing changed: the society keeps its only president until another is assigned
+        return "Assign another president before revoking the last one.";
+      }
+      if (
+        error instanceof ApiError &&
+        (error.status === 404 || error.status === 409)
+      ) {
+        // Someone else revoked it first, or it is gone: show what is true now
+        await refreshMembers();
+        setProblem(
+          `${member.displayName}'s membership was already changed. The member list is up to date.`,
+        );
+        return undefined;
+      }
+      if (error instanceof ApiError && error.status === 422) {
+        // The server refuses an executive revoking their own membership
+        return "You can't revoke your own membership.";
+      }
+      return `${member.displayName}'s membership could not be revoked. Try again.`;
+    } finally {
+      setDeciding(undefined);
+    }
+  }
+
   async function decide(
     application: PendingApplicationResponse,
     decision: Decision,
@@ -121,18 +246,28 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           method: "POST",
         },
       );
+      // A successful mutation is committed even if reading details or refreshing fails.
       remove(application.applicationId);
       if (decision === "approve") {
-        const { expiresAt } = (await response.json()) as { expiresAt: string };
-        const members = await json<MemberResponse[]>(`${base}/members`);
-        setLoad((current) =>
-          current.state === "ready" ? { ...current, members } : current,
-        );
         setTab("members");
         setNotice({
           variant: "success",
-          message: `${application.displayName} approved · membership Active until ${formatDate(expiresAt)}`,
+          message: `${application.displayName} approved · membership Active`,
         });
+        const details: unknown = await response.json().catch(() => undefined);
+        if (
+          typeof details === "object" &&
+          details !== null &&
+          "expiresAt" in details &&
+          typeof details.expiresAt === "string" &&
+          Number.isFinite(Date.parse(details.expiresAt))
+        ) {
+          setNotice({
+            variant: "success",
+            message: `${application.displayName} approved · membership Active until ${formatSydneyDate(details.expiresAt)}`,
+          });
+        }
+        await refreshMembers();
       } else {
         setRejected((list) => [application, ...list]);
         setNotice({
@@ -204,7 +339,53 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           {notice.message}
         </Toast>
       )}
-      <PageHeading title={load.societyName} subtitle="Manage your society" />
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <PageHeading title={load.societyName} subtitle="Manage your society" />
+        <Button
+          href={`/my-society/${encodeURIComponent(societyId)}/edit`}
+          variant="outline"
+        >
+          Edit society page
+        </Button>
+      </div>
+      {load.suspended && (
+        <AlertBanner
+          variant="warning"
+          title="This society is suspended"
+          className="max-w-5xl"
+        >
+          {load.suspensionReason !== null &&
+            `Reason from the admin: "${load.suspensionReason}". `}
+          Votes are paused and it&apos;s hidden from the society directory until
+          an admin reactivates it.
+        </AlertBanner>
+      )}
+      <div className="flex flex-wrap gap-3">
+        <Button
+          variant="outline"
+          href={`/my-society/${encodeURIComponent(societyId)}/events/check-in`}
+        >
+          Event check-in
+        </Button>
+        <Button
+          variant="outline"
+          href={`/my-society/${encodeURIComponent(societyId)}/membership-proof`}
+        >
+          Verify membership
+        </Button>
+        <Button
+          variant="outline"
+          href={`/my-society/${encodeURIComponent(societyId)}/votes`}
+        >
+          Votes
+        </Button>
+        <Button
+          variant="outline"
+          href={`/my-society/${encodeURIComponent(societyId)}/events`}
+        >
+          Events
+        </Button>
+      </div>
       <div className="flex flex-col gap-8">
         <div className="flex max-w-5xl items-end border-b border-border-grey">
           <PageTab
@@ -221,6 +402,20 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
           >
             Members
           </PageTab>
+          <PageTab
+            selected={tab === "executives"}
+            onClick={() => setTab("executives")}
+          >
+            Executives
+          </PageTab>
+          {!load.suspended && (
+            <PageTab
+              selected={tab === "renewals"}
+              onClick={() => setTab("renewals")}
+            >
+              Renewals
+            </PageTab>
+          )}
         </div>
         {problem !== undefined && (
           <AlertBanner
@@ -229,7 +424,33 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
             className="max-w-5xl"
           />
         )}
-        {tab === "applications" ? (
+        {membersProblem !== undefined && (
+          <AlertBanner
+            variant="warning"
+            title={membersProblem}
+            className="max-w-5xl"
+          >
+            The member count and list may be out of date.{" "}
+            <Button
+              variant="outline"
+              disabled={refreshingMembers}
+              onClick={() => refreshMembers()}
+            >
+              {refreshingMembers ? "Refreshing members" : "Refresh members"}
+            </Button>
+          </AlertBanner>
+        )}
+        {tab === "renewals" ? (
+          load.suspended ? (
+            <StatusPanel icon="info" title="Renewals paused">
+              Renewal decisions are unavailable while this society is suspended.
+            </StatusPanel>
+          ) : (
+            <RenewalQueue key={societyId} societyId={societyId} />
+          )
+        ) : tab === "executives" ? (
+          <ExecutivesPanel societyId={societyId} members={load.members} />
+        ) : tab === "applications" ? (
           <>
             {load.applications.length === 0 ? (
               <StatusPanel icon="info" title="No pending applications">
@@ -248,7 +469,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
                   cells: [
                     application.displayName,
                     <span key="applied" className="whitespace-nowrap">
-                      {formatDate(application.appliedAt)}
+                      {formatSydneyDate(application.appliedAt)}
                     </span>,
                     <div key="actions" className="flex gap-3">
                       <DecisionDialog
@@ -282,7 +503,7 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
                   >
                     <span className="flex w-96 justify-between rounded-md border border-border-grey px-6 py-4 text-body">
                       <span>{application.displayName}</span>
-                      <span>{formatDate(application.appliedAt)}</span>
+                      <span>{formatSydneyDate(application.appliedAt)}</span>
                     </span>
                     <StatusBadge variant="rejected" />
                   </li>
@@ -290,6 +511,10 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
               </ul>
             )}
           </>
+        ) : membersProblem !== undefined && load.members.length === 0 ? (
+          <StatusPanel icon="warning" title="Member list unavailable">
+            Approval was saved. Refresh the member list to see current members.
+          </StatusPanel>
         ) : load.members.length === 0 ? (
           <StatusPanel icon="info" title="No members yet">
             Students you approve show up here.
@@ -301,15 +526,24 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
               { header: "Member", className: "w-1/3" },
               { header: "Joined", className: "w-1/5" },
               { header: "Membership" },
+              { header: "", className: "w-1/6" },
             ]}
             rows={load.members.map((member) => ({
               id: member.membershipId,
               cells: [
                 member.displayName,
                 <span key="joined" className="whitespace-nowrap">
-                  {formatDate(member.joinedAt)}
+                  {formatSydneyDate(member.joinedAt)}
                 </span>,
                 <MembershipBadge key="membership" member={member} />,
+                member.status === "REVOKED" ? null : (
+                  <RevokeDialog
+                    key="revoke"
+                    member={member}
+                    disabled={deciding === member.membershipId}
+                    onRevoke={revoke}
+                  />
+                ),
               ],
             }))}
           />
@@ -321,12 +555,25 @@ export function ApplicationsReview({ societyId }: { societyId: string }) {
 
 function MembershipBadge({ member }: { member: MemberResponse }) {
   if (member.status === "EXPIRED") return <StatusBadge variant="expired" />;
-  if (member.status === "REVOKED") return <StatusBadge variant="revoked" />;
+  if (member.status === "REVOKED") {
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <StatusBadge variant="revoked" />
+        {member.revokedAt !== null && (
+          <span className="text-footnote text-secondary-text">
+            Revoked {formatSydneyDate(member.revokedAt)}
+            {member.revocationReason !== null &&
+              ` · ${member.revocationReason}`}
+          </span>
+        )}
+      </div>
+    );
+  }
   return (
     <StatusBadge variant="active">
       {member.expiresAt === null
         ? "Active"
-        : `Active until ${formatDate(member.expiresAt)}`}
+        : `Active until ${formatSydneyDate(member.expiresAt)}`}
     </StatusBadge>
   );
 }
@@ -382,5 +629,97 @@ function DecisionDialog({
         </>
       }
     />
+  );
+}
+
+function isRevokedMember(
+  body: unknown,
+  member: MemberResponse,
+): body is MemberResponse {
+  if (typeof body !== "object" || body === null) return false;
+  const candidate = body as Partial<MemberResponse>;
+  return (
+    candidate.membershipId === member.membershipId &&
+    candidate.status === "REVOKED" &&
+    typeof candidate.revokedAt === "string" &&
+    typeof candidate.displayName === "string"
+  );
+}
+
+function RevokeDialog({
+  member,
+  disabled,
+  onRevoke,
+}: {
+  member: MemberResponse;
+  disabled: boolean;
+  onRevoke: (
+    member: MemberResponse,
+    reason: string,
+  ) => Promise<string | undefined>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string>();
+  const [sending, setSending] = useState(false);
+
+  async function confirm() {
+    if (reason.trim() === "") {
+      setError("Give a reason for revoking this membership.");
+      return;
+    }
+    setSending(true);
+    setError(undefined);
+    // Close only once the revoke went through, so a failure keeps what the executive typed
+    const failure = await onRevoke(member, reason.trim());
+    setSending(false);
+    if (failure !== undefined) {
+      setError(failure);
+      return;
+    }
+    setOpen(false);
+    setReason("");
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <Button
+          variant="destructive"
+          disabled={disabled}
+          aria-label={`Revoke ${member.displayName}`}
+        >
+          Revoke
+        </Button>
+      }
+      title={`Revoke ${member.displayName}'s membership?`}
+      description="They lose access straight away and their credential stops working. They'll see the revocation on their dashboard, but not your reason."
+      actions={
+        <>
+          <DialogClose asChild>
+            <Button variant="outline">Cancel</Button>
+          </DialogClose>
+          <Button
+            variant="destructive"
+            disabled={sending}
+            onClick={() => void confirm()}
+          >
+            Revoke
+          </Button>
+        </>
+      }
+    >
+      <TextAreaField
+        label="Reason"
+        helper="Only your society's executives can see this."
+        maxLength={500}
+        rows={3}
+        value={reason}
+        error={error}
+        onChange={(event) => setReason(event.target.value)}
+      />
+    </Dialog>
   );
 }

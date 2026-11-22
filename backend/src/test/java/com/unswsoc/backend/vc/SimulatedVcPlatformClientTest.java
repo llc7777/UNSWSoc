@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 class SimulatedVcPlatformClientTest {
 
 	private final MutableClock clock = new MutableClock(Instant.parse("2026-10-10T00:00:00Z"));
-	private final SimulatedVcPlatformClient client = new SimulatedVcPlatformClient(clock);
+	private final SimulatedVcPlatformClient client = new SimulatedVcPlatformClient(clock, new TestVcRequestStore());
 
 	@Test
 	void startedRequestIsLabelledSimulatedAndExpiresAfterTwoMinutes() {
@@ -49,7 +49,7 @@ class SimulatedVcPlatformClientTest {
 	@Test
 	void eligibilityCheckNeverDisclosesTheStudentId() {
 		String id = start(PresentationProfile.STUDENT_ELIGIBILITY);
-		client.present(id, SimulatedOutcome.VALID, "z1234567");
+		client.present(id, SimulatedOutcome.VALID, null);
 
 		assertThat(client.fetchResult(id).claims().studentId()).isNull();
 	}
@@ -115,11 +115,14 @@ class SimulatedVcPlatformClientTest {
 	}
 
 	@Test
-	void validSignInWithoutStudentIdIsRejected() {
+	void invalidSignInIdentifiersAreRejectedWithoutAnswering() {
 		String id = start(PresentationProfile.STUDENT_SIGN_IN);
 
-		assertThatThrownBy(() -> client.present(id, SimulatedOutcome.VALID, " "))
-				.isInstanceOf(IllegalArgumentException.class);
+		for (String invalid : new String[] {" ", " leading", "trailing ", "x".repeat(129)}) {
+			assertThatThrownBy(() -> client.present(id, SimulatedOutcome.VALID, invalid))
+					.isInstanceOf(IllegalArgumentException.class);
+		}
+		assertThat(client.fetchResult(id).status()).isEqualTo(PresentationStatus.PENDING);
 	}
 
 	@Test

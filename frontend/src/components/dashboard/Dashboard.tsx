@@ -9,9 +9,14 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
 import { TextTile } from "@/components/shared/TextTile";
 import { apiFetch } from "@/lib/api";
+import { formatSydneyDate } from "@/lib/dates";
 import { useAuth } from "@/lib/auth";
 import { idleMinutes, minutesLabel } from "@/lib/session";
 import type { ApplicationResponse, ApplicationStatus } from "@/lib/types";
+import { MyEvents } from "@/components/events/MyEvents";
+import { ExecutiveEventLinks } from "./ExecutiveEventLinks";
+import { MyData } from "./MyData";
+import { MyMemberships } from "./MyMemberships";
 
 type Load =
   | { state: "loading" }
@@ -24,8 +29,8 @@ const STATUS_BADGE = {
   REJECTED: "rejected",
 } as const satisfies Record<ApplicationStatus, string>;
 
-/** Landing page after sign-in (H18CBANANA-4). 
-**/
+/** Landing page after sign-in.
+ **/
 export function Dashboard() {
   const { me } = useAuth();
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -63,20 +68,29 @@ export function Dashboard() {
       </div>
 
       <div className="grid items-start gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
-        <Applications load={load} />
+        <div className="flex flex-col gap-8">
+          <MyMemberships />
+          <MyEvents />
+          <Applications load={load} />
+          <MyData />
+        </div>
 
         <div className="flex flex-col gap-4">
           <TextTile title="Quick actions">
             Find a society to join, or ask to start a new one.
           </TextTile>
           <div className="flex flex-wrap gap-2">
+            <Button variant="outline" href="/membership-credentials">
+              Membership credentials
+            </Button>
             <Button variant="secondary" href="/societies/request">
               Request a new society
             </Button>
+            {me.roles.includes("EXECUTIVE") && <ExecutiveEventLinks />}
           </div>
           <TextTile>
-            Session: you will be signed out after {minutesLabel(sessionMinutes)} of
-            inactivity.
+            Session: you will be signed out after {minutesLabel(sessionMinutes)}{" "}
+            of inactivity.
           </TextTile>
         </div>
       </div>
@@ -123,7 +137,7 @@ function Applications({ load }: { load: Load }) {
       id: application.id,
       cells: [
         application.societyName,
-        formatDate(application.appliedAt),
+        formatSydneyDate(application.appliedAt),
         <StatusBadge key="status" variant={STATUS_BADGE[application.status]} />,
       ],
     }));
@@ -146,12 +160,4 @@ function Applications({ load }: { load: Load }) {
       />
     </section>
   );
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
 }

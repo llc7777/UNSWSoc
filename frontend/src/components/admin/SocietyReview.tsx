@@ -9,17 +9,10 @@ import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { Table } from "@/components/shared/Table";
 import { ApiError, apiFetch } from "@/lib/api";
+import { formatSydneyDate } from "@/lib/dates";
 import type { SocietyResponse } from "@/lib/types";
 
 type Outcome = { variant: "success" | "error"; title: string };
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-}
 
 function reviewError(error: unknown) {
   if (error instanceof ApiError && error.status === 409) {
@@ -36,7 +29,7 @@ async function loadPending() {
   return (await response.json()) as SocietyResponse[];
 }
 
-/** H18CBANANA-8: an admin approves or rejects pending society requests. */
+/** An admin approves or rejects pending society requests. */
 export function SocietyReview() {
   const [pending, setPending] = useState<SocietyResponse[]>();
   const [loadFailed, setLoadFailed] = useState(false);
@@ -127,7 +120,7 @@ export function SocietyReview() {
             cells: [
               society.name,
               society.description,
-              formatDate(society.createdAt),
+              formatSydneyDate(society.createdAt),
               <div key="actions" className="flex gap-2">
                 <ApproveDialog
                   society={society}

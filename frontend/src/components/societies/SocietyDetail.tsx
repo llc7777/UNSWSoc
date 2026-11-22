@@ -9,14 +9,28 @@ import { PageHeading } from "@/components/shared/PageHeading";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { TextTile } from "@/components/shared/TextTile";
+import { SocietyEventList } from "@/components/events/SocietyEventList";
+import { MemberVotes } from "@/components/votes/MemberVotes";
 import { ApiError, apiFetch } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
-import type { ApplicationResponse, SocietyDetailResponse } from "@/lib/types";
+import { formatSydneyDate } from "@/lib/dates";
+import { isSocietyLinkUrl } from "@/lib/society-links";
+import { useMyMemberships } from "@/lib/useMyMemberships";
+import type {
+  ApplicationResponse,
+  MyMembershipResponse,
+  SocietyDetailResponse,
+} from "@/lib/types";
 
 type Load =
   | { state: "loading" }
   | { state: "error"; message: string }
   | { state: "ready"; society: SocietyDetailResponse };
+
+type Applications =
+  | { state: "loading" }
+  | { state: "error" }
+  | { state: "ready"; applications: ApplicationResponse[] };
 
 const back = { href: "/societies", label: "All societies" };
 
@@ -40,14 +54,6 @@ function applyErrorMessage(error: unknown) {
   return "We couldn't send your application. Try again.";
 }
 
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-}
-
 /** This student's latest application to the society, if any. */
 function latestFor(applications: ApplicationResponse[], societyId: string) {
   return applications
@@ -60,16 +66,35 @@ async function loadMyApplications() {
   return (await response.json()) as ApplicationResponse[];
 }
 
+type MembershipState =
+  "active" | "pending" | "expired" | "revoked" | "rejected" | "none";
+
+/** An active membership comes first, then a pending application, then a past membership or rejection. */
+function membershipState(
+  latest: ApplicationResponse | undefined,
+  membership: MyMembershipResponse | undefined,
+): MembershipState {
+  if (membership?.status === "ACTIVE") return "active";
+  if (latest?.status === "PENDING") return "pending";
+  if (membership?.status === "EXPIRED") return "expired";
+  if (membership?.status === "REVOKED") return "revoked";
+  if (latest?.status === "REJECTED") return "rejected";
+  return "none";
+}
+
 /**
  * One society's public page: description, category and executives, no member data,
- * and the Apply to join panel (Storyboard 3).
- * GET /societies/{id} (H18CBANANA-9), POST /societies/{id}/applications (H18CBANANA-10)
+ * And the Apply to join panel.
+ * GET /societies/{id}, POST /societies/{id}/applications
  */
 export function SocietyDetail({ societyId }: { societyId: string }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [applications, setApplications] = useState<
-    ApplicationResponse[] | null
-  >(null);
+  const [applications, setApplications] = useState<Applications>({
+    state: "loading",
+  });
+  const [applicationsAttempt, setApplicationsAttempt] = useState(0);
+  const { load: membershipLoad, reload: reloadMemberships } =
+    useMyMemberships();
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string>();
   const [submitted, setSubmitted] = useState(false);
@@ -85,18 +110,30 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
         if (!cancelled)
           setLoad({ state: "error", message: loadErrorMessage(error) });
       });
-    // If this fails the Apply button stays available; the backend still refuses duplicates
-    loadMyApplications()
-      .then((mine) => {
-        if (!cancelled) setApplications(mine);
-      })
-      .catch(() => {
-        if (!cancelled) setApplications([]);
-      });
     return () => {
       cancelled = true;
     };
   }, [societyId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadMyApplications()
+      .then((mine) => {
+        if (!cancelled) setApplications({ state: "ready", applications: mine });
+      })
+      .catch(() => {
+        // Unknown, not empty: a pending application must not look like none
+        if (!cancelled) setApplications({ state: "error" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [applicationsAttempt]);
+
+  function recheckStatus() {
+    setApplicationsAttempt((count) => count + 1);
+    reloadMemberships();
+  }
 
   async function apply() {
     setApplying(true);
@@ -107,13 +144,17 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
         { method: "POST" },
       );
       const created = (await response.json()) as ApplicationResponse;
-      setApplications((current) => [...(current ?? []), created]);
+      setApplications((current) => ({
+        state: "ready",
+        applications: [
+          ...(current.state === "ready" ? current.applications : []),
+          created,
+        ],
+      }));
       setSubmitted(true);
     } catch (error) {
       setApplyError(applyErrorMessage(error));
-      loadMyApplications()
-        .then(setApplications)
-        .catch(() => undefined);
+      recheckStatus();
     } finally {
       setApplying(false);
     }
@@ -138,8 +179,19 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
   }
 
   const { society } = load;
+  const links = society.links.filter((link) => isSocietyLinkUrl(link.url));
   const latest =
-    applications === null ? undefined : latestFor(applications, society.id);
+    applications.state === "ready"
+      ? latestFor(applications.applications, society.id)
+      : undefined;
+  const membership =
+    membershipLoad.state === "ready"
+      ? membershipLoad.memberships.find(
+          (found) => found.societyId === society.id,
+        )
+      : undefined;
+  const statusFailed =
+    applications.state === "error" || membershipLoad.state === "error";
 
   return (
     <>
@@ -159,6 +211,25 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
             <p className="whitespace-pre-line">{society.description}</p>
           </TextTile>
 
+          {links.length > 0 && (
+            <TextTile title="Links">
+              <ul className="flex flex-col gap-2">
+                {links.map((link, index) => (
+                  <li key={`${link.url}-${index}`}>
+                    <a
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="break-words underline focus-ring"
+                    >
+                      {link.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </TextTile>
+          )}
+
           {society.executives.length === 0 ? (
             <p className="text-secondary-text">No executives listed yet.</p>
           ) : (
@@ -173,12 +244,19 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
               ))}
             </div>
           )}
+          <SocietyEventList societyId={society.id} />
+          <MemberVotes societyId={society.id} />
         </div>
 
         <div className="flex flex-col gap-4">
           <Membership
             latest={latest}
-            ready={applications !== null}
+            membership={membership}
+            ready={
+              applications.state === "ready" && membershipLoad.state === "ready"
+            }
+            failed={statusFailed}
+            onRetry={recheckStatus}
             applying={applying}
             onApply={apply}
           />
@@ -209,52 +287,101 @@ export function SocietyDetail({ societyId }: { societyId: string }) {
   );
 }
 
-// H18CBANANA-10: Apply to join, or why you can't (Storyboard 3 frames 2 and 5)
+// The student's real membership status, and Apply to join when allowed
 function Membership({
   latest,
+  membership,
   ready,
+  failed,
+  onRetry,
   applying,
   onApply,
 }: {
   latest: ApplicationResponse | undefined;
+  membership: MyMembershipResponse | undefined;
   ready: boolean;
+  failed: boolean;
+  onRetry: () => void;
   applying: boolean;
   onApply: () => void;
 }) {
-  const pending = latest?.status === "PENDING";
-  const member = latest?.status === "APPROVED";
-  const rejected = latest?.status === "REJECTED";
+  // Unknown status is not "not a member", so applying waits until it is known
+  if (failed) {
+    return (
+      <TextTile title="Membership">
+        <div className="flex flex-col items-start gap-3">
+          <p>
+            We couldn&apos;t check your membership for this society, so applying
+            is paused.
+          </p>
+          <Button variant="outline" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
+      </TextTile>
+    );
+  }
+
+  const state = membershipState(latest, membership);
+  const blocked = state === "active" || state === "pending";
 
   return (
     <TextTile title="Membership">
       <div className="flex flex-col items-start gap-3">
-        {pending && latest !== undefined && (
+        {state === "active" && membership !== undefined && (
           <>
             <p>
-              You applied on {formatDate(latest.appliedAt)}. You cannot apply
-              again while it is pending.
+              {membership.expiresAt === null
+                ? "You are a member of this society."
+                : `You are a member of this society until ${formatSydneyDate(membership.expiresAt)}.`}
+            </p>
+            <StatusBadge variant="active">Member</StatusBadge>
+          </>
+        )}
+        {state === "pending" && latest !== undefined && (
+          <>
+            <p>
+              You applied on {formatSydneyDate(latest.appliedAt)}. You cannot
+              apply again while it is pending.
             </p>
             <StatusBadge variant="pending">Application pending</StatusBadge>
           </>
         )}
-        {member && (
+        {state === "expired" && membership !== undefined && (
           <>
-            <p>You are a member of this society.</p>
-            <StatusBadge variant="active">Member</StatusBadge>
+            <p>
+              {membership.expiresAt === null
+                ? "Your membership has expired."
+                : `Your membership expired on ${formatSydneyDate(membership.expiresAt)}.`}{" "}
+              Apply again to rejoin this society.
+            </p>
+            <StatusBadge variant="expired" />
           </>
         )}
-        {!pending && !member && (
+        {state === "revoked" && (
+          <>
+            <p>
+              Your membership was revoked by the society&apos;s executives. You
+              can apply again.
+            </p>
+            <StatusBadge variant="revoked" />
+          </>
+        )}
+        {state === "rejected" && (
+          <p>Your last application was not approved. You can apply again.</p>
+        )}
+        {state === "none" && (
           <p>
-            {rejected
-              ? "Your last application was not approved. You can apply again."
-              : "Open to all current UNSW students. Executives will review your application."}
+            Open to all current UNSW students. Executives will review your
+            application.
           </p>
         )}
-        <Button
-          onClick={onApply}
-          disabled={!ready || pending || member || applying}
-        >
-          {applying ? "Applying..." : "Apply to join"}
+        <Button onClick={onApply} disabled={!ready || blocked || applying}>
+          {applying
+            ? "Applying..."
+            : state === "expired"
+              ? "Apply to rejoin"
+              : "Apply to join"}
         </Button>
       </div>
     </TextTile>

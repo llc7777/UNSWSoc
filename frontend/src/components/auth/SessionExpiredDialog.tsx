@@ -20,7 +20,7 @@ const CHECK_MARGIN_MS = 2000;
 const RETRY_MS = 15_000;
 
 /**
- * Storyboard 6, inactivity timeout. Shows "Session expired" and sends the student back to the landing
+ * Inactivity timeout. Shows "Session expired" and sends the student back to the landing
  * page, in two ways:
  * - A request from the page finds the session expired (SESSION_EXPIRED), or
  * - The session's idle limit passes with no requests: the page then asks the server once, so the
@@ -32,7 +32,7 @@ const RETRY_MS = 15_000;
  */
 export function SessionExpiredDialog() {
   const router = useRouter();
-  const { me, refresh } = useAuth();
+  const { me, forget } = useAuth();
   const [open, setOpen] = useState(false);
   const [minutes, setMinutes] = useState<number | undefined>();
 
@@ -85,8 +85,9 @@ export function SessionExpiredDialog() {
           } else if (error.code === "ACCOUNT_SUSPENDED") {
             window.dispatchEvent(new Event(ACCOUNT_SUSPENDED_EVENT));
           } else {
-            // Signed out somewhere else: forget the user, and the shell sends them away
-            void refresh();
+            // Signed out somewhere else. The 401 already confirms it, so forget the user directly
+            // (refresh() would keep them if /auth/me then failed), and the shell sends them away
+            forget();
           }
         } else {
           schedule(RETRY_MS);
@@ -106,13 +107,15 @@ export function SessionExpiredDialog() {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [signedIn, open, timeout, refresh]);
+  }, [signedIn, open, timeout, forget]);
 
-  // Either button ends here. The page forgets the user, and the landing page is where signed-out
-  // visitors start (the shell sends them there too, so there is only one destination).
-  async function leave() {
+  // Either button ends here. The server already said the session expired, so the page forgets the
+  // user directly: refresh() keeps the cached user when /auth/me fails (an outage), which would leave
+  // the page signed in and send Landing straight back to /dashboard. The landing page is where
+  // signed-out visitors start (the shell sends them there too, so there is only one destination).
+  function leave() {
     setOpen(false);
-    await refresh();
+    forget();
     router.replace("/");
   }
 
@@ -120,7 +123,7 @@ export function SessionExpiredDialog() {
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) void leave();
+        if (!next) leave();
       }}
       title="Session expired"
       description={
@@ -130,10 +133,10 @@ export function SessionExpiredDialog() {
       }
       actions={
         <>
-          <Button variant="outline" onClick={() => void leave()}>
+          <Button variant="outline" onClick={leave}>
             Close
           </Button>
-          <Button onClick={() => void leave()}>Sign in again</Button>
+          <Button onClick={leave}>Sign in again</Button>
         </>
       }
     />

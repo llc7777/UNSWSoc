@@ -31,18 +31,35 @@ public class AccessPolicy {
 	/** True only for an executive of this specific society, not for executives of other societies. */
 	public boolean isExecutiveOf(UUID societyId) {
 		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-		return societyId != null
-				&& auth != null
+		return auth != null
 				&& auth.getPrincipal() instanceof SessionUser user
-				&& assignments.existsByUserIdAndRoleNameAndSocietyId(user.userId(), RoleName.EXECUTIVE, societyId);
+				&& isExecutiveOf(user.userId(), societyId);
 	}
 
 	/**
-	 * Same check, but the 403 says "not an executive of this society" (Storyboard 5) instead of the
+	 * The same check for an explicit user, for services that are handed the caller's id. This is the one place the
+	 * "executive of this society" predicate is written; the current assignment is read each time.
+	 */
+	public boolean isExecutiveOf(UUID userId, UUID societyId) {
+		return userId != null
+				&& societyId != null
+				&& assignments.existsByUserIdAndRoleNameAndSocietyId(userId, RoleName.EXECUTIVE, societyId);
+	}
+
+	/**
+	 * Same check, but the 403 says "not an executive of this society" instead of the
 	 * general role message. Use this one on society-scoped endpoints.
 	 */
 	public boolean requireExecutiveOf(UUID societyId) {
 		if (!isExecutiveOf(societyId)) {
+			throw new NotSocietyExecutiveException();
+		}
+		return true;
+	}
+
+	/** {@link #requireExecutiveOf(UUID)} for an explicit user. */
+	public boolean requireExecutiveOf(UUID userId, UUID societyId) {
+		if (!isExecutiveOf(userId, societyId)) {
 			throw new NotSocietyExecutiveException();
 		}
 		return true;

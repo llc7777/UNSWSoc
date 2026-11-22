@@ -4,6 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { SessionExpiredDialog } from "@/components/auth/SessionExpiredDialog";
 import { AccessDenied } from "@/components/layout/AccessDenied";
+import { ChooseDisplayName } from "@/components/profile/ChooseDisplayName";
 import { Footer } from "@/components/shared/Footer";
 import { Header } from "@/components/shared/Header";
 import { ProfileMenu } from "@/components/shared/ProfileMenu";
@@ -11,6 +12,8 @@ import { StatusIcon } from "@/components/shared/StatusIcons";
 import { headerRoleFor, roleLabelFor, useAuth } from "@/lib/auth";
 import { idleMinutes } from "@/lib/session";
 import type { RoleName } from "@/lib/types";
+import { StatusPanel } from "@/components/auth/StatusPanel";
+import { Button } from "@/components/shared/Button";
 
 type AppShellProps = {
   children: ReactNode;
@@ -20,18 +23,31 @@ type AppShellProps = {
 
 /** Signed-in layout: role-based header, footer, and a redirect to the landing page (/) when signed out. */
 export function AppShell({ children, allow }: AppShellProps) {
-  const { me, loading, signOut } = useAuth();
+  const { me, status, refresh, signOut } = useAuth();
   const router = useRouter();
   // Set while signing out, so the redirect below to /signed-out is not overridden by the one to the landing page
   const signingOut = useRef(false);
 
   useEffect(() => {
-    if (!loading && me === null && !signingOut.current) {
+    // Only a confirmed 401 sends the user away; an unreachable backend does not
+    if (status === "signed-out" && !signingOut.current) {
       router.replace("/");
     }
-  }, [loading, me, router]);
+  }, [status, router]);
 
-  if (loading || me === null) {
+  if (me === null) {
+    if (status === "unavailable") {
+      return (
+        <div className="flex min-h-screen items-center justify-center px-4">
+          <StatusPanel
+            variant="error"
+            title="Can't reach UNSWSoc right now"
+            message="Check your connection and try again."
+            action={<Button onClick={() => void refresh()}>Try again</Button>}
+          />
+        </div>
+      );
+    }
     return (
       <div className="flex min-h-screen items-center justify-center">
         <StatusIcon variant="loading" className="size-14" />
@@ -76,7 +92,10 @@ export function AppShell({ children, allow }: AppShellProps) {
         }
       />
       <div className="flex flex-1 flex-col">
-        {allowed ? (
+        {me.displayNameRequired === true ? (
+          // A new account picks a name before using any page
+          <ChooseDisplayName />
+        ) : allowed ? (
           children
         ) : (
           <main className="mx-auto w-full max-w-5xl px-8 py-8">

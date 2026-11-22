@@ -1,14 +1,17 @@
 package com.unswsoc.backend.vc;
 
+import com.unswsoc.backend.identity.StudentIdentifier;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.client.RestClient;
@@ -18,7 +21,7 @@ import org.springframework.web.client.RestClientResponseException;
 /**
  * Talks to a CredWorks partner runtime's management API (see credworks.xyz/developers/api).
  * The RestClient must already carry the management base URL and bearer token. Session IDs and
- * correlation capabilities stay in this class; callers only ever see our own request ID.
+ * correlation capabilities stay in server-side Redis; callers only see our own request ID.
  */
 public class CredWorksVcPlatformClient implements VcPlatformClient {
 
@@ -26,23 +29,24 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 	private static final String CAPABILITY_HEADER = "X-Session-Capability";
 	private static final String RESULT_PENDING = "RESULT_PENDING";
 
-	/** How long past expiry an unfinished session is kept before it is dropped. */
-	private static final Duration RETENTION = Duration.ofMinutes(10);
+	private static final Duration PROCESSING_LEASE = Duration.ofSeconds(30);
 
 	private final RestClient http;
 	private final Clock clock;
-	private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+	private final VcRequestStore sessions;
+	private final CredWorksTrust trust;
 
-	public CredWorksVcPlatformClient(RestClient http, Clock clock) {
+	public CredWorksVcPlatformClient(RestClient http, Clock clock, VcRequestStore sessions, CredWorksTrust trust) {
+		trust.requireConfigured();
 		this.http = http;
 		this.clock = clock;
+		this.sessions = sessions;
+		this.trust = trust;
 	}
 
 	@Override
 	public PresentationRequest startPresentation(PresentationProfile profile, String purpose) {
-		Instant now = clock.instant();
-		sessions.values().removeIf(session -> now.isAfter(session.expiresAt().plus(RETENTION)));
-
+		Instant startedAt = clock.instant();
 		String requestId = UUID.randomUUID().toString();
 		CreatedSession created;
 		try {
@@ -62,64 +66,122 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 			throw new VcPlatformException("EDU_VC returned an incomplete session");
 		}
 		Instant expiresAt = Instant.ofEpochSecond(created.expiresAt());
-		sessions.put(requestId, new Session(created.sessionId(), created.capability(), profile, expiresAt));
+		if (!clock.instant().isBefore(expiresAt)) {
+			throw new VcPlatformException("EDU_VC returned an expired session");
+		}
+		sessions.create(requestId, new VcRequestStore.Request(profile, startedAt, expiresAt, false,
+				created.sessionId(), created.capability(), null, null));
 		return new PresentationRequest(requestId, profile, created.activationUri(), expiresAt, false);
 	}
 
 	@Override
 	public PresentationResult fetchResult(String requestId) {
-		Session session = sessions.get(requestId);
-		if (session == null) {
-			return PresentationResult.refused(PresentationStatus.INVALID, "REQUEST_NOT_FOUND", false);
+		VcRequestStore.Claim claim = sessions.claim(requestId, clock.instant(), PROCESSING_LEASE);
+		if (claim.state() != VcRequestStore.State.CLAIMED) {
+			return unavailable(claim.state(), false);
 		}
-		PresentationResult result = consumeResult(requestId, session);
-		if (result.status().isFinal()) {
-			sessions.remove(requestId);
+		PresentationResult result = consumeResult(requestId, claim.request());
+		if (result.status() == PresentationStatus.PENDING || "RUNTIME_UNAVAILABLE".equals(result.reasonCode())) {
+			// Current CredWorks retains ordinary results. Re-read the same protected session after an outage.
+			return sessions.release(requestId, claim.owner(), clock.instant())
+					? result : unavailable(VcRequestStore.State.UNCERTAIN, false);
 		}
-		return result;
+		return sessions.complete(requestId, claim.owner(), clock.instant())
+				? result : unavailable(VcRequestStore.State.UNCERTAIN, false);
+	}
+
+	static PresentationResult unavailable(VcRequestStore.State state, boolean simulated) {
+		return switch (state) {
+			case BUSY -> PresentationResult.pending(simulated);
+			case EXPIRED -> PresentationResult.refused(PresentationStatus.TIMED_OUT, "SESSION_EXPIRED", simulated);
+			case UNCERTAIN -> PresentationResult.refused(PresentationStatus.FAILED, "RESULT_UNCERTAIN", simulated);
+			default -> PresentationResult.refused(PresentationStatus.INVALID, "REQUEST_NOT_FOUND", simulated);
+		};
 	}
 
 	/** CredWorks answers RESULT_PENDING until the wallet responds, so one call covers polling too. */
-	private PresentationResult consumeResult(String requestId, Session session) {
+	private PresentationResult consumeResult(String requestId, VcRequestStore.Request session) {
 		ResultBody body;
 		try {
 			body = http.post()
-					.uri("/management/sessions/{id}/result", session.sessionId())
+					.uri("/management/sessions/{id}/result", session.remoteSessionId())
 					.header(CAPABILITY_HEADER, session.capability())
 					.body(Map.of())
 					.retrieve()
 					.body(ResultBody.class);
 		} catch (RestClientException e) {
-			String code = errorCode(e);
+			String code = e instanceof RestClientResponseException response
+					&& (response.getStatusCode().is5xxServerError() || response.getStatusCode().value() == 429
+							|| response.getStatusCode().value() == 408)
+					? "RUNTIME_UNAVAILABLE" : errorCode(e);
 			if (RESULT_PENDING.equals(code)) {
 				return PresentationResult.pending(false);
 			}
 			log.warn("event=vc_result_failed code={}", code);
 			return PresentationResult.refused(RefusalCodes.statusFor(code), code, false);
 		}
-		return toResult(requestId, session.profile(), body);
+		return toResult(requestId, session, body);
 	}
 
-	private static PresentationResult toResult(String requestId, PresentationProfile profile, ResultBody body) {
+	private PresentationResult toResult(String requestId, VcRequestStore.Request session, ResultBody body) {
 		if (body == null || !requestId.equals(body.interactionId())) {
 			return PresentationResult.refused(PresentationStatus.FAILED, "UNEXPECTED_RESPONSE", false);
 		}
 		if ("refused".equals(body.status()) && body.error() != null) {
-			String code = body.error().code();
+			String code = RefusalCodes.safeCode(body.error().code());
 			return PresentationResult.refused(RefusalCodes.statusFor(code), code, false);
 		}
-		if (!"verified".equals(body.status()) || body.claims() == null || body.claims().institutionId() == null) {
+		if (!"verified".equals(body.status()) || body.claims() == null) {
 			return PresentationResult.refused(PresentationStatus.FAILED, "UNEXPECTED_RESPONSE", false);
 		}
-		ClaimsBody claims = body.claims();
-		if (!Boolean.TRUE.equals(claims.enrolled())) {
+		Map<String, Object> claims = body.claims();
+		PresentationProfile profile = session.profile();
+		if (!Boolean.TRUE.equals(claims.get("enrolled"))) {
 			return PresentationResult.refused(PresentationStatus.INVALID, "ENROLMENT_REQUIRED", false);
 		}
-		if (profile.disclosesStudentId() && claims.studentId() == null) {
+		if (profile.disclosesStudentId() && !(claims.get("student_id") instanceof String)) {
 			return PresentationResult.refused(PresentationStatus.INVALID, "MISSING_DISCLOSURE", false);
 		}
-		String studentId = profile.disclosesStudentId() ? claims.studentId() : null;
-		return PresentationResult.valid(new VerifiedClaims(claims.institutionId(), studentId), false);
+		if (!trust.institutionId().equals(claims.get("institution_id"))) {
+			return PresentationResult.refused(PresentationStatus.INVALID, "INSTITUTION_NOT_ALLOWED", false);
+		}
+		if (!claims.keySet().equals(Set.copyOf(profile.requestedClaims())) || !trustedEvidence(session, body.evidence())) {
+			return PresentationResult.refused(PresentationStatus.INVALID, "RESULT_INVALID", false);
+		}
+		Instant now = clock.instant();
+		BigDecimal timestamp = BigDecimal.valueOf(now.getEpochSecond()).add(BigDecimal.valueOf(now.getNano(), 9));
+		if (body.evidence().expiresAt() == null || body.evidence().expiresAt().compareTo(timestamp) <= 0) {
+			return PresentationResult.refused(PresentationStatus.EXPIRED, "EVIDENCE_STALE", false);
+		}
+		String studentId = profile.disclosesStudentId() ? (String) claims.get("student_id") : null;
+		if (profile.disclosesStudentId() && !StudentIdentifier.isValid(studentId)) {
+			return PresentationResult.refused(PresentationStatus.INVALID, "STUDENT_ID_INVALID", false);
+		}
+		// Only the pinned issuer can reach account lookup. A second issuer must never share this namespace.
+		return new PresentationResult(PresentationStatus.VALID,
+				new VerifiedClaims(trust.institutionId(), studentId), null, false, body.evidence().holderKeyThumbprint());
+	}
+
+	private boolean trustedEvidence(VcRequestStore.Request session, EvidenceBody evidence) {
+		List<List<String>> paths = session.profile().requestedClaims().stream()
+				.map(claim -> List.of("credentialSubject", claim)).toList();
+		// Older Redis entries cannot prove freshness without their original start time.
+		return evidence != null && session.startedAt() != null
+				&& trust.issuerDid().equals(evidence.issuerDid())
+				&& trust.verifierDid().equals(evidence.verifierDid())
+				&& trust.issuerKeyThumbprint().equals(evidence.issuerKeyThumbprint())
+				&& trust.verifierKeyThumbprint().equals(evidence.verifierKeyThumbprint())
+				&& CredWorksTrust.thumbprint(evidence.holderKeyThumbprint())
+				&& "UniversityEducationCredential".equals(evidence.credentialType())
+				&& "urn:credworks:education".equals(evidence.definitionId())
+				&& "1".equals(evidence.definitionVersion())
+				&& session.profile().credWorksName().equals(evidence.profile())
+				&& evidence.claimPaths() != null && evidence.claimPaths().size() == paths.size()
+				&& evidence.claimPaths().containsAll(paths)
+				&& evidence.verifiedAt() != null
+				&& evidence.verifiedAt() >= session.startedAt().getEpochSecond()
+				&& evidence.verifiedAt() <= clock.instant().getEpochSecond()
+				&& evidence.verifiedAt() <= session.expiresAt().getEpochSecond();
 	}
 
 	/** The stable code from a CredWorks error body, or RUNTIME_UNAVAILABLE when there is none. */
@@ -128,7 +190,7 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 			try {
 				ErrorBody error = response.getResponseBodyAs(ErrorBody.class);
 				if (error != null && error.error() != null && error.error().code() != null) {
-					return error.error().code();
+					return RefusalCodes.safeCode(error.error().code());
 				}
 			} catch (RuntimeException unreadable) {
 				// Fall through: an unreadable error body is treated as an outage.
@@ -136,8 +198,6 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		}
 		return "RUNTIME_UNAVAILABLE";
 	}
-
-	private record Session(String sessionId, String capability, PresentationProfile profile, Instant expiresAt) {}
 
 	private record CreateSessionBody(
 			String profile,
@@ -157,19 +217,29 @@ public class CredWorksVcPlatformClient implements VcPlatformClient {
 		}
 	}
 
-	/** evidence is ignored: the portal keeps no credential payloads (H18CBANANA-2). */
+	/** Evidence is validated in memory and never persisted or logged. */
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	private record ResultBody(
 			String status,
 			@JsonProperty("interaction_id") String interactionId,
-			ClaimsBody claims,
+			Map<String, Object> claims,
+			EvidenceBody evidence,
 			Code error) {}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	private record ClaimsBody(
-			Boolean enrolled,
-			@JsonProperty("institution_id") String institutionId,
-			@JsonProperty("student_id") String studentId) {}
+	private record EvidenceBody(
+			@JsonProperty("issuer_did") String issuerDid,
+			@JsonProperty("verifier_did") String verifierDid,
+			@JsonProperty("credential_type") String credentialType,
+			@JsonProperty("definition_id") String definitionId,
+			@JsonProperty("definition_version") String definitionVersion,
+			String profile,
+			@JsonProperty("claim_paths") List<List<String>> claimPaths,
+			@JsonProperty("issuer_public_jwk_sha256_thumbprint") String issuerKeyThumbprint,
+			@JsonProperty("verifier_public_jwk_sha256_thumbprint") String verifierKeyThumbprint,
+			@JsonProperty("holder_public_jwk_sha256_thumbprint") String holderKeyThumbprint,
+			@JsonProperty("verified_at") Long verifiedAt,
+			@JsonProperty("expires_at") BigDecimal expiresAt) {}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	private record ErrorBody(Code error) {}

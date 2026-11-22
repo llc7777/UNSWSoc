@@ -67,6 +67,13 @@ test("someone who runs several societies picks one", async () => {
     "/my-society/coding-id/applications",
   ]);
   expect(replace).not.toHaveBeenCalled();
+  expect(
+    screen.getAllByRole("link", { name: "Edit society page" })
+      .map((link) => link.getAttribute("href")),
+  ).toEqual([
+    "/my-society/chess-id/edit",
+    "/my-society/coding-id/edit",
+  ]);
 });
 
 test("someone who runs no society is told so", async () => {
@@ -83,4 +90,31 @@ test("a signed-out visitor is asked to sign in", async () => {
   render(<MySocieties />);
 
   expect(await screen.findByText("Sign in required")).toBeDefined();
+});
+
+test("a suspended society says so instead of its waiting applications", async () => {
+  fetchMock.mockResolvedValueOnce(
+    json([
+      {
+        societyId: "chess-id",
+        name: "Chess Society",
+        pendingApplications: 2,
+        status: "SUSPENDED",
+        suspensionReason: "Breach",
+      },
+      {
+        societyId: "coding-id",
+        name: "Coding Society",
+        pendingApplications: 1,
+        status: "APPROVED",
+        suspensionReason: null,
+      },
+    ]),
+  );
+
+  render(<MySocieties />);
+
+  expect(await screen.findByText("Suspended by an admin")).toBeDefined();
+  expect(screen.queryByText("2 applications waiting")).toBeNull();
+  expect(screen.getByText("1 application waiting")).toBeDefined();
 });

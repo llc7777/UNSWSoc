@@ -25,7 +25,7 @@ const applicationsHref = (societyId: string) =>
   `/my-society/${societyId}/applications`;
 
 /**
- * The My Society tab. Someone who runs one society goes straight to its page (Storyboard 5);
+ * The My Society tab. Someone who runs one society goes straight to its page;
  * someone who runs several picks one here.
  */
 export function MySocieties() {
@@ -96,13 +96,41 @@ export function MySocieties() {
       {load.societies.map((society) => (
         <li key={society.societyId}>
           <TextTile title={society.name}>
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <p className="text-body text-secondary-text">
-                {waiting(society.pendingApplications)}
+                {society.status === "SUSPENDED"
+                  ? "Suspended by an admin"
+                  : waiting(society.pendingApplications)}
               </p>
-              <Button href={applicationsHref(society.societyId)}>
-                Review applications
-              </Button>
+              <div className="flex flex-wrap gap-3">
+                <Button
+                  variant="outline"
+                  href={`/my-society/${encodeURIComponent(society.societyId)}/events/check-in`}
+                >
+                  Event check-in
+                </Button>
+                <Button href={applicationsHref(society.societyId)}>
+                  Review applications
+                </Button>
+                <Button
+                  variant="outline"
+                  href={`/my-society/${encodeURIComponent(society.societyId)}/votes`}
+                >
+                  Votes
+                </Button>
+                <Button
+                  variant="outline"
+                  href={`/my-society/${encodeURIComponent(society.societyId)}/events`}
+                >
+                  Events
+                </Button>
+                <Button
+                  href={`/my-society/${encodeURIComponent(society.societyId)}/edit`}
+                  variant="outline"
+                >
+                  Edit society page
+                </Button>
+              </div>
             </div>
           </TextTile>
         </li>

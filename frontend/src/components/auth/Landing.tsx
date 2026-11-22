@@ -9,7 +9,7 @@ import { TextTile } from "@/components/shared/TextTile";
 import { useAuth } from "@/lib/auth";
 
 /**
- * Landing page at / (H18CBANANA-4): explains sign-in; the button goes to /sign-in,
+ * Landing page at /: explains sign-in; the button goes to /sign-in,
  * which starts the request. Signed-out users and sign-out both land here.
  */
 export function Landing() {

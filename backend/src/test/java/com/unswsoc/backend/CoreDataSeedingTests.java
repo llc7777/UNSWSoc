@@ -37,6 +37,7 @@ import com.unswsoc.backend.repository.RoleAssignmentRepository;
 import com.unswsoc.backend.repository.RoleRepository;
 import com.unswsoc.backend.repository.SocietyRepository;
 import com.unswsoc.backend.repository.UserRepository;
+import com.unswsoc.backend.service.MembershipHistory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -66,6 +67,8 @@ class CoreDataSeedingTests {
 	@Autowired
 	private MembershipRepository memberships;
 	@Autowired
+	private MembershipHistory membershipHistory;
+	@Autowired
 	private RoleRepository roles;
 	@Autowired
 	private RoleAssignmentRepository assignments;
@@ -79,6 +82,25 @@ class CoreDataSeedingTests {
 	private EntityManager entityManager;
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@Test
+	void aliceCanDemonstrateRenewalWithoutResettingHerTermOnARepeatedSeed() throws Exception {
+		seed();
+		Membership alice = memberships.findByUserIdAndSocietyId(user(ALICE_EMAIL).getId(), society("chess").getId())
+				.orElseThrow();
+		assertEquals(Instant.parse("2026-11-18T00:00:00Z"), alice.getExpiresAt());
+		assertNull(alice.getCurrentIssuanceId());
+		Instant newExpiry = Instant.parse("2027-11-04T00:00:00Z");
+		UUID newReference = UUID.randomUUID();
+		alice.activateRenewal(newExpiry, newReference, "simulated-successor", Instant.parse("2026-11-04T00:00:00Z"));
+		memberships.saveAndFlush(alice);
+
+		seed();
+
+		Membership preserved = memberships.findById(alice.getId()).orElseThrow();
+		assertEquals(newExpiry, preserved.getExpiresAt());
+		assertEquals(newReference, preserved.getEffectiveCredentialReference());
+	}
 
 	@Test
 	void createsAllMockPersonasAndSocieties() throws Exception {
@@ -248,7 +270,7 @@ class CoreDataSeedingTests {
 		assertTrue(assignments.findByUserIdAndRoleNameAndSocietyId(
 				emma.getId(), RoleName.EXECUTIVE, chess.getId()).isEmpty());
 		assertGlobalRole(user(EMMA_EMAIL), RoleName.STUDENT);
-		for (String table : List.of("event_registrations", "attendance_records", "vote_ballots")) {
+		for (String table : List.of("event_registrations", "attendance_records", "vote_participations")) {
 			assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id = ?",
 					Long.class, emma.getId()));
 		}
@@ -335,7 +357,7 @@ class CoreDataSeedingTests {
 	private void seed() throws Exception {
 		// Manual execution stays inside the test transaction, so fixture writes always roll back.
 		new DataSeeder(users, societies, memberships, roles, assignments, applications, verifications,
-				activityDataSeeder)
+				activityDataSeeder, membershipHistory, java.time.Clock.fixed(Instant.parse("2026-11-04T00:00:00Z"), java.time.ZoneOffset.UTC))
 				.run(new DefaultApplicationArguments(new String[0]));
 		entityManager.flush();
 		entityManager.clear();
@@ -380,7 +402,7 @@ class CoreDataSeedingTests {
 		Map<String, List<String>> result = new LinkedHashMap<>();
 		for (String table : List.of("users", "societies", "memberships", "role_assignments",
 				"membership_applications", "credential_verification_results", "events", "event_registrations",
-				"attendance_records", "votes", "vote_options", "vote_ballots")) {
+				"attendance_records", "votes", "vote_options", "vote_ballots", "vote_participations")) {
 			result.put(table, jdbc.queryForList("SELECT id::text FROM " + table + " ORDER BY id", String.class));
 		}
 		result.put("roles", jdbc.queryForList("SELECT name FROM roles ORDER BY name", String.class));

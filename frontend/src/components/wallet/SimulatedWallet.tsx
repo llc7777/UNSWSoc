@@ -9,18 +9,27 @@ import { RadioOption } from "@/components/shared/RadioOption";
 import { StatusIcon } from "@/components/shared/StatusIcons";
 import { ApiError, apiFetch } from "@/lib/api";
 
-// The results on Storyboard 2, in its order. Values are SimulatedOutcome in the backend.
+// The results on in its order. Values are SimulatedOutcome in the backend.
 const RESULTS = [
   { value: "VALID", label: "Valid credential" },
-  { value: "EXPIRED", label: "Expired credential" },
-  { value: "REVOKED", label: "Revoked credential" },
+  { value: "EXPIRED", label: "Fails validity/freshness check" },
+  { value: "REVOKED", label: "Fails status check" },
   { value: "UNTRUSTED_ISSUER", label: "Invalid · untrusted issuer" },
   { value: "SERVICE_OUTAGE", label: "EDU_VC unreachable or error" },
 ] as const;
 
 type Result = (typeof RESULTS)[number]["value"];
 
-const ZID = /^z\d{7}$/;
+function validStudentIdentifier(value: string) {
+  if (value.length < 1 || value.length > 128 || value.trim() !== value)
+    return false;
+  for (const character of value) {
+    const point = character.codePointAt(0)!;
+    if (point <= 0x1f || point === 0x7f || (point >= 0xd800 && point <= 0xdfff))
+      return false;
+  }
+  return true;
+}
 
 function sendError(error: unknown) {
   if (error instanceof ApiError && error.status === 404) {
@@ -32,7 +41,7 @@ function sendError(error: unknown) {
   return "Unable to send the result. Try again.";
 }
 
-/** Test mode (H18CBANANA-3): answers the sign-in request with the chosen EDU_VC result. */
+/** Test mode: answers the sign-in request with the chosen EDU_VC result. */
 export function SimulatedWallet({ requestId }: { requestId: string }) {
   const [result, setResult] = useState<Result>("VALID");
   const [studentId, setStudentId] = useState("");
@@ -43,9 +52,10 @@ export function SimulatedWallet({ requestId }: { requestId: string }) {
 
   async function start(event: FormEvent) {
     event.preventDefault();
-    const zid = studentId.trim().toLowerCase();
-    if (result === "VALID" && !ZID.test(zid)) {
-      setFieldError("Enter a zID like z1234567.");
+    if (result === "VALID" && !validStudentIdentifier(studentId)) {
+      setFieldError(
+        "Enter 1 to 128 characters without surrounding whitespace or control characters.",
+      );
       return;
     }
     setFieldError(undefined);
@@ -57,7 +67,7 @@ export function SimulatedWallet({ requestId }: { requestId: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           result === "VALID"
-            ? { outcome: result, studentId: zid }
+            ? { outcome: result, studentId }
             : { outcome: result },
         ),
       });
@@ -104,8 +114,10 @@ export function SimulatedWallet({ requestId }: { requestId: string }) {
         </fieldset>
         {result === "VALID" && (
           <TextField
-            label="Student number (zID)"
-            placeholder="z1234567"
+            label="Student identifier"
+            placeholder="z1234567 or an opaque credential identifier"
+            helper="Use the exact identifier. Case is preserved."
+            maxLength={128}
             error={fieldError}
             value={studentId}
             onChange={(event) => setStudentId(event.target.value)}

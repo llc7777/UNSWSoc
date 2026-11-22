@@ -9,7 +9,7 @@ import java.util.UUID;
 
 /**
  * 200 from POST /auth/signin/result. firstSignIn is true only for the sign-in that created the account,
- * so the frontend can show what was stored (H18CBANANA-4). studentId is the user's own zID, the one
+ * So the frontend can show what was stored. studentId is the user's exact student identifier, the one
  * claim the account keeps; it goes to their browser only and is never logged. verifiedAt is when this
  * sign-in's verification was saved to credential_verification_results.
  */

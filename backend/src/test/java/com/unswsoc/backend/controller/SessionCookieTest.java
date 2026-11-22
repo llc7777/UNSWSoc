@@ -61,7 +61,7 @@ class SessionCookieTest {
 		send("POST", "/auth/signin/result", "{\"requestId\":\"" + requestId + "\"}");
 		HttpResponse<String> me = send("GET", "/auth/me", null);
 		assertThat(me.statusCode()).isEqualTo(200);
-		// What the profile menu shows (Storyboard 6): who, which roles, and how long an idle session lasts
+		// What the profile menu shows: who, which roles, and how long an idle session lasts
 		assertThat((String) JsonPath.read(me.body(), "$.displayName")).isNotBlank();
 		assertThat((List<String>) JsonPath.read(me.body(), "$.roles")).containsExactly("STUDENT");
 		assertThat((Integer) JsonPath.read(me.body(), "$.sessionTimeoutSeconds")).isEqualTo(30 * 60);
